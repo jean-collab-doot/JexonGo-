@@ -292,3 +292,63 @@ export function powerExprQuestion(year = 6, tier = 1) {
   q.choices = mistakeChoices(q, { low: year >= 8 ? -10000 : 0, high: 100000, mistakes });
   return q;
 }
+
+// ── 4. RACINES CARRÉES ─────────────────────────────────────────────────────
+// From secondary 2 / 4e / Grade 8 (Exposants category), perfect squares only:
+//   tier 0: √49, √81, √25 + √9
+//   tier 1: √81 + √16, √100 − √36, 2 × √36
+//   tier 2: √144 − √49 + 3, √(36 + 64) (= 10, not 6 + 8), 3 × √16 − √9
+// Wrong choices: the root forgotten (81 + 16 = 97), √(a + b) taken as
+// √a + √b, the number halved...
+const ROOT_TIP = {
+  fr: '√81 = 9 parce que 9 × 9 = 81. Calcule ce qui est sous la racine avant de prendre la racine.',
+  en: '√81 = 9 because 9 × 9 = 81. Work out what is under the root before taking the root.',
+};
+const rootLine = n => `√${n * n} = ${n} (${n} × ${n} = ${n * n})`;
+
+function rootForm(tier) {
+  const forms = tier === 0 ? ['one', 'one', 'sum'] : tier === 1 ? ['sum', 'diff', 'times'] : ['three', 'under', 'timesDiff', 'diff'];
+  const top = [10, 12, 15][tier];
+  for (let i = 0; i < 100; i++) {
+    const f = pick(forms);
+    const a = rnd(2, top), b = rnd(2, top);
+    if (f === 'one') return { text: `√${a * a}`, r: a, steps: [rootLine(a)], wrong: [a * a / 2, a + 1, a * 2, a - 1] };
+    if (f === 'sum') {
+      if (a === b) continue;
+      return { text: `√${a * a} + √${b * b}`, r: a + b, steps: [rootLine(a), rootLine(b), `${a} + ${b} = ${a + b}`], wrong: [a * a + b * b, a * b, a + b + 1] };
+    }
+    if (f === 'diff') {
+      if (a <= b) continue;
+      return { text: `√${a * a} − √${b * b}`, r: a - b, steps: [rootLine(a), rootLine(b), `${a} − ${b} = ${a - b}`], wrong: [a * a - b * b, a + b, a - b + 1] };
+    }
+    if (f === 'times') {
+      const k = rnd(2, 5);
+      return { text: `${k} × √${a * a}`, r: k * a, steps: [rootLine(a), `${k} × ${a} = ${k * a}`], wrong: [k * a * a, a * a / k, k + a] };
+    }
+    if (f === 'three') {
+      if (a <= b) continue;
+      const c = rnd(2, 9), r = a - b + c;
+      return { text: `√${a * a} − √${b * b} + ${c}`, r, steps: [rootLine(a), rootLine(b), `${a} − ${b} + ${c} = ${r}`], wrong: [a - (b + c), a * a - b * b + c, r + 10] };
+    }
+    if (f === 'under') {
+      // Pythagorean pairs under the root: √(36 + 64) = √100 = 10.
+      const [p, q2, h] = pick([[3, 4, 5], [6, 8, 10], [5, 12, 13], [9, 12, 15], [8, 15, 17]]);
+      return { text: `√(${p * p} + ${q2 * q2})`, r: h, steps: [`${p * p} + ${q2 * q2} = ${h * h}`, rootLine(h)], wrong: [p + q2, p * p + q2 * q2, h + 1] };
+    }
+    // timesDiff: 3 × √16 − √9
+    const k = rnd(2, 4), c = rnd(2, 6), r = k * a - c;
+    if (r <= 0) continue;
+    return { text: `${k} × √${a * a} − √${c * c}`, r, steps: [rootLine(a), rootLine(c), `${k} × ${a} − ${c} = ${r}`], wrong: [k * (a - c), k * a * a - c * c, k * a + c] };
+  }
+  return { text: '√81 + √16', r: 13, steps: [rootLine(9), rootLine(4), '9 + 4 = 13'], wrong: [97, 36] };
+}
+
+export function rootQuestion(year = 8, tier = 1) {
+  // (secondary 4 / 2nde and up: one step harder)
+  const f = rootForm(Math.max(0, Math.min(2, tier + (year >= 10 ? 1 : 0))));
+  const q = { text: `${f.text} = ?`, answer: f.r, op: '^', form: 'roots', a: f.r, b: 0, tip: ROOT_TIP, steps: f.steps, check: `${f.text} = ${f.r}` };
+  // (97 for √81 + √16 is far from 13 but it is THE classic mistake: kept.)
+  const mistakes = [...f.wrong, f.r + 1, f.r - 1, f.r + 2].filter(v => Number.isInteger(v) && v > 0 && v !== f.r && v <= 1000);
+  q.choices = mistakeChoices(q, { low: 0, high: 100000, mistakes });
+  return q;
+}
