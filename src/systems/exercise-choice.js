@@ -20,10 +20,11 @@ import {
   tableQuestion, randomQuestion, compareFractionQuestion, exponentRuleQuestion,
   scientificQuestion, substituteQuestion, expandQuestion,
 } from '../game/exercise-extra.js';
+import { chainQuestion } from '../game/challenges.js';
 
 // Kinds of each category and the school year each one starts.
 export const EXERCISE_CATEGORIES = {
-  ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3 } },
+  ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3, chain: 3 } },
   dec:  { topic: 'decimals', types: { '+': 5, '-': 5, '*': 5, '/': 5 } },
   frac: { topic: 'fractions', types: { of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
   pct:  { topic: 'percentages', types: { of: 5, change: 7, which: 10, reverse: 10 } },
@@ -38,7 +39,8 @@ const NAMES = {
     mix: ['Tout mélanger', 'Mix everything'], ops: ['Les 4 opérations', 'The 4 operations'], dec: ['Nombres à virgule', 'Decimals'],
     frac: ['Fractions', 'Fractions'], pct: ['Pourcentages', 'Percentages'], exp: ['Exposants', 'Exponents'], alg: ['Algèbre', 'Algebra'],
   },
-  ops: { '+': ['Addition', 'Addition'], '-': ['Soustraction', 'Subtraction'], '*': ['Multiplication', 'Multiplication'], '/': ['Division', 'Division'] },
+  ops: { '+': ['Addition', 'Addition'], '-': ['Soustraction', 'Subtraction'], '*': ['Multiplication', 'Multiplication'], '/': ['Division', 'Division'],
+    chain: ['Calculs à 3 nombres', '3-number calculations'] },
   frac: {
     of: ['Fraction d’un nombre', 'Fraction of a number'], add: ['Additionner', 'Add'], equiv: ['Fractions égales', 'Equal fractions'],
     compare: ['Comparer', 'Compare'], sub: ['Soustraire', 'Subtract'], simplify: ['Simplifier', 'Simplify'],
@@ -56,7 +58,7 @@ export const typeName = (cat, type, fr) => nm((NAMES[cat === 'dec' ? 'ops' : cat
 
 // Examples shown under each kind's button.
 const TYPE_EXAMPLE = {
-  ops: { '+': '7 + 5', '-': '12 − 7', '*': '7 × 6', '/': '42 ÷ 7' },
+  ops: { '+': '7 + 5', '-': '12 − 7', '*': '7 × 6', '/': '42 ÷ 7', chain: '24 − 16 + 36' },
   dec: { '+': '3,5 + 2,4', '-': '7,2 − 1,8', '*': '0,5 × 6', '/': '4,8 ÷ 2' },
   frac: { of: '1/4 de 20', add: '1/5 + 2/5', equiv: '1/2 = ?/10', compare: '3/4 ou 2/3', sub: '5/6 − 1/6', simplify: '6/8 = ?', mul: '2/3 × 12', div: '1/2 ÷ 1/4' },
   pct: { of: '25 % de 80', change: '60 − 20 %', which: '15 = ? % de 60', reverse: '30 % de ? = 12' },
@@ -117,8 +119,10 @@ export function setExerciseChoice(raw) {
     G.focusTopics = []; G.focusOperations = []; G.focusOperation = null;
     G.practiceOps = ['+', '-', '*', '/', 'frac', 'pct', 'dec', '^', 'alg'].filter(op => !year || year >= topicFromSchoolYear(op));
   } else if (c.cat === 'ops') {
-    G.focusTopics = [...types]; G.focusOperations = [...types]; G.focusOperation = types[0] ?? null;
-    G.practiceOps = [...types];
+    const basic = types.filter(t => BASIC_OPS.includes(t));
+    const ops = basic.length ? basic : ['+', '-', '*', '/'].filter(op => !year || year >= (EXERCISE_CATEGORIES.ops.types[op] || 0));
+    G.focusTopics = [...ops]; G.focusOperations = [...ops]; G.focusOperation = ops[0] ?? null;
+    G.practiceOps = [...ops];
     if (c.mode === 'random') G.numberRangeMax = c.range;
   } else {
     G.focusTopics = [EXERCISE_CATEGORIES[c.cat].topic]; G.focusOperations = []; G.focusOperation = null;
@@ -141,6 +145,10 @@ export function choiceLabel(choice, fr) {
   const all = typesFor(c.cat, year);
   const list = (c.types.length ? c.types : all).map(t => typeName(c.cat, t, fr).toLowerCase());
   const allTicked = !c.types.length || c.types.length === all.length;
+  if (c.cat === 'ops' && !c.types.some(t => BASIC_OPS.includes(t)) && c.types.length) {
+    // Only new kinds (3-number calculations...): their names.
+    return list.map((n, i) => (i ? n : n[0].toUpperCase() + n.slice(1))).join(', ');
+  }
   if (c.cat === 'ops') {
     const onlyTimes = c.mode === 'tables' && c.types.length === 1 && c.types[0] === '*';
     const ops = allTicked || onlyTimes ? '' : ` (${list.join(', ')})`;
@@ -202,6 +210,38 @@ const ALGEBRA_FORMS = year => ({
 });
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
+export const BASIC_OPS = ['+', '-', '*', '/'];
+// New challenge kinds (game/challenges.js): type → generator(year, tier).
+const CHALLENGE_TYPES = { chain: chainQuestion };
+
+// ── Difficulty inside the school year ──────────────────────────────────────
+// 3 steps (0 easy, 1 medium, 2 hard), starting in the middle: 4 quick right
+// answers in a row → one step up; 2 mistakes among the last 3 → one step
+// down. The school year itself never changes.
+const TIER_QUICK_S = 7;
+let _tier = { tier: 1, streak: 0, recent: [] };
+export const exerciseTier = () => _tier.tier;
+export function noteExerciseResult(correct, seconds) {
+  const t = _tier;
+  t.recent = [...t.recent, !!correct].slice(-3);
+  if (correct && seconds <= TIER_QUICK_S) t.streak++;
+  else if (!correct) t.streak = 0;
+  if (t.streak >= 4) { t.tier = Math.min(2, t.tier + 1); t.streak = 0; t.recent = []; }
+  else if (t.recent.filter(ok => !ok).length >= 2) { t.tier = Math.max(0, t.tier - 1); t.streak = 0; t.recent = []; }
+}
+
+// "Tout mélanger" (the level's own questions): now and then one of the new
+// kinds the player's year allows (about 1 question in 8), from 3e année / CE2.
+export function mixChallengeQuestion(year = playerYear()) {
+  if (!year || Math.random() >= 0.125) return null;
+  const kinds = Object.keys(CHALLENGE_TYPES).filter(k => year >= (EXERCISE_CATEGORIES.ops.types[k] || 99));
+  if (!kinds.length) return null;
+  const type = pick(kinds);
+  const q = CHALLENGE_TYPES[type](year, exerciseTier());
+  if (q) q.exerciseType = `mix:${type}`;
+  return q;
+}
+
 // A question from the player's choice, or null ('mix': the game's own).
 export function exerciseQuestion(choice = getExerciseChoice(), year = playerYear()) {
   const c = normalizeChoice(choice, year);
@@ -212,7 +252,9 @@ export function exerciseQuestion(choice = getExerciseChoice(), year = playerYear
   const cap = Math.max(100, Number(G.numberRangeMax) || 0);
   const type = pick(types);
   let q = null;
-  if (c.cat === 'ops') {
+  if (c.cat === 'ops' && CHALLENGE_TYPES[type]) {
+    q = CHALLENGE_TYPES[type](y, exerciseTier());
+  } else if (c.cat === 'ops') {
     if (c.mode === 'random') q = randomQuestion(type, c.range);
     else {
       let t, n;

@@ -31,7 +31,7 @@ import { tipFor, tipLines } from '../game/tips.js';
 import { makeFractionQuestion } from '../game/fractions.js';
 import { makePercentQuestion } from '../game/percentages.js';
 import { makeDecimalQuestion, sameDecimal } from '../game/decimals.js';
-import { exerciseQuestion, getExerciseChoice, choiceLabel, resetExerciseSequence } from '../systems/exercise-choice.js';
+import { exerciseQuestion, getExerciseChoice, choiceLabel, resetExerciseSequence, mixChallengeQuestion, noteExerciseResult, typeName } from '../systems/exercise-choice.js';
 import { endlessHearts, endlessWave, ENDLESS_WAVE_ANSWERS, ENDLESS_STEP_COINS, ENDLESS_STEP_XP, ENDLESS_MIN_ANSWER_S } from '../data/endless.js';
 import { showEndlessHud, updateEndlessHud, endlessStepFx, hideEndlessHud, endlessExercisesLabel } from './endless.js';
 import { startSessionReport, recordAnswer, mistakesToReplay, markReplayed } from '../systems/session-report.js';
@@ -5893,8 +5893,11 @@ function nextQuestion() {
       ? schoolQuestionPlan(practiceRun ? practiceQuestionState() : G, _guidedRun ? 1 : levelCfg.num) : null;
     // "Mes exercices" (systems/exercise-choice.js): the category and kinds
     // the player picked; "Tout mélanger" gives null (the level's own mix).
-    const choiceQ = !_mistakesRun && !isTutorialActive() ? exerciseQuestion() : null;
-    syncExerciseLabel(!!choiceQ);
+    let choiceQ = !_mistakesRun && !isTutorialActive() ? exerciseQuestion() : null;
+    // "Tout mélanger": now and then one of the new challenge kinds of the
+    // player's year (not in the beginner's first game).
+    if (!choiceQ && !_mistakesRun && !isTutorialActive() && !_guidedRun && getExerciseChoice().cat === 'mix') choiceQ = mixChallengeQuestion();
+    syncExerciseLabel(!!choiceQ, choiceQ);
     if (_mistakesRun) {
       // Old mistake, with its choices in a new order.
       const old = _mistakesQueue[Math.min(G.questionsAnswered, _mistakesQueue.length - 1)];
@@ -6117,10 +6120,12 @@ function typedQuestionAllowed() {
 // a decimal comma (2,5).
 // Small line above the equation: what the player works on ("Table de 7",
 // "Mélange : 6, 7, 8", "Virgules : multiplication").
-function syncExerciseLabel(on) {
+function syncExerciseLabel(on, q = null) {
   const el = $('exercise-label');
   if (!el) return;
-  const text = on ? choiceLabel(getExerciseChoice(), getLang() === 'fr') : '';
+  const fr = getLang() === 'fr';
+  const mixKind = q?.exerciseType?.startsWith('mix:') ? q.exerciseType.slice(4) : '';
+  const text = !on ? '' : mixKind ? typeName('ops', mixKind, fr) : choiceLabel(getExerciseChoice(), fr);
   el.textContent = text;
   el.classList.toggle('hidden', !text);
 }
@@ -6252,6 +6257,7 @@ function handleAnswer(choice, btn) {
   // Decimal numbers: 3.5, 3,5 and 3.50 are the same answer.
   const correct = G.question.op === 'dec' ? sameDecimal(choice, G.question.answer) : choice === G.question.answer;
   recordAnswer(G.question, correct ? 'correct' : 'wrong', answerSeconds());
+  if (G.question.exerciseType) noteExerciseResult(correct, answerSeconds());   // difficulty inside the year
   if (_mistakesRun && correct) markReplayed(G.question, true);   // it leaves the notebook
   G.sessionResponseTimeTotal = (G.sessionResponseTimeTotal || 0) + Math.max(0, _timerTotal - G.timeLeft);
   G.sessionResponseCount = (G.sessionResponseCount || 0) + 1;
@@ -6679,6 +6685,7 @@ function handleTimeout() {
   G.questionsAnswered++;
   if (_endless) { _endless.errors++; updateEndlessHud({ correct: G.correctAnswers, errors: _endless.errors, wave: _endless.wave }); }
   recordAnswer(G.question, 'timeout', answerSeconds());
+  if (G.question?.exerciseType) noteExerciseResult(false, 99);
   recordTutorialAnswer(G.question?.op || '+', false, true);
   showTutorialFeedback(false, true);
   G.streak = 0;

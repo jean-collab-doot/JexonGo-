@@ -53,6 +53,8 @@ const STRINGS = {
       alg: 'Algebra',
       frac: 'Fractions',
       pct: 'Percentages',
+      dec: 'Decimals',
+      chain: '3-number calculations',
     },
 
     // Game HUD
@@ -374,6 +376,8 @@ const STRINGS = {
       alg: 'Algèbre',
       frac: 'Fractions',
       pct: 'Pourcentages',
+      dec: 'Nombres à virgule',
+      chain: 'Calculs à 3 nombres',
     },
 
     // Game HUD

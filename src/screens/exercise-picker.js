@@ -108,7 +108,7 @@ export function showExercisePicker({ onDone, startAt = null, required = false } 
     const ranges = RANGES.filter(r => r <= Math.max(20, maxRange));
     const dec = decimalSettings(G.decimalSettings);
     const typeBtn = t => `<button type="button" class="xp-type${ticked.includes(t) ? ' is-on' : ''}" data-type="${t}">
-        <span class="xp-type-sym">${esc(isOps || cat === 'dec' ? OP_SYM[t] : '')}</span>
+        <span class="xp-type-sym">${esc(isOps || cat === 'dec' ? (OP_SYM[t] || '') : '')}</span>
         <span class="xp-type-txt"><b>${esc(typeName(cat, t, fr))}</b><small>${esc(typeExample(cat, t, fr))}</small></span>
       </button>`;
     const badge = `<span class="xp-badge">${fr ? 'Conseillé' : 'Recommended'}</span>`;
@@ -124,7 +124,7 @@ export function showExercisePicker({ onDone, startAt = null, required = false } 
           <span class="xp-type-sym">${uiIcon('sparkle')}</span><span class="xp-type-txt"><b>${fr ? 'Tout mélanger' : 'Mix them all'}</b><small>${fr ? 'Un peu de chaque' : 'A bit of each'}</small></span></button>` : ''}
         ${all.map(typeBtn).join('')}
       </div>
-      ${isOps ? `
+      ${isOps && ticked.some(t => OP_SYM[t]) ? `
         <div class="xp-modes">
           <button type="button" class="xp-mode${choice.mode === 'tables' ? ' is-on' : ''}" data-mode="tables">
             ${rec === 'tables' ? badge : ''}
@@ -220,6 +220,9 @@ export function showExercisePicker({ onDone, startAt = null, required = false } 
   // One sentence that says what the choice will do.
   function guidance() {
     const c = choice;
+    if (c.cat === 'ops' && c.types.length && !c.types.some(t => OP_SYM[t])) {
+      return fr ? 'Les calculs viendront comme dans les exemples, avec d’autres nombres.' : 'The calculations will look like the examples, with other numbers.';
+    }
     if (c.cat === 'ops' && c.mode === 'tables') {
       if (c.tables.length === 1) {
         return c.order === 'ordered'
