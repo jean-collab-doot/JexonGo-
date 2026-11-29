@@ -121,3 +121,83 @@ export function chainQuestion(year = 3, tier = 1) {
   q.choices = mistakeChoices(q, { low: year >= 7 ? -10000 : 0, high: 100000, mistakes });
   return q;
 }
+
+// ── 2. PRIORITÉ DES OPÉRATIONS ─────────────────────────────────────────────
+// From 5e année / CM2 / Grade 5: brackets first, then × ÷, then + −.
+//   tier 0: 3 + 4 × 2, 20 − 12 ÷ 4, (6 + 2) × 3 (small tables)
+//   tier 1: bigger numbers, a × (b − c), (a + b) ÷ c
+//   tier 2: 4 numbers: a + b × c − d, a × b + c × d
+//   secondary: the result may be negative, a negative number in brackets
+// The wrong choices are mostly "from left to right" (the classic mistake) and
+// "brackets forgotten".
+const PRIO_TIP = {
+  fr: 'D’abord les parenthèses, puis × et ÷, enfin + et −.',
+  en: 'Parentheses first, then × and ÷, then + and − (PEMDAS).',
+};
+
+function prioForm(year, tier) {
+  const top = [6, 10, 12][tier];
+  const add = [20, 50, 100][tier];
+  const neg = year >= 7;
+  const forms = tier === 2 ? ['addMul', 'subMul', 'paren', 'parenMul', 'subDiv', 'parenDiv', 'four', 'twoProd']
+    : tier === 1 ? ['addMul', 'subMul', 'paren', 'parenMul', 'subDiv', 'parenDiv'] : ['addMul', 'subMul', 'paren', 'subDiv'];
+  for (let i = 0; i < 120; i++) {
+    const f = pick(forms);
+    const x = rnd(2, top), y = rnd(2, top), a = rnd(2, add);
+    if (f === 'addMul') {   // a + x × y
+      return { text: `${a} + ${x} × ${y}`, r: a + x * y, steps: [[`${x} × ${y}`, x * y], [`${a} + ${x * y}`, a + x * y]], wrong: [(a + x) * y] };
+    }
+    if (f === 'subMul') {   // a − x × y
+      const big = neg ? a : a + x * y;   // primary: never below 0
+      const r = big - x * y;
+      if (!neg && r < 0) continue;
+      return { text: `${big} − ${x} × ${y}`, r, steps: [[`${x} × ${y}`, x * y], [`${big} − ${x * y}`, r]], wrong: [(big - x) * y, big - x - y] };
+    }
+    if (f === 'paren') {    // (a + x) × y
+      const s = rnd(2, add / 2);
+      return { text: `(${s} + ${x}) × ${y}`, r: (s + x) * y, steps: [[`${s} + ${x}`, s + x], [`${s + x} × ${y}`, (s + x) * y]], wrong: [s + x * y, s * y + x] };
+    }
+    if (f === 'parenMul') { // y × (b − c)
+      const c = rnd(2, top), b = c + rnd(2, top);
+      const bb = neg && Math.random() < 0.3 ? c - rnd(2, top) : b;   // secondary: b − c may be negative
+      const in1 = bb - c, r = y * in1;
+      return { text: `${y} × (${bb} − ${c})`, r, steps: [[`${bb} − ${c}`, in1], [`${y} × ${term(in1)}`, r]], wrong: [y * bb - c, y * bb + c] };
+    }
+    if (f === 'subDiv') {   // big − (x·y) ÷ x
+      const big = neg ? a : a + y;
+      const r = big - y;
+      if (!neg && r < 0) continue;
+      const lr = (big - x * y) / x;
+      return { text: `${big} − ${x * y} ÷ ${x}`, r, steps: [[`${x * y} ÷ ${x}`, y], [`${big} − ${y}`, r]], wrong: [lr, big - x * y + x] };
+    }
+    if (f === 'parenDiv') { // (s + t) ÷ x, exact
+      const sum = x * y, s = rnd(1, sum - 1), t = sum - s;
+      if (s < 2 || t < 2) continue;
+      return { text: `(${s} + ${t}) ÷ ${x}`, r: y, steps: [[`${s} + ${t}`, sum], [`${sum} ÷ ${x}`, y]], wrong: [s + t / x, s / x + t] };
+    }
+    if (f === 'four') {     // a + x × y − d
+      const d = rnd(2, add / 2), r = a + x * y - d;
+      if (!neg && r < 0) continue;
+      return { text: `${a} + ${x} × ${y} − ${d}`, r, steps: [[`${x} × ${y}`, x * y], [`${a} + ${x * y}`, a + x * y], [`${a + x * y} − ${d}`, r]], wrong: [(a + x) * y - d, a + x * (y - d)] };
+    }
+    // twoProd: x × y + p × q
+    const p = rnd(2, top), qn = rnd(2, top), r = x * y + p * qn;
+    return { text: `${x} × ${y} + ${p} × ${qn}`, r, steps: [[`${x} × ${y}`, x * y], [`${p} × ${qn}`, p * qn], [`${x * y} + ${p * qn}`, r]], wrong: [(x * y + p) * qn, x * (y + p) * qn] };
+  }
+  return { text: '3 + 4 × 2', r: 11, steps: [['4 × 2', 8], ['3 + 8', 11]], wrong: [14] };
+}
+
+export function prioQuestion(year = 5, tier = 1) {
+  const t = Math.max(0, Math.min(2, tier));
+  const f = prioForm(year, t);
+  const fr = ['D’abord ', 'Puis ', 'Enfin '], en = ['First ', 'Then ', 'Finally '];
+  const stepText = (lang) => f.steps.map(([e, v], i) => `${(lang === 'fr' ? fr : en)[Math.min(i, f.steps.length === 2 && i === 1 ? 1 : i)]}${e} = ${num(v)}`);
+  const q = {
+    text: `${f.text} = ?`, answer: f.r, op: 'prio', form: 'prio', a: f.r, b: 0, tip: PRIO_TIP,
+    steps: stepText('fr'), stepsEn: stepText('en'), check: `${f.text} = ${num(f.r)}`,
+  };
+  const mistakes = [...f.wrong, f.r + 10, f.r - 10, f.r + 1]
+    .filter(v => Number.isInteger(v) && v !== f.r && Math.abs(v - f.r) <= Math.max(40, Math.abs(f.r) * 3));
+  q.choices = mistakeChoices(q, { low: year >= 7 ? -10000 : 0, high: 100000, mistakes });
+  return q;
+}

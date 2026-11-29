@@ -55,6 +55,7 @@ const STRINGS = {
       pct: 'Percentages',
       dec: 'Decimals',
       chain: '3-number calculations',
+      prio: 'Order of operations',
     },
 
     // Game HUD
@@ -378,6 +379,7 @@ const STRINGS = {
       pct: 'Pourcentages',
       dec: 'Nombres à virgule',
       chain: 'Calculs à 3 nombres',
+      prio: 'Priorité des opérations',
     },
 
     // Game HUD

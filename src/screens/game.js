@@ -6539,12 +6539,13 @@ function buildClearCorrectionSteps(q, picked = null) {
   if (q.steps?.length) {
     // (substitute / expand: a calculation, no x to get alone)
     const alg = q.op === 'alg' && q.form !== 'substitute' && q.form !== 'expand';
+    const steps = isFr ? q.steps : (q.stepsEn || q.steps);   // steps with words have an English copy
     return [
       buildCorrectionIntro(q, picked),
       alg ? `${isFr ? "ÉTAPE 1 — L'ÉQUATION" : 'STEP 1 — THE EQUATION'}\n${questionText(q)}`
         : `${isFr ? 'ÉTAPE 1 — LE CALCUL' : 'STEP 1 — THE CALCULATION'}\n${questionText(q)}`,
-      alg ? `${isFr ? 'ÉTAPE 2 — ISOLE x' : 'STEP 2 — GET x ALONE'}\n${tip}${q.steps.join('\n')}`
-        : `${isFr ? 'ÉTAPE 2 — ASTUCE' : 'STEP 2 — TIP'}\n${tip}${q.steps.join('\n')}`,
+      alg ? `${isFr ? 'ÉTAPE 2 — ISOLE x' : 'STEP 2 — GET x ALONE'}\n${tip}${steps.join('\n')}`
+        : `${isFr ? 'ÉTAPE 2 — ASTUCE' : 'STEP 2 — TIP'}\n${tip}${steps.join('\n')}`,
       `${isFr ? 'ÉTAPE 3 — VÉRIFIE' : 'STEP 3 — CHECK'}\n${questionCheck(q) || questionText(q)}`,
       isFr ? `BONNE RÉPONSE : ${fmtNumber(answer)}` : `CORRECT ANSWER: ${fmtNumber(answer)}`,
     ].map(localDecimals);

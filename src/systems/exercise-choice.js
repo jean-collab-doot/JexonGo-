@@ -20,11 +20,11 @@ import {
   tableQuestion, randomQuestion, compareFractionQuestion, exponentRuleQuestion,
   scientificQuestion, substituteQuestion, expandQuestion,
 } from '../game/exercise-extra.js';
-import { chainQuestion } from '../game/challenges.js';
+import { chainQuestion, prioQuestion } from '../game/challenges.js';
 
 // Kinds of each category and the school year each one starts.
 export const EXERCISE_CATEGORIES = {
-  ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3, chain: 3 } },
+  ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3, chain: 3, prio: 5 } },
   dec:  { topic: 'decimals', types: { '+': 5, '-': 5, '*': 5, '/': 5 } },
   frac: { topic: 'fractions', types: { of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
   pct:  { topic: 'percentages', types: { of: 5, change: 7, which: 10, reverse: 10 } },
@@ -40,7 +40,7 @@ const NAMES = {
     frac: ['Fractions', 'Fractions'], pct: ['Pourcentages', 'Percentages'], exp: ['Exposants', 'Exponents'], alg: ['Algèbre', 'Algebra'],
   },
   ops: { '+': ['Addition', 'Addition'], '-': ['Soustraction', 'Subtraction'], '*': ['Multiplication', 'Multiplication'], '/': ['Division', 'Division'],
-    chain: ['Calculs à 3 nombres', '3-number calculations'] },
+    chain: ['Calculs à 3 nombres', '3-number calculations'], prio: ['Priorité des opérations', 'Order of operations'] },
   frac: {
     of: ['Fraction d’un nombre', 'Fraction of a number'], add: ['Additionner', 'Add'], equiv: ['Fractions égales', 'Equal fractions'],
     compare: ['Comparer', 'Compare'], sub: ['Soustraire', 'Subtract'], simplify: ['Simplifier', 'Simplify'],
@@ -54,11 +54,13 @@ const NAMES = {
 };
 const nm = (pair, fr) => (pair ? pair[fr ? 0 : 1] : '');
 export const categoryName = (cat, fr) => nm(NAMES.cat[cat], fr);
-export const typeName = (cat, type, fr) => nm((NAMES[cat === 'dec' ? 'ops' : cat] || {})[type], fr);
+// (France says « priorités opératoires », Québec « priorité des opérations ».)
+export const typeName = (cat, type, fr) => (type === 'prio' && fr && G.playerCountry === 'france' ? 'Priorités opératoires'
+  : nm((NAMES[cat === 'dec' ? 'ops' : cat] || {})[type], fr));
 
 // Examples shown under each kind's button.
 const TYPE_EXAMPLE = {
-  ops: { '+': '7 + 5', '-': '12 − 7', '*': '7 × 6', '/': '42 ÷ 7', chain: '24 − 16 + 36' },
+  ops: { '+': '7 + 5', '-': '12 − 7', '*': '7 × 6', '/': '42 ÷ 7', chain: '24 − 16 + 36', prio: '3 + 4 × 2' },
   dec: { '+': '3,5 + 2,4', '-': '7,2 − 1,8', '*': '0,5 × 6', '/': '4,8 ÷ 2' },
   frac: { of: '1/4 de 20', add: '1/5 + 2/5', equiv: '1/2 = ?/10', compare: '3/4 ou 2/3', sub: '5/6 − 1/6', simplify: '6/8 = ?', mul: '2/3 × 12', div: '1/2 ÷ 1/4' },
   pct: { of: '25 % de 80', change: '60 − 20 %', which: '15 = ? % de 60', reverse: '30 % de ? = 12' },
@@ -212,7 +214,7 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 
 export const BASIC_OPS = ['+', '-', '*', '/'];
 // New challenge kinds (game/challenges.js): type → generator(year, tier).
-const CHALLENGE_TYPES = { chain: chainQuestion };
+const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion };
 
 // ── Difficulty inside the school year ──────────────────────────────────────
 // 3 steps (0 easy, 1 medium, 2 hard), starting in the middle: 4 quick right
