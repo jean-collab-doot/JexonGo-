@@ -42,6 +42,7 @@ import {
 } from '../data/upgrades.js';
 import { createMissile, updateMissiles, drawMissiles } from '../game/missiles.js';
 import { aircraftArt } from '../data/skins.js';
+import { figureSvg } from '../game/figures.js';
 import { spawnExplosion, spawnHitSpark, spawnMissileExplosion, updateParticles, drawParticles } from '../game/particles.js';
 import {
   drawAircraftSprite,
@@ -5949,6 +5950,13 @@ function nextQuestion() {
         : newQuestion(extraOps, extraCap, rawMCap);
     }
     $('question-text').textContent = localDecimals(questionText(G.question));
+    $('question-text').classList.toggle('is-long', questionText(G.question).length > 22);
+    // Figure of a challenge question (number line, shape...), game/figures.js.
+    const figEl = $('question-figure');
+    if (figEl) {
+      figEl.innerHTML = G.question.figure ? figureSvg(G.question.figure, getLang() === 'fr') : '';
+      figEl.classList.toggle('hidden', !G.question.figure);
+    }
     // Negative answers can be typed too (minus key). Decimal answers are
     // choices, except the decimal-number topic (game/decimals.js): its
     // keypad has a comma key instead of the minus.

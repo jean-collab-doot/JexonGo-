@@ -20,24 +20,25 @@ import {
   tableQuestion, randomQuestion, compareFractionQuestion, exponentRuleQuestion,
   scientificQuestion, substituteQuestion, expandQuestion,
 } from '../game/exercise-extra.js';
-import { chainQuestion, prioQuestion, powerExprQuestion, rootQuestion } from '../game/challenges.js';
+import { chainQuestion, prioQuestion, powerExprQuestion, rootQuestion, roundQuestion } from '../game/challenges.js';
 
 // Kinds of each category and the school year each one starts.
 export const EXERCISE_CATEGORIES = {
   ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3, chain: 3, prio: 5 } },
   dec:  { topic: 'decimals', types: { '+': 5, '-': 5, '*': 5, '/': 5 } },
   frac: { topic: 'fractions', types: { of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
+  meas: { topic: null, types: { round: 3 } },
   pct:  { topic: 'percentages', types: { of: 5, change: 7, which: 10, reverse: 10 } },
   exp:  { topic: 'exponent', types: { squares: 6, powers: 6, pexpr: 6, roots: 8, rules: 8, sci: 9 } },
   alg:  { topic: 'algebra', types: { one: 7, subst: 7, two: 8, expand: 9 } },
 };
-export const CATEGORY_ORDER = ['ops', 'dec', 'frac', 'pct', 'exp', 'alg'];
+export const CATEGORY_ORDER = ['ops', 'dec', 'frac', 'pct', 'meas', 'exp', 'alg'];
 export const RANGES = [10, 20, 50, 100];
 
 const NAMES = {
   cat: {
     mix: ['Tout mélanger', 'Mix everything'], ops: ['Les 4 opérations', 'The 4 operations'], dec: ['Nombres à virgule', 'Decimals'],
-    frac: ['Fractions', 'Fractions'], pct: ['Pourcentages', 'Percentages'], exp: ['Exposants', 'Exponents'], alg: ['Algèbre', 'Algebra'],
+    frac: ['Fractions', 'Fractions'], pct: ['Pourcentages', 'Percentages'], meas: ['Mesures', 'Measures'], exp: ['Exposants', 'Exponents'], alg: ['Algèbre', 'Algebra'],
   },
   ops: { '+': ['Addition', 'Addition'], '-': ['Soustraction', 'Subtraction'], '*': ['Multiplication', 'Multiplication'], '/': ['Division', 'Division'],
     chain: ['Calculs à 3 nombres', '3-number calculations'], prio: ['Priorité des opérations', 'Order of operations'] },
@@ -48,6 +49,7 @@ const NAMES = {
   },
   pct: { of: ['Pourcentage d’un nombre', 'Percent of a number'], change: ['Augmentation ou réduction', 'Increase or decrease'],
     which: ['Trouver le pourcentage', 'Find the percentage'], reverse: ['Trouver le nombre de départ', 'Find the starting number'] },
+  meas: { round: ['Arrondis', 'Rounding'] },
   exp: { squares: ['Carrés', 'Squares'], pexpr: ['Calculs avec puissances', 'Calculations with powers'], roots: ['Racines carrées', 'Square roots'], powers: ['Puissances', 'Powers'], rules: ['Règles des exposants', 'Exponent rules'], sci: ['Notation scientifique', 'Scientific notation'] },
   alg: { one: ['Équation en une étape', 'One-step equation'], subst: ['Remplacer une lettre', 'Substitute a letter'],
     two: ['Équation en deux étapes', 'Two-step equation'], expand: ['Développer et réduire', 'Expand and simplify'] },
@@ -64,6 +66,7 @@ const TYPE_EXAMPLE = {
   dec: { '+': '3,5 + 2,4', '-': '7,2 − 1,8', '*': '0,5 × 6', '/': '4,8 ÷ 2' },
   frac: { of: '1/4 de 20', add: '1/5 + 2/5', equiv: '1/2 = ?/10', compare: '3/4 ou 2/3', sub: '5/6 − 1/6', simplify: '6/8 = ?', mul: '2/3 × 12', div: '1/2 ÷ 1/4' },
   pct: { of: '25 % de 80', change: '60 − 20 %', which: '15 = ? % de 60', reverse: '30 % de ? = 12' },
+  meas: { round: '47 → 50' },
   exp: { squares: '7²', pexpr: '3² + 4²', roots: '√81 + √16', powers: '2³', rules: 'x² × x³', sci: '3 000 = 3 × 10^?' },
   alg: { one: 'x + 5 = 12', subst: 'si x = 3, 2x + 1', two: '3x + 2 = 11', expand: '3(x + 2)' },
 };
@@ -126,6 +129,10 @@ export function setExerciseChoice(raw) {
     G.focusTopics = [...ops]; G.focusOperations = [...ops]; G.focusOperation = ops[0] ?? null;
     G.practiceOps = [...ops];
     if (c.mode === 'random') G.numberRangeMax = c.range;
+  } else if (!EXERCISE_CATEGORIES[c.cat].topic) {
+    // New categories (Mesures...): the levels keep their own questions mixed.
+    G.focusTopics = []; G.focusOperations = []; G.focusOperation = null;
+    G.practiceOps = ['+', '-', '*', '/', 'frac', 'pct', 'dec', '^', 'alg'].filter(op => !year || year >= topicFromSchoolYear(op));
   } else {
     G.focusTopics = [EXERCISE_CATEGORIES[c.cat].topic]; G.focusOperations = []; G.focusOperation = null;
     G.practiceOps = [{ dec: 'dec', frac: 'frac', pct: 'pct', exp: '^', alg: 'alg' }[c.cat]];
@@ -159,6 +166,7 @@ export function choiceLabel(choice, fr) {
     if (c.tables.length > 1) return (fr ? `Mélange : ${c.tables.join(', ')}` : `Mix: ${c.tables.join(', ')}`) + ops;
     return (fr ? `Table de ${c.tables[0]}` : `${c.tables[0]} times table`) + ops;
   }
+  if (all.length === 1) return typeName(c.cat, all[0], fr);   // one kind in the category: its name
   const short = { dec: fr ? 'Virgules' : 'Decimals' }[c.cat] || categoryName(c.cat, fr);
   return allTicked ? categoryName(c.cat, fr) : `${short} : ${list.join(', ')}`.replace(' : ', fr ? ' : ' : ': ');
 }
@@ -214,7 +222,7 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 
 export const BASIC_OPS = ['+', '-', '*', '/'];
 // New challenge kinds (game/challenges.js): type → generator(year, tier).
-const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion, roots: rootQuestion };
+const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion, roots: rootQuestion, round: roundQuestion };
 // The category of a new kind and the school year it starts.
 export const challengeCategory = k => CATEGORY_ORDER.find(c => EXERCISE_CATEGORIES[c].types[k] !== undefined) || 'ops';
 const challengeYear = k => EXERCISE_CATEGORIES[challengeCategory(k)].types[k] ?? 99;

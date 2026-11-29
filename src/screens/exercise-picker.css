@@ -194,3 +194,14 @@
 #training-sheet-body .practice-ex-label { font: 700 16px/1.25 var(--jx-font, monospace); color: var(--jx-ink, #7a3a00); }
 #training-sheet-body .practice-ex-row .practice-timer-btn { flex: 0 0 auto; }
 #training-sheet-body [hidden] { display: none !important; }
+
+/* Figure of a challenge question (game/figures.js), above the calculation. */
+#question-box #question-figure { display: flex; justify-content: center; margin: 0 auto 2px; width: 100%; }
+#question-box #question-figure.hidden,
+#question-box.correction-active #question-figure { display: none; }
+#question-box .qfig-svg { width: min(100%, 300px); height: auto; max-height: 62px; overflow: visible; }
+/* Questions with words (rounding, problems): a smaller line so the 4 answers stay on screen. */
+html body #s-game #question-text.is-long { font-size: clamp(17px, 4.6vw, 24px) !important; line-height: 1.2; }
+#question-box .qfig-pulse { transform-box: fill-box; transform-origin: center; animation: qfigPulse 1.4s ease-in-out infinite; }
+@keyframes qfigPulse { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { #question-box .qfig-pulse { animation: none; } }

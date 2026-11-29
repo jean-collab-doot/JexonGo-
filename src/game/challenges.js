@@ -352,3 +352,89 @@ export function rootQuestion(year = 8, tier = 1) {
   q.choices = mistakeChoices(q, { low: 0, high: 100000, mistakes });
   return q;
 }
+
+// ── 14. ARRONDIS ───────────────────────────────────────────────────────────
+// From 3e année / CE2 / Grade 3 (Mesures category), with a number line:
+//   3e année: to the nearest ten (47 → 50), then hundred
+//   4e année: ten, hundred, thousand
+//   5e année and up: whole number, tenth (3,46 → 3,5); 6e and up: hundredth
+// Worked in whole units (no rounding error from the computer). Wrong choices:
+// the other end (40), rounded at the wrong place (100), the number cut
+// instead of rounded.
+const ROUND_TIP = {
+  fr: 'Regarde le chiffre juste après : de 0 à 4, on garde ; de 5 à 9, on monte.',
+  en: 'Look at the next digit: 0 to 4, keep it; 5 to 9, round up.',
+};
+// target place t: 3 thousand, 2 hundred, 1 ten, 0 unit, -1 tenth, -2 hundredth
+const PLACE = {
+  3: ['au millier près', 'to the nearest thousand'], 2: ['à la centaine près', 'to the nearest hundred'],
+  1: ['à la dizaine près', 'to the nearest ten'], 0: ['à l’unité près', 'to the nearest whole number'],
+  [-1]: ['au dixième près', 'to the nearest tenth'], [-2]: ['au centième près', 'to the nearest hundredth'],
+};
+
+function roundSetup(year, tier) {
+  if (year <= 3) return [[1, 2, 0], [1, 3, 0], [2, 3, 0]][tier];          // [place, digits before point, places after]
+  if (year === 4) return [[1, 3, 0], [2, 3, 0], [pick([2, 3]), 4, 0]][tier];
+  if (year === 5) return [[pick([2, 3]), 4, 0], [0, 2, 1], [-1, 1, 2]][tier];
+  return [[pick([0, -1]), 2, pick([1, 2])], [-1, 2, 2], [-2, 1, 3]][tier];
+}
+
+export function roundQuestion(year = 3, tier = 1) {
+  const t2 = Math.max(0, Math.min(2, tier));
+  let [t, digits, p] = roundSetup(year, t2);
+  if (t < 0) p = Math.max(p, 1 - t);   // always one more decimal than the place (something to round)
+  const scale = 10 ** p;                 // value V = k / scale
+  const U = 10 ** (t + p);               // target unit in the same units
+  let k = 0;
+  for (let i = 0; i < 50; i++) {
+    const lo = 10 ** (digits - 1 + p), hi = 10 ** (digits + p) - 1;
+    k = rnd(lo, hi);
+    if (k % U === 0) continue;                         // already round
+    if (p > 0 && k % 10 === 0) continue;               // keep every decimal place useful
+    break;
+  }
+  const lower = Math.floor(k / U) * U, upper = lower + U;
+  const next = Math.floor(k / (U / 10)) % 10;          // the digit just after the place
+  const r = next >= 5 ? upper : lower;
+  const dec = Math.max(0, -t);                         // decimals of the answer
+  const show = (units, d = p) => Number((units / scale).toFixed(Math.max(0, d)));
+  const value = show(k), answer = show(r, dec);
+  const [pf, pe] = PLACE[t];
+  const txt = n => String(n);
+  const q = {
+    text: `${txt(value)} arrondi ${pf} ?`, textEn: `${txt(value)} rounded ${pe}?`,
+    answer, op: 'round', form: 'round', a: 0, b: 0, tip: ROUND_TIP,
+    figure: { kind: 'numberline', from: show(lower, dec), to: show(upper, dec), step: U / 10 / scale,
+      value, places: dec, extra: p - dec, labels: [show(lower, dec), show(upper, dec)] },
+  };
+  const lowS = show(lower, dec), upS = show(upper, dec);
+  q.steps = [
+    `${value} est entre ${lowS} et ${upS}.`,
+    next >= 5 ? `Le chiffre qui suit est ${next} (5 ou plus) : on monte.` : `Le chiffre qui suit est ${next} (moins de 5) : on garde.`,
+    `${value} → ${answer}`,
+  ];
+  q.stepsEn = [
+    `${value} is between ${lowS} and ${upS}.`,
+    next >= 5 ? `The next digit is ${next} (5 or more): round up.` : `The next digit is ${next} (less than 5): keep it.`,
+    `${value} → ${answer}`,
+  ];
+  q.check = `${value} → ${answer}`;
+  // Choices: the other end, the wrong place (one place bigger and smaller),
+  // the number cut; all distinct, then near values.
+  const bigU = U * 10, smallU = U / 10;
+  const roundAt = u => (Math.floor(k / u) * u + (Math.floor(k / (u / 10)) % 10 >= 5 ? u : 0));
+  const cands = [r === upper ? lower : upper];
+  if (bigU <= 10 ** (digits + p)) cands.push(roundAt(bigU));
+  if (smallU >= 1) cands.push(roundAt(smallU));
+  cands.push(r + U, r - U, r + 2 * U, r + 3 * U, r + 4 * U);
+  const set = [answer];
+  for (const c of cands) {
+    if (set.length >= 4) break;
+    if (c <= 0) continue;
+    const d = c % U === 0 ? dec : Math.max(dec, p);
+    const v = show(c, d);
+    if (!set.includes(v)) set.push(v);
+  }
+  q.choices = set.sort(() => Math.random() - 0.5);
+  return q;
+}

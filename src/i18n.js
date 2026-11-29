@@ -56,6 +56,7 @@ const STRINGS = {
       dec: 'Decimals',
       chain: '3-number calculations',
       prio: 'Order of operations',
+      round: 'Rounding',
     },
 
     // Game HUD
@@ -380,6 +381,7 @@ const STRINGS = {
       dec: 'Nombres à virgule',
       chain: 'Calculs à 3 nombres',
       prio: 'Priorité des opérations',
+      round: 'Arrondis',
     },
 
     // Game HUD
