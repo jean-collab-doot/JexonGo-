@@ -16,8 +16,8 @@ import {
   recommendedMode, categoryName, typeName, typeExample, previewExamples, RANGES,
 } from '../systems/exercise-choice.js';
 
-const CAT_ICON = { mix: '?', ops: '+ ×', dec: '3,5', frac: '1/2', pct: '%', meas: '≈ cm', exp: 'x²', alg: 'x=?' };
-const CAT_COLOR = { mix: '#1EC8FF', ops: '#00c040', dec: '#22b8d8', frac: '#e0a800', pct: '#e8408c', meas: '#6b4fd8', exp: '#f43f5e', alg: '#14a898' };
+const CAT_ICON = { mix: '?', ops: '+ ×', dec: '3,5', frac: '1/2', pct: '%', meas: '≈ cm', stats: 'x̄', exp: 'x²', alg: 'x=?' };
+const CAT_COLOR = { mix: '#1EC8FF', ops: '#00c040', dec: '#22b8d8', frac: '#e0a800', pct: '#e8408c', meas: '#6b4fd8', stats: '#0f8b8d', exp: '#f43f5e', alg: '#14a898' };
 const OP_SYM = { '+': '+', '-': '−', '*': '×', '/': '÷' };
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

@@ -58,6 +58,7 @@ const STRINGS = {
       prio: 'Order of operations',
       round: 'Rounding',
       conv: 'Unit conversions',
+      mean: 'Averages',
     },
 
     // Game HUD
@@ -384,6 +385,7 @@ const STRINGS = {
       prio: 'Priorité des opérations',
       round: 'Arrondis',
       conv: 'Conversions d’unités',
+      mean: 'Moyennes',
     },
 
     // Game HUD

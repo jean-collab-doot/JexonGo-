@@ -36,8 +36,31 @@ function numberLine(f, fr) {
   </svg>`;
 }
 
+// Bar chart: one orange bar per number, its value on top; a hidden number
+// (null) is a dashed cyan bar with « ? ».
+//   { kind: 'bars', values: [4, 6, null...], max }
+function bars(f, fr) {
+  const W = 230, H = 80, base = 64, top = 18, n = f.values.length;
+  const gap = 8, bw = Math.min(40, (W - 24 - gap * (n - 1)) / n);
+  const total = n * bw + (n - 1) * gap, x0 = (W - total) / 2;
+  const hOf = v => Math.max(6, ((v ?? f.max * 0.6) / f.max) * (base - top));
+  let out = `<line x1="${x0 - 8}" y1="${base}" x2="${x0 + total + 8}" y2="${base}" stroke="${INK}" stroke-width="3"/>`;
+  f.values.forEach((v, i) => {
+    const x = x0 + i * (bw + gap), h = hOf(v), y = base - h;
+    if (v === null) {
+      out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="rgba(30,200,255,.18)" stroke="${CYAN}" stroke-width="3" stroke-dasharray="6 4" class="qfig-pulse"/>`
+        + `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="17" fill="${CYAN_EDGE}">?</text>`;
+    } else {
+      out += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="#F5931E" stroke="${INK}" stroke-width="2"/>`
+        + `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="17" fill="${INK}">${v}</text>`;
+    }
+  });
+  return `<svg class="qfig-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${fr ? 'Diagramme en barres' : 'Bar chart'}" shape-rendering="crispEdges">${out}</svg>`;
+}
+
 export function figureSvg(fig, fr = true) {
   if (!fig) return '';
   if (fig.kind === 'numberline') return numberLine(fig, fr);
+  if (fig.kind === 'bars') return bars(fig, fr);
   return '';
 }

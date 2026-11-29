@@ -538,3 +538,69 @@ export function convQuestion(year = 3, tier = 1) {
   q.choices = set.sort(() => Math.random() - 0.5);
   return q;
 }
+
+// ── 12. MOYENNES ───────────────────────────────────────────────────────────
+// From 6e année / 6e / Grade 6 (Statistiques et probabilités category), with
+// a small bar chart of the numbers:
+//   tier 0: 3 numbers up to 20 (moyenne de 4, 6 et 8)
+//   tier 1: 4 numbers, or 3 numbers up to 100
+//   tier 2: 5 numbers; from secondary 1 / 5e also the missing number (the
+//           average of 4 numbers is 7, three are 5, 8 and 6: the 4th?)
+// The average is always a whole number. Wrong choices: the sum not divided,
+// divided by the wrong count, the middle number.
+const MEAN_TIP = {
+  fr: 'La moyenne : on additionne tous les nombres, puis on divise par combien il y en a.',
+  en: 'The average: add all the numbers, then divide by how many there are.',
+};
+const listFr = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} et ${a[a.length - 1]}` : String(a[0]));
+const listEn = a => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : String(a[0]));
+
+function meanValues(n, max) {
+  for (let i = 0; i < 200; i++) {
+    const vals = Array.from({ length: n }, () => rnd(2, max));
+    const sum = vals.reduce((s, v) => s + v, 0);
+    if (sum % n === 0 && new Set(vals).size >= Math.min(n, 3)) return { vals, sum, mean: sum / n };
+  }
+  return { vals: [4, 6, 8], sum: 18, mean: 6 };
+}
+
+export function meanQuestion(year = 6, tier = 1) {
+  const t = Math.max(0, Math.min(2, tier));
+  const big = year >= 9;
+  const missing = year >= 7 && (t === 2 || (big && t >= 1)) && Math.random() < 0.5;
+  const n = t === 0 ? 3 : t === 1 ? pick([3, 4]) : pick([4, 5]);
+  const max = t === 0 ? (big ? 40 : 20) : t === 1 ? (n === 3 ? 100 : 50) : (big ? 100 : 60);
+  const { vals, sum, mean } = meanValues(n, max);
+  let q;
+  if (missing) {
+    // one of the numbers is hidden: total = mean × n, minus the others
+    const hide = rnd(0, n - 1);
+    const known = vals.filter((_, i) => i !== hide);
+    const ks = known.reduce((s, v) => s + v, 0);
+    const answer = vals[hide];
+    q = {
+      // (the chart shows the other numbers and a « ? » bar)
+      text: `La moyenne de ces ${n} nombres est ${mean}. Le nombre caché ?`,
+      textEn: `The average of these ${n} numbers is ${mean}. The hidden number?`,
+      answer, op: 'mean', form: 'meanMissing', a: 0, b: 0, tip: MEAN_TIP,
+      steps: [`${mean} × ${n} = ${sum}`, `${known.join(' + ')} = ${ks}`, `${sum} − ${ks} = ${answer}`],
+      check: `(${vals.join(' + ')}) ÷ ${n} = ${mean}`,
+      figure: { kind: 'bars', values: vals.map((v, i) => (i === hide ? null : v)), max: Math.max(...vals), mean },
+    };
+    const mistakes = [sum - ks + mean, mean, ks - sum > 0 ? ks - sum : null, Math.round(ks / (n - 1)), answer + n].filter(v => v !== null);
+    q.choices = mistakeChoices(q, { low: 0, high: 10000, mistakes });
+    return q;
+  }
+  q = {
+    text: `Moyenne de ${listFr(vals)} ?`, textEn: `Average of ${listEn(vals)}?`,
+    answer: mean, op: 'mean', form: 'mean', a: 0, b: 0, tip: MEAN_TIP,
+    steps: [`${vals.join(' + ')} = ${sum}`, `${sum} ÷ ${n} = ${mean}`],
+    check: `(${vals.join(' + ')}) ÷ ${n} = ${mean}`,
+    figure: { kind: 'bars', values: vals, max: Math.max(...vals) },
+  };
+  const sorted = [...vals].sort((x, y) => x - y);
+  const mistakes = [sum, sum % (n - 1) === 0 ? sum / (n - 1) : null, sum % (n + 1) === 0 ? sum / (n + 1) : null,
+    sorted[Math.floor(n / 2)], mean + 1, mean - 1].filter(v => v !== null && v !== mean);
+  q.choices = mistakeChoices(q, { low: 0, high: 100000, mistakes });
+  return q;
+}
