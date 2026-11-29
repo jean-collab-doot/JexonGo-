@@ -31,7 +31,7 @@ import { tipFor, tipLines } from '../game/tips.js';
 import { makeFractionQuestion } from '../game/fractions.js';
 import { makePercentQuestion } from '../game/percentages.js';
 import { makeDecimalQuestion, sameDecimal } from '../game/decimals.js';
-import { exerciseQuestion, getExerciseChoice, choiceLabel, resetExerciseSequence, mixChallengeQuestion, noteExerciseResult, typeName } from '../systems/exercise-choice.js';
+import { exerciseQuestion, getExerciseChoice, choiceLabel, resetExerciseSequence, mixChallengeQuestion, noteExerciseResult, typeName, challengeCategory } from '../systems/exercise-choice.js';
 import { endlessHearts, endlessWave, ENDLESS_WAVE_ANSWERS, ENDLESS_STEP_COINS, ENDLESS_STEP_XP, ENDLESS_MIN_ANSWER_S } from '../data/endless.js';
 import { showEndlessHud, updateEndlessHud, endlessStepFx, hideEndlessHud, endlessExercisesLabel } from './endless.js';
 import { startSessionReport, recordAnswer, mistakesToReplay, markReplayed } from '../systems/session-report.js';
@@ -6125,7 +6125,7 @@ function syncExerciseLabel(on, q = null) {
   if (!el) return;
   const fr = getLang() === 'fr';
   const mixKind = q?.exerciseType?.startsWith('mix:') ? q.exerciseType.slice(4) : '';
-  const text = !on ? '' : mixKind ? typeName('ops', mixKind, fr) : choiceLabel(getExerciseChoice(), fr);
+  const text = !on ? '' : mixKind ? typeName(challengeCategory(mixKind), mixKind, fr) : choiceLabel(getExerciseChoice(), fr);
   el.textContent = text;
   el.classList.toggle('hidden', !text);
 }

@@ -20,7 +20,7 @@ import {
   tableQuestion, randomQuestion, compareFractionQuestion, exponentRuleQuestion,
   scientificQuestion, substituteQuestion, expandQuestion,
 } from '../game/exercise-extra.js';
-import { chainQuestion, prioQuestion } from '../game/challenges.js';
+import { chainQuestion, prioQuestion, powerExprQuestion } from '../game/challenges.js';
 
 // Kinds of each category and the school year each one starts.
 export const EXERCISE_CATEGORIES = {
@@ -28,7 +28,7 @@ export const EXERCISE_CATEGORIES = {
   dec:  { topic: 'decimals', types: { '+': 5, '-': 5, '*': 5, '/': 5 } },
   frac: { topic: 'fractions', types: { of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
   pct:  { topic: 'percentages', types: { of: 5, change: 7, which: 10, reverse: 10 } },
-  exp:  { topic: 'exponent', types: { squares: 6, powers: 6, rules: 8, sci: 9 } },
+  exp:  { topic: 'exponent', types: { squares: 6, powers: 6, pexpr: 6, rules: 8, sci: 9 } },
   alg:  { topic: 'algebra', types: { one: 7, subst: 7, two: 8, expand: 9 } },
 };
 export const CATEGORY_ORDER = ['ops', 'dec', 'frac', 'pct', 'exp', 'alg'];
@@ -48,7 +48,7 @@ const NAMES = {
   },
   pct: { of: ['Pourcentage d’un nombre', 'Percent of a number'], change: ['Augmentation ou réduction', 'Increase or decrease'],
     which: ['Trouver le pourcentage', 'Find the percentage'], reverse: ['Trouver le nombre de départ', 'Find the starting number'] },
-  exp: { squares: ['Carrés', 'Squares'], powers: ['Puissances', 'Powers'], rules: ['Règles des exposants', 'Exponent rules'], sci: ['Notation scientifique', 'Scientific notation'] },
+  exp: { squares: ['Carrés', 'Squares'], pexpr: ['Calculs avec puissances', 'Calculations with powers'], powers: ['Puissances', 'Powers'], rules: ['Règles des exposants', 'Exponent rules'], sci: ['Notation scientifique', 'Scientific notation'] },
   alg: { one: ['Équation en une étape', 'One-step equation'], subst: ['Remplacer une lettre', 'Substitute a letter'],
     two: ['Équation en deux étapes', 'Two-step equation'], expand: ['Développer et réduire', 'Expand and simplify'] },
 };
@@ -64,7 +64,7 @@ const TYPE_EXAMPLE = {
   dec: { '+': '3,5 + 2,4', '-': '7,2 − 1,8', '*': '0,5 × 6', '/': '4,8 ÷ 2' },
   frac: { of: '1/4 de 20', add: '1/5 + 2/5', equiv: '1/2 = ?/10', compare: '3/4 ou 2/3', sub: '5/6 − 1/6', simplify: '6/8 = ?', mul: '2/3 × 12', div: '1/2 ÷ 1/4' },
   pct: { of: '25 % de 80', change: '60 − 20 %', which: '15 = ? % de 60', reverse: '30 % de ? = 12' },
-  exp: { squares: '7²', powers: '2³', rules: 'x² × x³', sci: '3 000 = 3 × 10^?' },
+  exp: { squares: '7²', pexpr: '3² + 4²', powers: '2³', rules: 'x² × x³', sci: '3 000 = 3 × 10^?' },
   alg: { one: 'x + 5 = 12', subst: 'si x = 3, 2x + 1', two: '3x + 2 = 11', expand: '3(x + 2)' },
 };
 export const typeExample = (cat, type, fr) => {
@@ -214,7 +214,10 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 
 export const BASIC_OPS = ['+', '-', '*', '/'];
 // New challenge kinds (game/challenges.js): type → generator(year, tier).
-const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion };
+const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion };
+// The category of a new kind and the school year it starts.
+export const challengeCategory = k => CATEGORY_ORDER.find(c => EXERCISE_CATEGORIES[c].types[k] !== undefined) || 'ops';
+const challengeYear = k => EXERCISE_CATEGORIES[challengeCategory(k)].types[k] ?? 99;
 
 // ── Difficulty inside the school year ──────────────────────────────────────
 // 3 steps (0 easy, 1 medium, 2 hard), starting in the middle: 4 quick right
@@ -236,7 +239,7 @@ export function noteExerciseResult(correct, seconds) {
 // kinds the player's year allows (about 1 question in 8), from 3e année / CE2.
 export function mixChallengeQuestion(year = playerYear()) {
   if (!year || Math.random() >= 0.125) return null;
-  const kinds = Object.keys(CHALLENGE_TYPES).filter(k => year >= (EXERCISE_CATEGORIES.ops.types[k] || 99));
+  const kinds = Object.keys(CHALLENGE_TYPES).filter(k => year >= challengeYear(k));
   if (!kinds.length) return null;
   const type = pick(kinds);
   const q = CHALLENGE_TYPES[type](year, exerciseTier());
@@ -254,7 +257,7 @@ export function exerciseQuestion(choice = getExerciseChoice(), year = playerYear
   const cap = Math.max(100, Number(G.numberRangeMax) || 0);
   const type = pick(types);
   let q = null;
-  if (c.cat === 'ops' && CHALLENGE_TYPES[type]) {
+  if (CHALLENGE_TYPES[type]) {
     q = CHALLENGE_TYPES[type](y, exerciseTier());
   } else if (c.cat === 'ops') {
     if (c.mode === 'random') q = randomQuestion(type, c.range);

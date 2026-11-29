@@ -201,3 +201,94 @@ export function prioQuestion(year = 5, tier = 1) {
   q.choices = mistakeChoices(q, { low: year >= 7 ? -10000 : 0, high: 100000, mistakes });
   return q;
 }
+
+// ── 3. CALCULS AVEC PUISSANCES ─────────────────────────────────────────────
+// From 6e année / 6e / Grade 6 (Exposants category):
+//   tier 0: 3² + 4², 2³ − 2², 5² − 3²  (small bases)
+//   tier 1: 10² − 3³, 2⁵ + 2³, 6² + 8²
+//   tier 2 / secondary: (3 + 5)², (10 − 7)³; from secondary 2 / 4e: (−3)²,
+//   −3², (2 − 5)³ (negative bases)
+// Wrong choices: a² read as 2 × a, (a + b)² = a² + b², −3² = 9...
+const SUPR = { 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷' };
+const POW_TIP = {
+  fr: 'a² = a × a, a³ = a × a × a. Calcule d’abord les parenthèses, puis les puissances, puis le reste.',
+  en: 'a² = a × a, a³ = a × a × a. Work out the brackets first, then the powers, then the rest.',
+};
+const baseStr = b => (b < 0 ? `(−${-b})` : String(b));
+const powLine = (b, e) => `${baseStr(b)}${SUPR[e]} = ${Array(e).fill(baseStr(b)).join(' × ')} = ${num(b ** e)}`;
+
+function powerForm(year, tier) {
+  const forms = tier === 0 ? ['sumSq', 'diffSq', 'cubeSq'] : tier === 1 ? ['sumSq', 'diffSq', 'cubeSq', 'twoPow', 'tenSq']
+    : ['sumSq', 'cubeSq', 'twoPow', 'parenSq', 'parenCube'];
+  if (year >= 7 && tier >= 1) forms.push('parenSq', 'parenCube');
+  if (year >= 8) forms.push('negSq', 'negParenCube');
+  const top = [6, 10, 12][tier];
+  for (let i = 0; i < 100; i++) {
+    const f = pick(forms);
+    const a = rnd(2, top), b = rnd(2, top);
+    if (f === 'sumSq') {
+      if (a === b) continue;
+      return { text: `${a}² + ${b}²`, r: a * a + b * b, steps: [powLine(a, 2), powLine(b, 2), `${a * a} + ${b * b} = ${a * a + b * b}`],
+        wrong: [(a + b) ** 2, 2 * a + 2 * b, a * a + 2 * b] };
+    }
+    if (f === 'diffSq') {
+      if (a <= b) continue;
+      return { text: `${a}² − ${b}²`, r: a * a - b * b, steps: [powLine(a, 2), powLine(b, 2), `${a * a} − ${b * b} = ${a * a - b * b}`],
+        wrong: [(a - b) ** 2, 2 * a - 2 * b, a * a - 2 * b] };
+    }
+    if (f === 'cubeSq') {
+      const c = rnd(2, tier === 0 ? 4 : 5), plus = Math.random() < 0.5;
+      const r = plus ? c ** 3 + b * b : c ** 3 - b * b;
+      if (year < 8 && r < 0) continue;
+      const op = plus ? '+' : '−';
+      return { text: `${c}³ ${op} ${b}²`, r, steps: [powLine(c, 3), powLine(b, 2), `${c ** 3} ${op} ${b * b} = ${num(r)}`],
+        wrong: [plus ? 3 * c + 2 * b : 3 * c - 2 * b, plus ? c ** 2 + b ** 3 : c ** 2 - b ** 3] };
+    }
+    if (f === 'twoPow') {
+      const m = rnd(3, tier === 2 ? 7 : 6), n = rnd(2, m - 1), plus = Math.random() < 0.6;
+      const r = plus ? 2 ** m + 2 ** n : 2 ** m - 2 ** n;
+      const op = plus ? '+' : '−';
+      return { text: `2${SUPR[m]} ${op} 2${SUPR[n]}`, r, steps: [`2${SUPR[m]} = ${2 ** m}`, `2${SUPR[n]} = ${2 ** n}`, `${2 ** m} ${op} ${2 ** n} = ${r}`],
+        wrong: [plus ? 2 ** (m + n) : 2 ** (m - n), plus ? 2 * m + 2 * n : 2 * m - 2 * n] };
+    }
+    if (f === 'tenSq') {
+      const c = rnd(2, 4);
+      return { text: `10² − ${c}³`, r: 100 - c ** 3, steps: ['10² = 10 × 10 = 100', powLine(c, 3), `100 − ${c ** 3} = ${100 - c ** 3}`],
+        wrong: [100 - 3 * c, 20 - c ** 3 >= 0 ? 20 - c ** 3 : 20 - 3 * c, (10 - c) ** 3] };
+    }
+    if (f === 'parenSq') {
+      const s = rnd(2, 7), t = rnd(2, 6), plus = Math.random() < 0.6;
+      if (!plus && s <= t && year < 8) continue;
+      const inner = plus ? s + t : s - t;
+      if (Math.abs(inner) > 12 || inner === 0) continue;
+      const op = plus ? '+' : '−';
+      return { text: `(${s} ${op} ${t})²`, r: inner * inner, steps: [`${s} ${op} ${t} = ${num(inner)}`, powLine(inner, 2)],
+        wrong: [plus ? s * s + t * t : s * s - t * t, 2 * inner, plus ? s + t * t : s - t * t] };
+    }
+    if (f === 'parenCube') {
+      const t = rnd(2, 9), inner = rnd(2, 5), s = inner + t;
+      return { text: `(${s} − ${t})³`, r: inner ** 3, steps: [`${s} − ${t} = ${inner}`, powLine(inner, 3)],
+        wrong: [3 * inner, inner ** 2, s - t ** 3 > 0 ? s - t ** 3 : inner ** 3 + inner] };
+    }
+    if (f === 'negSq') {
+      const c = rnd(2, 9);
+      // (−3)² = 9 but −3² = −9: the classic trap of secondary school.
+      if (Math.random() < 0.5) return { text: `(−${c})²`, r: c * c, steps: [powLine(-c, 2)], wrong: [-c * c, -2 * c, 2 * c] };
+      return { text: `−${c}²`, r: -c * c, steps: [`${c}² = ${c} × ${c} = ${c * c}`, `−${c}² = −${c * c}`], wrong: [c * c, -2 * c, 2 * c] };
+    }
+    // negParenCube: (2 − 5)³ = (−3)³ = −27
+    const s = rnd(1, 6), inner = -rnd(2, 3), t = s - inner;
+    return { text: `(${s} − ${t})³`, r: inner ** 3, steps: [`${s} − ${t} = ${num(inner)}`, powLine(inner, 3)],
+      wrong: [-(inner ** 3), 3 * inner, inner ** 2] };
+  }
+  return { text: '3² + 4²', r: 25, steps: ['3² = 3 × 3 = 9', '4² = 4 × 4 = 16', '9 + 16 = 25'], wrong: [49, 14] };
+}
+
+export function powerExprQuestion(year = 6, tier = 1) {
+  const f = powerForm(year, Math.max(0, Math.min(2, tier)));
+  const q = { text: `${f.text} = ?`, answer: f.r, op: '^', form: 'pexpr', a: f.r, b: 0, tip: POW_TIP, steps: f.steps, check: `${f.text} = ${num(f.r)}` };
+  const mistakes = [...f.wrong, f.r + 1, f.r - 1, f.r + 10]
+    .filter(v => Number.isInteger(v) && v !== f.r && Math.abs(v - f.r) <= Math.max(60, Math.abs(f.r) * 3));
+  q.choices = mistakeChoices(q, { low: year >= 8 ? -10000 : 0, high: 100000, mistakes });
+  return q;
+}
