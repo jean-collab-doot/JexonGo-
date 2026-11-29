@@ -59,6 +59,7 @@ const STRINGS = {
       round: 'Rounding',
       conv: 'Unit conversions',
       mean: 'Averages',
+      word: 'Word problems',
       prop: 'Proportions',
     },
 
@@ -387,6 +388,7 @@ const STRINGS = {
       round: 'Arrondis',
       conv: 'Conversions d’unités',
       mean: 'Moyennes',
+      word: 'Petits problèmes',
       prop: 'Proportions',
     },
 

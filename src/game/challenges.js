@@ -731,3 +731,182 @@ export function propQuestion(year = 5, tier = 1, country = 'quebec') {
   q.choices = mistakeChoices(q, { low: s.r < 1 ? 0.1 : 1, high: 1e7, mistakes });
   return q;
 }
+
+// ── 6. PETITS PROBLÈMES ────────────────────────────────────────────────────
+// One or two sentences (Problèmes category), from 1re année / CP / Grade 1:
+//   1re-2e année: + and − stories (planes on the runway, marbles, balls)
+//   3e-4e:  × and ÷ stories, then two steps (Léo a 50 $, il achète 3 livres)
+//   5e-6e:  two steps, simple percentages
+//   secondary: the multi-step problems of school books, with a change of
+//              unit in the answer, π = 3,14 given, a fuel tank in %...
+//              (numbers chosen to stay doable in the head; more time)
+// Wrong choices: the other operation, a zero too many or too few, the count
+// forgotten, the diameter taken as the radius.
+const WORD_TIP = {
+  fr: 'Qu’est-ce qu’on cherche ? Fais un calcul à la fois et regarde bien l’unité de la réponse.',
+  en: 'What are we looking for? Do one calculation at a time and check the unit of the answer.',
+};
+const PI_TIP = {
+  fr: 'Cercle : circonférence = 2 × π × rayon ; aire = π × rayon × rayon. Le rayon est la moitié du diamètre.',
+  en: 'Circle: circumference = 2 × π × radius; area = π × radius × radius. The radius is half the diameter.',
+};
+const r2 = v => Number(v.toFixed(2));
+const sp3 = (n, en) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, en ? ',' : ' ');
+
+function wordPrimary(year, tier) {
+  const max = year === 1 ? [10, 10, 20][tier] : [20, 50, 100][tier];
+  const sub = tier >= 1 && Math.random() < 0.6;
+  // never above the year's maximum, nothing too small to take away
+  const a = sub ? rnd(Math.round(max / 3), max) : rnd(Math.round(max / 3), max - 2);
+  const b = sub ? rnd(Math.max(2, Math.round(a / 5)), a - 1) : rnd(2, max - a);
+  const kind = pick(['planes', 'marbles', 'balls']);
+  if (!sub) {
+    const r = a + b;
+    const T = {
+      planes: [`Il y a ${a} avions sur la piste. ${b} autres atterrissent. Combien d’avions en tout ?`, `There are ${a} planes on the runway. ${b} more land. How many planes in all?`],
+      marbles: [`Léa a ${a} billes. Elle en gagne ${b}. Combien en a-t-elle maintenant ?`, `Lea has ${a} marbles. She wins ${b} more. How many does she have now?`],
+      balls: [`Tom a ${a} ballons. Il en reçoit ${b}. Combien en a-t-il maintenant ?`, `Tom has ${a} balls. He gets ${b} more. How many does he have now?`],
+    }[kind];
+    return { text: T[0], textEn: T[1], r, steps: [`${a} + ${b} = ${r}`], wrong: [a - b > 0 ? a - b : r + 2, r + 1, r - 1, r + 10] };
+  }
+  const r = a - b;
+  const T = {
+    planes: [`${a} avions sont dans le hangar. ${b} décollent. Combien en reste-t-il ?`, `${a} planes are in the hangar. ${b} take off. How many are left?`],
+    marbles: [`Léa a ${a} billes. Elle en donne ${b}. Combien lui en reste-t-il ?`, `Lea has ${a} marbles. She gives away ${b}. How many are left?`],
+    balls: [`Tom a ${a} ballons. Il en perd ${b}. Combien lui en reste-t-il ?`, `Tom has ${a} balls. He loses ${b}. How many are left?`],
+  }[kind];
+  return { text: T[0], textEn: T[1], r, steps: [`${a} − ${b} = ${r}`], wrong: [a + b, r + 1, r - 1, r + 10] };
+}
+
+function wordMiddle(year, tier, country) {
+  const two = (year >= 4 && tier >= 1) || year >= 5;
+  const forms = two ? ['buy', 'cans', 'rows', 'share'] : ['tickets', 'share', 'rows'];
+  if (year >= 6) forms.push('seats', 'seats');
+  const f = pick(forms);
+  const M = (n, en) => money(n, en, country);
+  if (f === 'tickets') {
+    const u = rnd(2, 9), n = rnd(2, 9), r = u * n;
+    return { text: `Un billet coûte ${M(u, false)}. Combien pour ${n} billets ?`, textEn: `A ticket costs ${M(u, true)}. How much for ${n} tickets?`,
+      r, steps: [`${n} × ${u} = ${M(r, false)}`], stepsEn: [`${n} × ${u} = ${M(r, true)}`], wrong: [u + n, r + u, r - u, u * (n + 1) + 1] };
+  }
+  if (f === 'share') {
+    const n = rnd(2, 9), each = rnd(2, 9), t = n * each;
+    return { text: `${t} bonbons sont partagés entre ${n} amis. Combien chacun ?`, textEn: `${t} sweets are shared between ${n} friends. How many each?`,
+      r: each, steps: [`${t} ÷ ${n} = ${each}`], wrong: [t - n, t * n > 200 ? each + 2 : t * n, each + 1, each - 1] };
+  }
+  if (f === 'rows') {
+    const rws = rnd(2, 9), c = rnd(2, 9), r = rws * c;
+    return { text: `Il y a ${rws} rangées de ${c} avions sur la base. Combien d’avions ?`, textEn: `There are ${rws} rows of ${c} planes at the base. How many planes?`,
+      r, steps: [`${rws} × ${c} = ${r}`], wrong: [rws + c, r + c, r - c, r + 10] };
+  }
+  if (f === 'buy') {
+    const p = rnd(3, 9), n = rnd(2, 5), spent = p * n, m = spent + rnd(2, 20) * (year >= 5 ? 5 : 1), r = m - spent;
+    return { text: `Léo a ${M(m, false)}. Il achète ${n} livres à ${M(p, false)} chacun. Combien lui reste-t-il ?`,
+      textEn: `Leo has ${M(m, true)}. He buys ${n} books at ${M(p, true)} each. How much is left?`,
+      r, steps: [`${n} × ${p} = ${M(spent, false)}`, `${m} − ${spent} = ${M(r, false)}`], stepsEn: [`${n} × ${p} = ${M(spent, true)}`, `${m} − ${spent} = ${M(r, true)}`],
+      wrong: [m - p, m - n - p, spent, r + p] };
+  }
+  if (f === 'cans') {
+    const per = rnd(4, 12), boxes = rnd(2, 6), used = rnd(2, per * boxes - 2), r = per * boxes - used;
+    return { text: `Une caisse contient ${per} bidons d’essence. On charge ${boxes} caisses, puis on utilise ${used} bidons. Combien en reste-t-il ?`,
+      textEn: `A crate holds ${per} fuel cans. ${boxes} crates are loaded, then ${used} cans are used. How many are left?`,
+      r, steps: [`${boxes} × ${per} = ${per * boxes}`, `${per * boxes} − ${used} = ${r}`], wrong: [per + boxes - used > 0 ? per + boxes - used : r + per, per * boxes + used, r + per, r - 1] };
+  }
+  // seats: p % of c seats
+  const p = pick([10, 25, 50, 75, 20]), c = pick([40, 80, 100, 120, 200]), r = (c * p) / 100;
+  return { text: `Un avion a ${c} places. ${p} % sont occupées. Combien de places sont occupées ?`, textEn: `A plane has ${c} seats. ${p}% are taken. How many seats are taken?`,
+    r, steps: [`${p} % de ${c} = ${c} × ${p} ÷ 100 = ${r}`], stepsEn: [`${p}% of ${c} = ${c} × ${p} ÷ 100 = ${r}`], wrong: [c - r, p, r * 10, c / p > 0 && Number.isInteger(c / p) ? c / p : r + 5] };
+}
+
+function wordSecondary(year, tier) {
+  const forms = ['pctUnits', 'circles', 'runway'];
+  if (year >= 8) forms.push('circleArea', 'fuel', 'cylinder', 'prism');
+  if (year >= 10) forms.push('field', 'speedDiff', 'cutout');
+  const f = tier === 0 ? pick(forms.slice(0, 3)) : pick(forms);
+  if (f === 'pctUnits') {
+    const p = pick([2, 3, 4, 5, 10, 15, 20, 25]), L = pick([4, 5, 8, 10, 12, 20]), r = L * 10 * p;   // mL
+    return { text: `On verse ${p} % d’un tonneau de ${L} L. Combien de mL verse-t-on ?`, textEn: `${p}% of a ${L} L barrel is poured out. How many mL is that?`,
+      r, steps: [`${p} % de ${L} L = ${L} × ${p} ÷ 100 = ${r2(L * p / 100)} L`, `${r2(L * p / 100)} L = ${r} mL`],
+      stepsEn: [`${p}% of ${L} L = ${L} × ${p} ÷ 100 = ${r2(L * p / 100)} L`, `${r2(L * p / 100)} L = ${r} mL`], wrong: [r / 10, r * 10, L * p, r / 100] };
+  }
+  if (f === 'circles') {
+    const n = rnd(2, 8), rad = pick([5, 10, 2, 3, 50]), unit = rad === 50 ? 'mm' : 'cm', r = r2(2 * 3.14 * rad * n);
+    return { text: `${n} cercles identiques ont un rayon de ${rad} ${unit}. Circonférence totale ? (π = 3,14)`, textEn: `${n} identical circles have a radius of ${rad} ${unit}. Total circumference? (π = 3.14)`,
+      r, tip: PI_TIP, steps: [`1 cercle : 2 × 3,14 × ${rad} = ${r2(2 * 3.14 * rad)} ${unit}`, `${n} × ${r2(2 * 3.14 * rad)} = ${r} ${unit}`],
+      stepsEn: [`1 circle: 2 × 3.14 × ${rad} = ${r2(2 * 3.14 * rad)} ${unit}`, `${n} × ${r2(2 * 3.14 * rad)} = ${r} ${unit}`],
+      wrong: [r2(3.14 * rad * n), r2(2 * 3.14 * rad), r2(3.14 * rad * rad * n), r2(r * 2)] };
+  }
+  if (f === 'runway') {
+    const km = rnd(2, 4), w = pick([30, 40, 45, 50, 60]), r = km * 1000 * w;
+    return { text: `Une piste d’atterrissage mesure ${km} km de long et ${w} m de large. Son aire en m² ?`, textEn: `A runway is ${km} km long and ${w} m wide. Its area in m²?`,
+      r, steps: [`${km} km = ${km * 1000} m`, `${km * 1000} × ${w} = ${sp3(r)} m²`], stepsEn: [`${km} km = ${km * 1000} m`, `${km * 1000} × ${w} = ${sp3(r, true)} m²`],
+      wrong: [km * w, r / 10, r * 10, 2 * (km * 1000 + w)] };
+  }
+  if (f === 'circleArea') {
+    const d = pick([2, 4, 6, 10, 20]), rad = d / 2, r = r2(3.14 * rad * rad);
+    return { text: `Un cercle a un diamètre de ${d} m. Son aire en m² ? (π = 3,14)`, textEn: `A circle has a diameter of ${d} m. Its area in m²? (π = 3.14)`,
+      r, tip: PI_TIP, steps: [`Rayon : ${d} ÷ 2 = ${rad} m`, `3,14 × ${rad} × ${rad} = ${r} m²`], stepsEn: [`Radius: ${d} ÷ 2 = ${rad} m`, `3.14 × ${rad} × ${rad} = ${r} m²`],
+      wrong: [r2(3.14 * d * d), r2(3.14 * d), r2(2 * 3.14 * rad), r2(r * 2)] };
+  }
+  if (f === 'fuel') {
+    // T L when full; p1 % = V1 L (given), km per L k; distance at p2 %.
+    const T = pick([40, 50, 60, 80, 100]), p1 = pick([20, 25, 40, 50]), p2 = pick([30, 60, 75, 80]), k = rnd(6, 12);
+    const V1 = T * p1 / 100, V2 = T * p2 / 100, r = V2 * k;
+    if (!Number.isInteger(V1) || !Number.isInteger(V2) || p1 === p2) return wordSecondary(year, tier);
+    return { text: `Un réservoir contient ${V1} L quand il est plein à ${p1} %. Avec ${k} km par litre, quelle distance avec un réservoir plein à ${p2} % ?`,
+      textEn: `A tank holds ${V1} L when it is ${p1}% full. At ${k} km per litre, how far can you go with the tank ${p2}% full?`,
+      r, steps: [`Plein : ${V1} ÷ ${p1} × 100 = ${T} L`, `${p2} % : ${T} × ${p2} ÷ 100 = ${V2} L`, `${V2} × ${k} = ${r} km`],
+      stepsEn: [`Full: ${V1} ÷ ${p1} × 100 = ${T} L`, `${p2}%: ${T} × ${p2} ÷ 100 = ${V2} L`, `${V2} × ${k} = ${r} km`],
+      wrong: [V1 * k, T * k, r * 1000 > 1e6 ? r + k : r * 10, V2 + k] };
+  }
+  if (f === 'cylinder') {
+    const rad = pick([1, 2, 5, 10]), h = pick([10, 20, 30, 50]), r = r2(3.14 * rad * rad * h);
+    return { text: `Un tube a un rayon de ${rad} cm et une hauteur de ${h} cm. Son volume en cm³ ? (π = 3,14)`, textEn: `A tube has a radius of ${rad} cm and a height of ${h} cm. Its volume in cm³? (π = 3.14)`,
+      r, tip: PI_TIP, steps: [`Base : 3,14 × ${rad} × ${rad} = ${r2(3.14 * rad * rad)} cm²`, `${r2(3.14 * rad * rad)} × ${h} = ${r} cm³`],
+      stepsEn: [`Base: 3.14 × ${rad} × ${rad} = ${r2(3.14 * rad * rad)} cm²`, `${r2(3.14 * rad * rad)} × ${h} = ${r} cm³`],
+      wrong: [r2(3.14 * 2 * rad * h), r2(3.14 * rad * h), r2(r * 10), r2(3.14 * rad * rad)] };
+  }
+  if (f === 'prism') {
+    const B = pick([20, 25, 40, 50]), hcm = rnd(3, 9), V = B * hcm, r = hcm * 10;
+    return { text: `Un prisme a une base de ${B} cm² et un volume de ${V} cm³. Sa hauteur en mm ?`, textEn: `A prism has a base of ${B} cm² and a volume of ${V} cm³. Its height in mm?`,
+      r, steps: [`${V} ÷ ${B} = ${hcm} cm`, `${hcm} cm = ${r} mm`], wrong: [hcm, r * 10, B, V - B] };
+  }
+  if (f === 'field') {
+    // perimeter P km, width = length ÷ k → area in ha
+    const k = pick([2, 3, 4]), W = pick([0.2, 0.3, 0.4]), Lg = r2(W * k), P = r2(2 * (W + Lg)), r = Math.round(W * Lg * 100 * 100) / 100;
+    return { text: `Un champ rectangulaire a un périmètre de ${P} km. Sa largeur est 1/${k} de sa longueur. Son aire en hectares ?`,
+      textEn: `A rectangular field has a perimeter of ${P} km. Its width is 1/${k} of its length. Its area in hectares?`,
+      r, steps: [`Longueur + largeur = ${P} ÷ 2 = ${r2(P / 2)} km`, `Largeur = ${W} km, longueur = ${Lg} km`, `${W} × ${Lg} = ${r2(W * Lg)} km² = ${r} ha`],
+      stepsEn: [`Length + width = ${P} ÷ 2 = ${r2(P / 2)} km`, `Width = ${W} km, length = ${Lg} km`, `${W} × ${Lg} = ${r2(W * Lg)} km² = ${r} ha`],
+      wrong: [r2(r * 10), r2(r / 10), r2(r + 3), r2(r - 3)] };
+  }
+  if (f === 'speedDiff') {
+    const v1 = pick([40, 60, 80]), v2 = v1 + pick([20, 40]), d = v1 * v2 / 20 * pick([1, 2]) / (v1 * v2 / 20 > 400 ? 2 : 1);
+    const t1 = d / v1 * 60, t2 = d / v2 * 60, r = t1 - t2;
+    if (!Number.isInteger(t1) || !Number.isInteger(t2) || r <= 0) return wordSecondary(year, 1);
+    return { text: `Un avion roule à ${v1} km/h, un autre à ${v2} km/h. Pour ${d} km, combien de minutes de plus pour le premier ?`,
+      textEn: `One plane taxis at ${v1} km/h, another at ${v2} km/h. For ${d} km, how many more minutes does the first one take?`,
+      r, steps: [`${d} ÷ ${v1} = ${r2(d / v1)} h = ${t1} min`, `${d} ÷ ${v2} = ${r2(d / v2)} h = ${t2} min`, `${t1} − ${t2} = ${r} min`],
+      stepsEn: [`${d} ÷ ${v1} = ${r2(d / v1)} h = ${t1} min`, `${d} ÷ ${v2} = ${r2(d / v2)} h = ${t2} min`, `${t1} − ${t2} = ${r} min`],
+      wrong: [r2(r / 60), v2 - v1, t1, r + 15] };
+  }
+  // cutout: n squares of side s, a circle of radius rr cut from each
+  const n = rnd(2, 8), s = pick([4, 5, 6, 10]), rr = s >= 6 ? pick([1, 2, 3]) : pick([1, 2]), one = r2(s * s - 3.14 * rr * rr), r = r2(n * one);
+  return { text: `${n} carrés de ${s} cm de côté ; on découpe un cercle de rayon ${rr} cm dans chacun. Aire restante en cm² ? (π = 3,14)`,
+    textEn: `${n} squares with ${s} cm sides; a circle of radius ${rr} cm is cut from each. Area left in cm²? (π = 3.14)`,
+    r, tip: PI_TIP, steps: [`1 carré : ${s} × ${s} = ${s * s} cm²`, `1 cercle : 3,14 × ${rr} × ${rr} = ${r2(3.14 * rr * rr)} cm²`, `${n} × (${s * s} − ${r2(3.14 * rr * rr)}) = ${r} cm²`],
+    stepsEn: [`1 square: ${s} × ${s} = ${s * s} cm²`, `1 circle: 3.14 × ${rr} × ${rr} = ${r2(3.14 * rr * rr)} cm²`, `${n} × (${s * s} − ${r2(3.14 * rr * rr)}) = ${r} cm²`],
+    wrong: [one, r2(n * s * s), r2(n * (s * s - 2 * 3.14 * rr)), r2(r * 100)] };
+}
+
+export function wordQuestion(year = 1, tier = 1, country = 'quebec') {
+  const t = Math.max(0, Math.min(2, tier));
+  const s = year <= 2 ? wordPrimary(year, t) : year <= 6 ? wordMiddle(year, t, country) : wordSecondary(year, t);
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'word', form: 'word', a: 0, b: 0, tip: s.tip || WORD_TIP,
+    steps: s.steps, stepsEn: s.stepsEn || s.steps, timeFactor: year >= 7 ? 1.6 : 1.25,
+    check: s.steps[s.steps.length - 1], checkEn: (s.stepsEn || s.steps)[(s.stepsEn || s.steps).length - 1] };
+  const decimal = !Number.isInteger(s.r);
+  const mistakes = s.wrong.filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v !== s.r && (decimal || Number.isInteger(v)));
+  q.choices = mistakeChoices(q, { low: s.r < 1 ? 0.01 : 1, high: 1e9, mistakes });
+  return q;
+}

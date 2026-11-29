@@ -6054,6 +6054,9 @@ function startTimer(resetTime = true) {
     G.timeLeft  = Math.max(3, adjustedBaseTime + typedBonus);
     // Endless: a little less time each wave, never under 5 s.
     if (_endless) G.timeLeft = Math.max(ENDLESS_MIN_ANSWER_S, Math.round(G.timeLeft * endlessWave(_endless.wave, gentleFx()).time * 10) / 10);
+    // Questions that take longer to read or do (word problems, figures to
+    // move): their own extra time (G.question.timeFactor, e.g. 1.5).
+    if (G.question?.timeFactor && G.timeLeft < 9999) G.timeLeft = Math.round(G.timeLeft * G.question.timeFactor);
     _timerTotal = G.timeLeft;
   }
   const currentPct = resetTime ? 100 : Math.max(0, G.timeLeft / _timerTotal) * 100;
