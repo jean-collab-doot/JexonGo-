@@ -59,6 +59,7 @@ const STRINGS = {
       round: 'Rounding',
       conv: 'Unit conversions',
       mean: 'Averages',
+      prop: 'Proportions',
     },
 
     // Game HUD
@@ -386,6 +387,7 @@ const STRINGS = {
       round: 'Arrondis',
       conv: 'Conversions d’unités',
       mean: 'Moyennes',
+      prop: 'Proportions',
     },
 
     // Game HUD

@@ -604,3 +604,130 @@ export function meanQuestion(year = 6, tier = 1) {
   q.choices = mistakeChoices(q, { low: 0, high: 100000, mistakes });
   return q;
 }
+
+// ── 15. PROPORTIONS ────────────────────────────────────────────────────────
+// From 5e année / CM2 / Grade 5 (Problèmes category):
+//   tier 0: unit price (3 cahiers coûtent 6 $. Combien pour 5 cahiers ?)
+//   tier 1: recipes and speeds that scale (200 g pour 4 personnes → 6 ?)
+//   secondary 1 / 5e: ratios (rapport 7 : 9, share 40 in 3 : 5)
+//   secondary 3 / 3e: map scales (1 : 100 000, 6 cm → ? km)
+// Money: $ in Québec and the USA, € in France (country of the player).
+// Wrong choices: adding instead of multiplying (6 + 2 = 8), multiplying by
+// the count (6 × 5 = 30), the wrong part of a ratio.
+const PROP_TIP = {
+  fr: 'Cherche d’abord la valeur pour 1 (on divise), puis multiplie par le nombre demandé.',
+  en: 'First find the value for 1 (divide), then multiply by the number asked for.',
+};
+const RATIO_TIP = {
+  fr: 'Un rapport 3 : 5, c’est 3 parts et 5 parts. Trouve la valeur d’une part, puis multiplie.',
+  en: 'A ratio 3 : 5 means 3 parts and 5 parts. Find the value of one part, then multiply.',
+};
+const ITEMS = [
+  ['cahier', 'cahiers', 'notebook', 'notebooks'], ['crayon', 'crayons', 'pencil', 'pencils'],
+  ['billet', 'billets', 'ticket', 'tickets'], ['ballon', 'ballons', 'ball', 'balls'],
+  ['livre', 'livres', 'book', 'books'], ['gomme', 'gommes', 'eraser', 'erasers'],
+];
+function money(n, en, country) {
+  if (country === 'france') return en ? `€${n}` : `${n} €`;
+  return en ? `$${n}` : `${n} $`;
+}
+
+function unitPrice(year, tier, country) {
+  const [s, p, se, pe] = pick(ITEMS);
+  const unit = rnd(2, tier === 0 ? 5 : 9), a = rnd(2, 6);
+  let b = rnd(2, tier === 0 ? 9 : 12);
+  if (b === a) b += 1;
+  const total = unit * a, r = unit * b;
+  return {
+    text: `${a} ${p} coûtent ${money(total, false, country)}. Combien pour ${b} ${p} ?`,
+    textEn: `${a} ${pe} cost ${money(total, true, country)}. How much for ${b} ${pe}?`,
+    r, tip: PROP_TIP,
+    steps: [`1 ${s} : ${total} ÷ ${a} = ${money(unit, false, country)}`, `${b} ${p} : ${b} × ${unit} = ${money(r, false, country)}`],
+    stepsEn: [`1 ${se}: ${total} ÷ ${a} = ${money(unit, true, country)}`, `${b} ${pe}: ${b} × ${unit} = ${money(r, true, country)}`],
+    wrong: [total + (b - a), total * b, unit * a + b, r + unit, r - unit],
+  };
+}
+
+function scaleRecipe(year, tier) {
+  const kind = pick(['flour', 'flour', 'speed']);
+  // factor from a to b: half, double, ×1,5, ×3...
+  const pairs = tier === 0 ? [[4, 2], [2, 4], [3, 6], [4, 8]] : [[4, 6], [6, 9], [2, 5], [4, 10], [6, 4], [8, 6]];
+  const [a, b] = pick(pairs);
+  if (kind === 'speed' && year >= 6) {
+    const per = rnd(4, 12) * 10, r = per * b;
+    return {
+      text: `Un avion parcourt ${per * a} km en ${a} h. Combien en ${b} h ?`,
+      textEn: `A plane flies ${per * a} km in ${a} h. How far in ${b} h?`,
+      r, tip: PROP_TIP,
+      steps: [`En 1 h : ${per * a} ÷ ${a} = ${per} km`, `En ${b} h : ${b} × ${per} = ${r} km`],
+      stepsEn: [`In 1 h: ${per * a} ÷ ${a} = ${per} km`, `In ${b} h: ${b} × ${per} = ${r} km`],
+      wrong: [per * a + (b - a), per * a * b, r + per, r - per],
+    };
+  }
+  const per = pick([25, 50, 30, 40, 60, 75, 100]), r = per * b;
+  return {
+    text: `Il faut ${per * a} g de farine pour ${a} personnes. Combien pour ${b} personnes ?`,
+    textEn: `You need ${per * a} g of flour for ${a} people. How much for ${b} people?`,
+    r, tip: PROP_TIP,
+    steps: [`Pour 1 personne : ${per * a} ÷ ${a} = ${per} g`, `Pour ${b} personnes : ${b} × ${per} = ${r} g`],
+    stepsEn: [`For 1 person: ${per * a} ÷ ${a} = ${per} g`, `For ${b} people: ${b} × ${per} = ${r} g`],
+    wrong: [per * a + (b - a), per * a * b, r + per, r - per],
+  };
+}
+
+function ratio(year, tier) {
+  const [x, y] = pick([[2, 3], [3, 4], [3, 5], [2, 5], [4, 5], [5, 7], [7, 9], [3, 8]]);
+  const part = rnd(2, tier === 2 ? 12 : 8);
+  if (Math.random() < 0.5) {
+    // the ratio of A to B is x : y, A = x·part, how much more is B?
+    const A = x * part, B = y * part, r = B - A;
+    return {
+      text: `Le rapport des poids de Léo et de Sam est ${x} : ${y}. Léo pèse ${A} kg. Sam pèse combien de plus ?`,
+      textEn: `The ratio of Leo’s weight to Sam’s is ${x} : ${y}. Leo weighs ${A} kg. How much more does Sam weigh?`,
+      r, tip: RATIO_TIP,
+      steps: [`Une part : ${A} ÷ ${x} = ${part} kg`, `Sam : ${y} × ${part} = ${B} kg`, `${B} − ${A} = ${r} kg`],
+      stepsEn: [`One part: ${A} ÷ ${x} = ${part} kg`, `Sam: ${y} × ${part} = ${B} kg`, `${B} − ${A} = ${r} kg`],
+      wrong: [y - x, B, A * y / x === B ? A + y : r + part, part],
+    };
+  }
+  // share a total in x : y, the bigger share
+  const total = (x + y) * part, r = y * part;
+  return {
+    text: `On partage ${total} bonbons dans le rapport ${x} : ${y}. Combien dans la plus grande part ?`,
+    textEn: `${total} sweets are shared in the ratio ${x} : ${y}. How many in the bigger share?`,
+    r, tip: RATIO_TIP,
+    steps: [`${x} + ${y} = ${x + y} parts`, `Une part : ${total} ÷ ${x + y} = ${part}`, `${y} × ${part} = ${r}`],
+    stepsEn: [`${x} + ${y} = ${x + y} parts`, `One part: ${total} ÷ ${x + y} = ${part}`, `${y} × ${part} = ${r}`],
+    wrong: [x * part, total / 2 === Math.floor(total / 2) ? total / 2 : r + part, total - x, Math.round(total / y)],
+  };
+}
+
+function mapScale(year, tier) {
+  const scale = pick([10000, 25000, 50000, 100000, 200000]);
+  const cm = rnd(2, tier === 2 ? 12 : 8);
+  const realCm = cm * scale, km = realCm / 100000;
+  if (!Number.isInteger(km * 10)) return mapScale(year, tier);
+  const sp = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return {
+    text: `Sur une carte à l’échelle 1 : ${sp(scale)}, ${cm} cm représentent combien de km ?`,
+    textEn: `On a map with scale 1 : ${sp(scale).replace(/ /g, ',')}, ${cm} cm stand for how many km?`,
+    r: km, tip: { fr: '1 : 100 000 veut dire que 1 cm sur la carte = 100 000 cm en vrai (= 1 km).', en: '1 : 100,000 means 1 cm on the map = 100,000 cm in real life (= 1 km).' },
+    steps: [`${cm} × ${sp(scale)} = ${sp(realCm)} cm`, `${sp(realCm)} cm = ${km} km`],
+    stepsEn: [`${cm} × ${sp(scale).replace(/ /g, ',')} = ${sp(realCm).replace(/ /g, ',')} cm`, `${sp(realCm).replace(/ /g, ',')} cm = ${km} km`],
+    wrong: [km * 10, km / 10, km * 100, cm],
+  };
+}
+
+export function propQuestion(year = 5, tier = 1, country = 'quebec') {
+  const t = Math.max(0, Math.min(2, tier));
+  const forms = ['unit', 'recipe'];
+  if (year >= 7) forms.push('ratio', 'ratio');
+  if (year >= 9) forms.push('map');
+  const f = t === 0 && year < 7 ? 'unit' : pick(forms);
+  const s = f === 'unit' ? unitPrice(year, t, country) : f === 'recipe' ? scaleRecipe(year, t) : f === 'ratio' ? ratio(year, t) : mapScale(year, t);
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'prop', form: f, a: 0, b: 0, tip: s.tip, steps: s.steps, stepsEn: s.stepsEn,
+    check: s.steps[s.steps.length - 1], checkEn: s.stepsEn[s.stepsEn.length - 1] };
+  const mistakes = s.wrong.filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v !== s.r && Math.round(v * 10) === v * 10);
+  q.choices = mistakeChoices(q, { low: s.r < 1 ? 0.1 : 1, high: 1e7, mistakes });
+  return q;
+}
