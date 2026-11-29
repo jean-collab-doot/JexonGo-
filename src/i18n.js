@@ -57,6 +57,7 @@ const STRINGS = {
       chain: '3-number calculations',
       prio: 'Order of operations',
       round: 'Rounding',
+      conv: 'Unit conversions',
     },
 
     // Game HUD
@@ -382,6 +383,7 @@ const STRINGS = {
       chain: 'Calculs à 3 nombres',
       prio: 'Priorité des opérations',
       round: 'Arrondis',
+      conv: 'Conversions d’unités',
     },
 
     // Game HUD

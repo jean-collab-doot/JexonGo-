@@ -438,3 +438,103 @@ export function roundQuestion(year = 3, tier = 1) {
   q.choices = set.sort(() => Math.random() - 0.5);
   return q;
 }
+
+// ── 8. CONVERSIONS D'UNITÉS ────────────────────────────────────────────────
+// From 3e année / CE2 / Grade 3 (Mesures category):
+//   3e année: m ↔ cm, km ↔ m, h ↔ min, min ↔ s, whole numbers; then
+//            mixed units (2 m 35 cm = ? cm, 1 h 20 min = ? min)
+//   4e année: also L ↔ mL, kg ↔ g, day ↔ h, mm
+//   5e-6e:   decimals (2,5 L = ? mL, 75 cm = ? m, 1,5 h = ? min), t ↔ kg
+//   secondary: areas (m² ↔ cm², ha ↔ m², km² ↔ ha), then volumes (L ↔ cm³)
+// Worked in whole units (no rounding error from the computer). Wrong
+// choices: one zero too many or too few, multiplied instead of divided, ×100
+// for 60 with durations...
+const CONV_UNITS = [
+  // [big, small, factor, first school year, kind]
+  ['m', 'cm', 100, 3, 'len'], ['km', 'm', 1000, 3, 'len'], ['h', 'min', 60, 3, 'time'], ['min', 's', 60, 3, 'time'],
+  ['cm', 'mm', 10, 4, 'len'], ['L', 'mL', 1000, 4, 'cap'], ['kg', 'g', 1000, 4, 'mass'], ['jour', 'h', 24, 4, 'day'],
+  ['m', 'mm', 1000, 5, 'len'], ['t', 'kg', 1000, 5, 'mass'],
+  ['m²', 'cm²', 10000, 7, 'area'], ['ha', 'm²', 10000, 7, 'area'], ['km²', 'ha', 100, 7, 'area'], ['cm²', 'mm²', 100, 7, 'area'],
+  ['L', 'cm³', 1000, 8, 'vol'], ['m³', 'L', 1000, 8, 'vol'],
+];
+const CONV_TIP = {
+  fr: 'D’une grande unité vers une petite, on multiplie ; d’une petite vers une grande, on divise. Pour les durées, 1 h = 60 min.',
+  en: 'From a big unit to a small one, multiply; from a small unit to a big one, divide. For time, 1 h = 60 min.',
+};
+
+// a number k / den shown with its decimals (no float error)
+function frac(k, den) {
+  const v = k / den;
+  const places = den === 1 ? 0 : den === 10 ? 1 : den === 100 ? 2 : 3;
+  return Number(v.toFixed(places));
+}
+
+export function convQuestion(year = 3, tier = 1) {
+  const t = Math.max(0, Math.min(2, tier));
+  const pool = CONV_UNITS.filter(([, , , y]) => year >= y);
+  // secondary: mostly the new units (areas, volumes) and harder numbers
+  const recent = year >= 7 ? pool.filter(([, , , y]) => y >= 7) : [];
+  const [big, small, f, , kind] = recent.length && Math.random() < 0.6 ? pick(recent) : pick(pool);
+  const timeLike = kind === 'time' || kind === 'day';
+  const decimals = year >= 5 && t >= 1;
+  const mixed = !decimals && t === 2 && (kind === 'len' || kind === 'time') && f <= 100;
+  const down = mixed || Math.random() < (t === 0 ? 0.75 : 0.5);
+  let text, answer, steps, stepsEn;
+  if (mixed) {
+    // 2 m 35 cm = ? cm / 1 h 20 min = ? min
+    const n = rnd(1, year >= 4 ? 9 : 4), part = rnd(1, f - 1);
+    answer = n * f + part;
+    text = `${n} ${big} ${part} ${small} = ? ${small}`;
+    steps = [`${n} ${big} = ${n} × ${f} = ${n * f} ${small}`, `${n * f} + ${part} = ${answer} ${small}`];
+    stepsEn = steps.map(s => s.replace(/jour/g, 'day'));
+  } else if (down) {
+    // big → small: × factor
+    let k, den = 1;
+    if (decimals && !timeLike) { den = pick([10, 10, 100]); k = rnd(1, den * (t === 2 ? 9 : 5)); if (k % den === 0) k += 1; }
+    else if (decimals && timeLike) { den = 4; k = pick([2, 6, 10, 1, 3, 5]); }   // 0,5 h · 1,5 h · 2,5 h · 0,25 h · 0,75 h · 1,25 h
+    else k = t === 0 ? rnd(2, 9) : rnd(2, year >= 4 ? 25 : 12);
+    const v = den === 4 ? k / 4 : frac(k, den);
+    answer = den === 4 ? (k * f) / 4 : Number(((k * f) / den).toFixed(2));
+    if (!Number.isInteger(answer) && !decimals) return convQuestion(year, tier);
+    text = `${v} ${big} = ? ${small}`;
+    steps = [`1 ${big} = ${f} ${small}`, `${v} × ${f} = ${answer} ${small}`];
+    stepsEn = steps.map(s => s.replace(/jour/g, 'day'));
+  } else {
+    // small → big: ÷ factor
+    let k, den = 1;
+    if (decimals && !timeLike) { den = pick([10, 100]); k = rnd(1, den * 4); if (k % den === 0) k += 1; }
+    else if (decimals && timeLike) { den = 4; k = pick([2, 6, 1, 3]); }
+    else k = t === 0 || year <= 3 ? rnd(2, 9) : rnd(2, 15);
+    answer = den === 4 ? k / 4 : frac(k, den);
+    const given = den === 4 ? (k * f) / 4 : Number(((k * f) / den).toFixed(2));
+    if (!Number.isInteger(given)) return convQuestion(year, tier);
+    text = `${given} ${small} = ? ${big}`;
+    steps = [`1 ${big} = ${f} ${small}`, `${given} ÷ ${f} = ${answer} ${big}`];
+    stepsEn = steps.map(s => s.replace(/jour/g, 'day'));
+  }
+  // jour / day: plural after a number above 1 (3 jours, 3 days)
+  const plural = (str, en) => str.replace(/(\d+(?:\.\d+)?) jour\b/g, (m0, n) => `${n} ${en ? (Number(n) > 1 ? 'days' : 'day') : (Number(n) >= 2 ? 'jours' : 'jour')}`)
+    .replace(/\? jour\b/g, en ? '? days' : '? jours')
+    .replace(/\bjour\b/g, en ? 'day' : 'jour');
+  text = plural(text, false);
+  const textEn = plural(text.replace(/jours/g, 'jour'), true);
+  steps = steps.map(x => plural(x, false));
+  stepsEn = stepsEn.map(x => plural(x.replace(/day/g, 'jour'), true));
+  const q = {
+    text, textEn, answer, op: 'conv', form: 'conv', a: 0, b: 0, tip: CONV_TIP,
+    steps, stepsEn, check: text.replace('?', String(answer)),
+  };
+  // Wrong choices: a zero too many / too few, the other direction, ×100 for 60.
+  const r = answer;
+  const fix = v => Number(Number(v).toFixed(4));
+  const cands = [r * 10, r / 10, r * 100, r / 100];
+  if (timeLike) cands.unshift(down ? r / f * 100 : r * f / 100, down ? r / f : r * f);
+  const set = [r];
+  for (const c of cands.map(fix)) {
+    if (set.length >= 4) break;
+    if (c > 0 && c < 1e9 && !set.includes(c) && String(c).replace('.', '').length <= 9) set.push(c);
+  }
+  for (let d = 1; set.length < 4; d++) { const c = fix(r + d); if (!set.includes(c)) set.push(c); }
+  q.choices = set.sort(() => Math.random() - 0.5);
+  return q;
+}
