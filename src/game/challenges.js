@@ -4,6 +4,7 @@
 // and the correction steps. `tier` is the step inside the school year
 // (0 easy, 1 medium, 2 hard: systems/exercise-choice.js adjusts it).
 import { mistakeChoices } from './tips.js';
+import { AIRCRAFT_FACTS, FACT_IDS } from '../data/aircraft-facts.js';
 
 const rnd = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const pick = list => list[rnd(0, list.length - 1)];
@@ -1218,5 +1219,224 @@ export function pythQuestion(year = 8, tier = 1) {
     steps: [`${c}² − ${b}² = ${c * c} − ${b * b} = ${a * a}`, `√${a * a} = ${a} ${unit}`], check: `${a}² + ${b}² = ${c}²`,
     figure: { kind: 'rightTri', a: null, b, c, real: [a, b], unit } };
   q.choices = mistakeChoices(q, { low: 1, high: 1000, mistakes: [c - b, c + b, a + 1, a * 2].filter(v => v !== a && v > 0) });
+  return q;
+}
+
+// ── 17. ÉNIGMES D'AVIONS ───────────────────────────────────────────────────
+// The game's planes with their real measures (data/aircraft-facts.js,
+// rounded, « environ » / « about »), Problèmes category, from 1re année:
+//   1re-2e: the longest of 3 planes, then « de combien plus long ? »
+//   3e-4e:  sums and differences of lengths and wingspans
+//   5e-6e:  « combien de fois plus long ? », metres → centimetres, average
+//   secondary 1-2: distance = speed × time, time = distance ÷ speed
+//   secondary 3+: a small equation, the formula of the distance (d = 2100t)
+const RIDDLE_TIP = {
+  fr: 'Lis bien les mesures de chaque avion, puis choisis l’opération : différence (−), total (+), combien de fois (÷).',
+  en: 'Read each plane’s measures, then pick the operation: difference (−), total (+), how many times (÷).',
+};
+const SPEED_TIP = { fr: 'Distance = vitesse × temps ; temps = distance ÷ vitesse.', en: 'Distance = speed × time; time = distance ÷ speed.' };
+const pickPlanes = (n, key) => {
+  for (let i = 0; i < 50; i++) {
+    const ids = [...FACT_IDS].sort(() => Math.random() - 0.5).slice(0, n);
+    if (new Set(ids.map(id => AIRCRAFT_FACTS[id][key])).size === n) return ids;
+  }
+  return ['t6', 'c130', 'sr71'].slice(0, n);
+};
+const nm2 = id => AIRCRAFT_FACTS[id].name;
+// « le F-16 » but « l’A-10 »; capitalised at the start of a sentence
+const le = id => (/^[AEIOU]/.test(nm2(id)) ? `l’${nm2(id)}` : `le ${nm2(id)}`);
+const Le = id => (/^[AEIOU]/.test(nm2(id)) ? `L’${nm2(id)}` : `Le ${nm2(id)}`);
+// big numbers spaced (3 500 in French, 3,500 in English)
+const nf = (n, en) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, en ? ',' : ' ');
+
+function riddleForm(year, tier, lang) {
+  const fr = lang === 'fr';
+  const forms = year <= 2 ? ['longest', 'diff'] : year <= 4 ? ['diff', 'sum', 'spanDiff'] : year <= 6 ? ['times', 'cm', 'mean', 'diff']
+    : year <= 8 ? ['dist', 'time', 'times'] : ['dist', 'time', 'equation', 'formula'];
+  const f = year <= 2 && tier === 0 ? 'longest' : pick(forms);
+  const env = fr ? 'environ ' : 'about ';
+  if (f === 'longest') {
+    const ids = pickPlanes(3, 'len');
+    const best = ids.reduce((a, b) => (AIRCRAFT_FACTS[a].len > AIRCRAFT_FACTS[b].len ? a : b));
+    return { text: 'Lequel est le plus long ?', textEn: 'Which one is the longest?', r: nm2(best), names: ids.map(nm2),
+      steps: ids.map(id => `${nm2(id)} : ${env}${AIRCRAFT_FACTS[id].len} m`), stepsEn: ids.map(id => `${nm2(id)}: about ${AIRCRAFT_FACTS[id].len} m`),
+      figure: { kind: 'planes', items: ids.map(id => ({ id, value: AIRCRAFT_FACTS[id].len, label: nm2(id) })) } };
+  }
+  if (f === 'diff' || f === 'spanDiff' || f === 'sum') {
+    const key = f === 'spanDiff' ? 'span' : 'len';
+    const [a, b] = pickPlanes(2, key).sort((x, y) => AIRCRAFT_FACTS[y][key] - AIRCRAFT_FACTS[x][key]);
+    const va = AIRCRAFT_FACTS[a][key], vb = AIRCRAFT_FACTS[b][key];
+    const what = key === 'span' ? (fr ? 'envergure' : 'wingspan') : (fr ? 'longueur' : 'length');
+    if (f === 'sum') {
+      return { text: `${Le(a)} mesure ${env}${va} m et ${le(b)} ${env}${vb} m. Longueur des deux, bout à bout ?`,
+        textEn: `The ${nm2(a)} is about ${va} m long and the ${nm2(b)} about ${vb} m. Both end to end?`, r: va + vb,
+        steps: [`${va} + ${vb} = ${va + vb} m`], wrong: [va - vb, va + vb + 10, va * 2],
+        figure: { kind: 'planes', items: [a, b].map(id => ({ id, value: AIRCRAFT_FACTS[id].len, label: `≈ ${AIRCRAFT_FACTS[id].len} m` })) } };
+    }
+    return { text: `${what === 'envergure' ? 'Envergure' : what === 'longueur' ? 'Longueur' : what[0].toUpperCase() + what.slice(1)} : ${nm2(a)} ${env}${va} m, ${nm2(b)} ${env}${vb} m. Quelle différence ?`,
+      textEn: `${what[0].toUpperCase() + what.slice(1)}: ${nm2(a)} about ${va} m, ${nm2(b)} about ${vb} m. What is the difference?`,
+      r: va - vb, steps: [`${va} − ${vb} = ${va - vb} m`], wrong: [va + vb, va - vb + 10, va - vb - 1],
+      figure: key === 'len' ? { kind: 'planes', items: [a, b].map(id => ({ id, value: AIRCRAFT_FACTS[id].len, label: `≈ ${AIRCRAFT_FACTS[id].len} m` })) }
+        : { kind: 'planeCards', items: [a, b].map(id => ({ id, lines: [nm2(id), `≈ ${AIRCRAFT_FACTS[id].span} m`] })) } };
+  }
+  if (f === 'times') {
+    const pairs = [['c130', 't6'], ['sr71', 'pc21'], ['f22', 't6'] /* 19/10 no */].filter(([x, y]) => AIRCRAFT_FACTS[x].len % AIRCRAFT_FACTS[y].len === 0);
+    const sp = [['sr71', 'b2'], ['f22', 'c130'], ['f16', 'pc21'], ['sr71', 'pc21']].filter(([x, y]) => (AIRCRAFT_FACTS[x].speed * 10) % AIRCRAFT_FACTS[y].speed === 0);
+    if (year >= 7 && Math.random() < 0.6 && sp.length) {
+      const [a, b] = pick(sp), r = AIRCRAFT_FACTS[a].speed / AIRCRAFT_FACTS[b].speed;
+      return { text: `${Le(a)} vole à ${env}${nf(AIRCRAFT_FACTS[a].speed)} km/h, ${le(b)} à ${env}${nf(AIRCRAFT_FACTS[b].speed)} km/h. Combien de fois plus vite ?`,
+        textEn: `The ${nm2(a)} flies at about ${nf(AIRCRAFT_FACTS[a].speed, true)} km/h, the ${nm2(b)} at about ${nf(AIRCRAFT_FACTS[b].speed, true)} km/h. How many times faster?`,
+        r, steps: [`${AIRCRAFT_FACTS[a].speed} ÷ ${AIRCRAFT_FACTS[b].speed} = ${String(r)}`], wrong: [AIRCRAFT_FACTS[a].speed - AIRCRAFT_FACTS[b].speed, r + 1, r * 2],
+        figure: { kind: 'planeCards', items: [a, b].map(id => ({ id, lines: [nm2(id), `≈ ${AIRCRAFT_FACTS[id].speed}`] })) } };
+    }
+    const [a, b] = pick(pairs.length ? pairs : [['c130', 't6']]), r = AIRCRAFT_FACTS[a].len / AIRCRAFT_FACTS[b].len;
+    return { text: `${Le(a)} mesure ${env}${AIRCRAFT_FACTS[a].len} m, ${le(b)} ${env}${AIRCRAFT_FACTS[b].len} m. Combien de fois plus long ?`,
+      textEn: `The ${nm2(a)} is about ${AIRCRAFT_FACTS[a].len} m long, the ${nm2(b)} about ${AIRCRAFT_FACTS[b].len} m. How many times longer?`,
+      r, steps: [`${AIRCRAFT_FACTS[a].len} ÷ ${AIRCRAFT_FACTS[b].len} = ${r}`], wrong: [AIRCRAFT_FACTS[a].len - AIRCRAFT_FACTS[b].len, r + 1, r * 10],
+      figure: { kind: 'planes', items: [a, b].map(id => ({ id, value: AIRCRAFT_FACTS[id].len, label: `≈ ${AIRCRAFT_FACTS[id].len} m` })) } };
+  }
+  if (f === 'cm') {
+    const id = pick(FACT_IDS), v = AIRCRAFT_FACTS[id].len, r = v * 100;
+    return { text: `${Le(id)} mesure ${env}${v} m. Combien de centimètres ?`, textEn: `The ${nm2(id)} is about ${v} m long. How many centimetres?`,
+      r, steps: [`1 m = 100 cm`, `${v} × 100 = ${r} cm`], wrong: [v * 10, v * 1000, v + 100],
+      figure: { kind: 'planes', items: [{ id, value: v, label: `≈ ${v} m` }] } };
+  }
+  if (f === 'mean') {
+    for (let i = 0; i < 40; i++) {
+      const ids = pickPlanes(3, 'len'), vals = ids.map(id => AIRCRAFT_FACTS[id].len), s = vals.reduce((x, y) => x + y, 0);
+      if (s % 3) continue;
+      return { text: `Longueur moyenne de ces 3 avions ?`, textEn: `Average length of these 3 planes?`, r: s / 3,
+        steps: [`${vals.join(' + ')} = ${s}`, `${s} ÷ 3 = ${s / 3} m`], wrong: [s, s / 3 + 1, Math.max(...vals)],
+        figure: { kind: 'planes', items: ids.map(id => ({ id, value: AIRCRAFT_FACTS[id].len, label: `≈ ${AIRCRAFT_FACTS[id].len} m` })) } };
+    }
+    return riddleForm(year, tier, lang);
+  }
+  if (f === 'dist' || f === 'time') {
+    const id = pick(FACT_IDS), v = AIRCRAFT_FACTS[id].speed;
+    const h = tier === 0 ? rnd(2, 4) : pick([2, 3, 4, 5, 1.5, 2.5]);
+    const d = Math.round(v * h);
+    if (f === 'dist') {
+      return { text: `${Le(id)} vole à ${env}${nf(v)} km/h. Quelle distance en ${String(h)} h ?`, textEn: `The ${nm2(id)} flies at about ${nf(v, true)} km/h. How far in ${h} h?`,
+        r: d, tip: SPEED_TIP, steps: [`${v} × ${String(h)} = ${d} km`], wrong: [v + h * 100, Math.round(v / h), d * 10],
+        figure: { kind: 'planeCards', items: [{ id, lines: [nm2(id), `≈ ${v} km/h`] }] } };
+    }
+    return { text: `${Le(id)} vole à ${env}${nf(v)} km/h. Combien d’heures pour ${nf(d)} km ?`, textEn: `The ${nm2(id)} flies at about ${nf(v, true)} km/h. How many hours for ${nf(d, true)} km?`,
+      r: h, tip: SPEED_TIP, steps: [`${d} ÷ ${v} = ${String(h)} h`], wrong: [h * 2, h + 1, Math.round(h * 60)],
+      figure: { kind: 'planeCards', items: [{ id, lines: [nm2(id), `≈ ${v} km/h`] }] } };
+  }
+  if (f === 'equation') {
+    // len(a) = 2 × len(b) + x
+    const [a, b] = pickPlanes(2, 'len').sort((x, y) => AIRCRAFT_FACTS[y].len - AIRCRAFT_FACTS[x].len);
+    const va = AIRCRAFT_FACTS[a].len, vb = AIRCRAFT_FACTS[b].len, k = va >= 2 * vb ? 2 : 1, x = va - k * vb;
+    if (x <= 0) return riddleForm(year, tier, lang);
+    return { text: `${Le(a)} (${env}${va} m) ${k === 2 ? `mesure deux fois ${le(b)} (${env}${vb} m) plus x m` : `mesure x m de plus que ${le(b)} (${env}${vb} m)`}. x = ?`,
+      textEn: `The ${nm2(a)} (about ${va} m) ${k === 2 ? `is twice the ${nm2(b)} (about ${vb} m) plus x m` : `is x m longer than the ${nm2(b)} (about ${vb} m)`}. x = ?`,
+      r: x, steps: [`${va} = ${k} × ${vb} + x`, `x = ${va} − ${k * vb} = ${x} m`], wrong: [va - vb, va + k * vb, x + 1],
+      figure: { kind: 'planes', items: [a, b].map(id => ({ id, value: AIRCRAFT_FACTS[id].len, label: `≈ ${AIRCRAFT_FACTS[id].len} m` })) } };
+  }
+  // formula: d = v × t
+  const id = pick(FACT_IDS), v = AIRCRAFT_FACTS[id].speed;
+  const r = `d = ${v}t`;
+  return { text: `${Le(id)} vole à ${env}${nf(v)} km/h. Quelle formule donne la distance d (km) après t heures ?`,
+    textEn: `The ${nm2(id)} flies at about ${nf(v, true)} km/h. Which formula gives the distance d (km) after t hours?`,
+    r, names: [r, `d = ${v} + t`, `d = t ÷ ${v}`, `d = ${v}t + ${v}`], tip: SPEED_TIP,
+    steps: [`Distance = vitesse × temps`, r], stepsEn: ['Distance = speed × time', r],
+    figure: { kind: 'planeCards', items: [{ id, lines: [nm2(id), `≈ ${v} km/h`] }] } };
+}
+
+export function riddleQuestion(year = 1, tier = 1, country = 'quebec', lang = 'fr') {
+  const s = riddleForm(year, Math.max(0, Math.min(2, tier)), lang);
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'riddle', form: 'riddle', a: 0, b: 0, tip: s.tip || RIDDLE_TIP,
+    steps: s.steps, stepsEn: s.stepsEn || s.steps, check: s.steps[s.steps.length - 1], checkEn: (s.stepsEn || s.steps)[(s.stepsEn || s.steps).length - 1],
+    figure: s.figure, timeFactor: 1.3 };
+  if (s.names) q.choices = [...s.names].sort(() => Math.random() - 0.5);
+  else {
+    const decimal = !Number.isInteger(s.r);
+    q.choices = mistakeChoices(q, { low: decimal ? 0.5 : 1, high: 1e7, mistakes: (s.wrong || []).filter(v => typeof v === 'number' && v > 0 && v !== s.r && (decimal || Number.isInteger(v))) });
+  }
+  return q;
+}
+
+// ── 7. COMPARAISON ET RAISONNEMENT ─────────────────────────────────────────
+// Problèmes category, from 1re année:
+//   1re-2e: the biggest of 3 numbers
+//   2e-4e:  which calculation gives the biggest result (7 + 5, 15 − 2, 3 × 4)
+//   5e-6e:  which plane is the fastest (distances in different times)
+//   secondary 1-2: a pie chart to read (how many out of 300?)
+//   secondary 3+: speed curves (which plane slows down the most?)
+const CMP_TIP = {
+  fr: 'Compare la même chose : calcule chaque résultat (ou chaque vitesse en km par heure), puis choisis.',
+  en: 'Compare the same thing: work out each result (or each speed in km per hour), then choose.',
+};
+function compareForm(year, tier, lang) {
+  const fr = lang === 'fr';
+  const f = year <= 1 ? 'biggest' : year <= 4 ? (year === 2 && tier === 0 ? 'biggest' : 'expr') : year <= 6 ? 'speed' : year <= 8 ? 'pie' : pick(['pie', 'curves']);
+  if (f === 'biggest') {
+    const max = year <= 1 ? 20 : 100, set = new Set();
+    while (set.size < 3) set.add(rnd(2, max));
+    const vals = [...set], r = Math.max(...vals);
+    return { text: 'Lequel est le plus grand ?', textEn: 'Which one is the biggest?', r, names: vals,
+      steps: [`${[...vals].sort((a, b) => b - a).join(' > ')}`] };
+  }
+  if (f === 'expr') {
+    const ops = year >= 3 ? ['+', '-', '*'] : ['+', '-', '+'];
+    for (let i = 0; i < 60; i++) {
+      const ex = ops.map(op => {
+        if (op === '+') { const a = rnd(2, year >= 3 ? 30 : 12), b = rnd(2, year >= 3 ? 30 : 9); return [`${a} + ${b}`, a + b]; }
+        if (op === '-') { const a = rnd(10, year >= 3 ? 60 : 20), b = rnd(2, a - 2); return [`${a} − ${b}`, a - b]; }
+        const a = rnd(2, 9), b = rnd(2, 9); return [`${a} × ${b}`, a * b];
+      });
+      if (new Set(ex.map(e => e[1])).size !== ex.length) continue;
+      const best = ex.reduce((x, y) => (x[1] > y[1] ? x : y));
+      return { text: 'Quel calcul donne le plus grand résultat ?', textEn: 'Which calculation gives the biggest result?', r: best[0],
+        names: ex.map(e => e[0]), steps: ex.map(e => `${e[0]} = ${e[1]}`) };
+    }
+  }
+  if (f === 'speed') {
+    for (let i = 0; i < 60; i++) {
+      const ids = pickPlanes(3, 'speed');
+      const opts = [[1, 'h'], [2, 'h'], [30, 'min'], [3, 'h']];
+      const data = ids.map(id => { const [t, u] = pick(opts); const perH = AIRCRAFT_FACTS[id].speed; const dist = u === 'min' ? perH / 2 : perH * t; return { id, t, u, dist, perH }; });
+      if (new Set(data.map(d => d.perH)).size !== 3) continue;
+      const best = data.reduce((a, b) => (a.perH > b.perH ? a : b));
+      const tl = d => (d.u === 'min' ? `${d.t} min` : `${d.t} h`);
+      return { text: 'Lequel va le plus vite ?', textEn: 'Which one is the fastest?', r: nm2(best.id), names: data.map(d => nm2(d.id)),
+        steps: data.map(d => `${nm2(d.id)} : ${d.dist} km en ${tl(d)} = ${d.perH} km/h`), stepsEn: data.map(d => `${nm2(d.id)}: ${d.dist} km in ${tl(d)} = ${d.perH} km/h`),
+        figure: { kind: 'planeCards', items: data.map(d => ({ id: d.id, lines: [`${d.dist} km`, fr ? `en ${tl(d)}` : `in ${tl(d)}`] })) } };
+    }
+  }
+  if (f === 'pie') {
+    const sets = [[40, 30, 20, 10], [50, 25, 15, 10], [35, 30, 25, 10], [45, 25, 20, 10], [30, 30, 25, 15]];
+    const pcts = pick(sets);
+    const labels = ['F-16', 'F-22', 'SR-71', 'T-6'];
+    const total = pick([100, 200, 300, 400, 500, 1000]);
+    const k = rnd(0, 3), r = (total * pcts[k]) / 100;
+    if (!Number.isInteger(r)) return compareForm(year, tier, lang);
+    return { text: `Avion préféré de ${total} pilotes. Combien préfèrent le ${labels[k]} ?`, textEn: `Favourite plane of ${total} pilots. How many prefer the ${labels[k]}?`,
+      r, steps: [`${pcts[k]} % de ${total} = ${total} × ${pcts[k]} ÷ 100 = ${r}`], stepsEn: [`${pcts[k]}% of ${total} = ${total} × ${pcts[k]} ÷ 100 = ${r}`],
+      wrong: [pcts[k], total - r, r * 2, (total * pcts[(k + 1) % 4]) / 100],
+      figure: { kind: 'pie', parts: pcts.map((p, i) => ({ label: labels[i], pct: p })) } };
+  }
+  // curves: 3 lines; which slows down the most (biggest drop)?
+  const slow = Math.random() < 0.6;
+  for (let i = 0; i < 40; i++) {
+    const lines = ['A', 'B', 'C'].map(l => { const from = rnd(3, 10) * 10, to = slow ? rnd(1, from / 10 - 1) * 10 : Math.min(100, from + rnd(1, 5) * 10); return { label: l, from: slow ? from : rnd(1, 5) * 10, to }; });
+    const change = lines.map(l => (slow ? l.from - l.to : l.to - l.from));
+    if (new Set(change).size !== 3 || change.some(c => c <= 0)) continue;
+    const best = lines[change.indexOf(Math.max(...change))].label;
+    return { text: slow ? 'Quel avion ralentit le plus ?' : 'Quel avion accélère le plus ?', textEn: slow ? 'Which plane slows down the most?' : 'Which plane speeds up the most?',
+      r: best, names: ['A', 'B', 'C'], steps: lines.map((l, j) => `${l.label} : ${l.from} → ${l.to} (${slow ? '−' : '+'}${change[j]})`), stepsEn: lines.map((l, j) => `${l.label}: ${l.from} → ${l.to} (${slow ? '−' : '+'}${change[j]})`),
+      figure: { kind: 'curves', lines, max: 100 } };
+  }
+  return compareForm(year, tier, lang);
+}
+
+export function compareQuestion(year = 1, tier = 1, country = 'quebec', lang = 'fr') {
+  const s = compareForm(year, Math.max(0, Math.min(2, tier)), lang);
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'compare', form: 'compare', a: 0, b: 0, tip: CMP_TIP,
+    steps: s.steps, stepsEn: s.stepsEn || s.steps, check: s.steps[s.steps.length - 1], checkEn: (s.stepsEn || s.steps)[(s.stepsEn || s.steps).length - 1],
+    figure: s.figure, timeFactor: 1.3 };
+  if (s.names) q.choices = [...s.names].sort(() => Math.random() - 0.5);
+  else q.choices = mistakeChoices(q, { low: 1, high: 1e7, mistakes: (s.wrong || []).filter(v => Number.isInteger(v) && v > 0 && v !== s.r) });
   return q;
 }

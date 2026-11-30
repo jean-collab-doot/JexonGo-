@@ -20,7 +20,7 @@ import {
   tableQuestion, randomQuestion, compareFractionQuestion, exponentRuleQuestion,
   scientificQuestion, substituteQuestion, expandQuestion,
 } from '../game/exercise-extra.js';
-import { chainQuestion, prioQuestion, powerExprQuestion, rootQuestion, roundQuestion, convQuestion, meanQuestion, propQuestion, wordQuestion, probaQuestion, geoQuestion, angleQuestion, pythQuestion } from '../game/challenges.js';
+import { chainQuestion, prioQuestion, powerExprQuestion, rootQuestion, roundQuestion, convQuestion, meanQuestion, propQuestion, wordQuestion, probaQuestion, geoQuestion, angleQuestion, pythQuestion, riddleQuestion, compareQuestion } from '../game/challenges.js';
 import { getLang } from '../i18n.js';
 
 // Kinds of each category and the school year each one starts.
@@ -30,7 +30,7 @@ export const EXERCISE_CATEGORIES = {
   frac: { topic: 'fractions', types: { of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
   meas: { topic: null, types: { conv: 3, round: 3 } },
   stats: { topic: null, types: { mean: 6, proba: 3 } },
-  prob: { topic: null, types: { word: 1, prop: 5 } },
+  prob: { topic: null, types: { word: 1, compare: 1, riddle: 1, prop: 5 } },
   geo: { topic: null, types: { geo: 3, angle: 4, pyth: 8 } },
   pct:  { topic: 'percentages', types: { of: 5, change: 7, which: 10, reverse: 10 } },
   exp:  { topic: 'exponent', types: { squares: 6, powers: 6, pexpr: 6, roots: 8, rules: 8, sci: 9 } },
@@ -55,7 +55,7 @@ const NAMES = {
     which: ['Trouver le pourcentage', 'Find the percentage'], reverse: ['Trouver le nombre de départ', 'Find the starting number'] },
   meas: { conv: ['Conversions', 'Unit conversions'], round: ['Arrondis', 'Rounding'] },
   stats: { mean: ['Moyennes', 'Averages'], proba: ['Probabilités', 'Probability'] },
-  prob: { word: ['Petits problèmes', 'Word problems'], prop: ['Proportions', 'Proportions'] },
+  prob: { word: ['Petits problèmes', 'Word problems'], compare: ['Comparer et raisonner', 'Compare and reason'], riddle: ['Énigmes d’avions', 'Plane riddles'], prop: ['Proportions', 'Proportions'] },
   geo: { geo: ['Périmètre, aire et volume', 'Perimeter, area and volume'], angle: ['Angles', 'Angles'], pyth: ['Pythagore', 'Pythagoras'] },
   exp: { squares: ['Carrés', 'Squares'], pexpr: ['Calculs avec puissances', 'Calculations with powers'], roots: ['Racines carrées', 'Square roots'], powers: ['Puissances', 'Powers'], rules: ['Règles des exposants', 'Exponent rules'], sci: ['Notation scientifique', 'Scientific notation'] },
   alg: { one: ['Équation en une étape', 'One-step equation'], subst: ['Remplacer une lettre', 'Substitute a letter'],
@@ -75,7 +75,7 @@ const TYPE_EXAMPLE = {
   pct: { of: '25 % de 80', change: '60 − 20 %', which: '15 = ? % de 60', reverse: '30 % de ? = 12' },
   meas: { conv: '3 km = ? m', round: '47 → 50' },
   stats: { mean: 'moyenne de 4, 6, 8', proba: 'un 6 avec un dé ?' },
-  prob: { word: '24 billes, elle en donne 9', prop: '3 cahiers = 6 $ → 5 ?' },
+  prob: { word: '24 billes, elle en donne 9', compare: 'lequel va le plus vite ?', riddle: 'SR-71 − T-6 = ? m', prop: '3 cahiers = 6 $ → 5 ?' },
   geo: { geo: 'aire d’un rectangle', angle: '50° + 60° + ? = 180°', pyth: '6, 8 → ?' },
   exp: { squares: '7²', pexpr: '3² + 4²', roots: '√81 + √16', powers: '2³', rules: 'x² × x³', sci: '3 000 = 3 × 10^?' },
   alg: { one: 'x + 5 = 12', subst: 'si x = 3, 2x + 1', two: '3x + 2 = 11', expand: '3(x + 2)' },
@@ -232,7 +232,7 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 
 export const BASIC_OPS = ['+', '-', '*', '/'];
 // New challenge kinds (game/challenges.js): type → generator(year, tier).
-const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion, roots: rootQuestion, round: roundQuestion, conv: convQuestion, mean: meanQuestion, prop: propQuestion, word: wordQuestion, proba: probaQuestion, geo: geoQuestion, angle: angleQuestion, pyth: pythQuestion };
+const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion, roots: rootQuestion, round: roundQuestion, conv: convQuestion, mean: meanQuestion, prop: propQuestion, word: wordQuestion, proba: probaQuestion, geo: geoQuestion, angle: angleQuestion, pyth: pythQuestion, riddle: riddleQuestion, compare: compareQuestion };
 // The category of a new kind and the school year it starts.
 export const challengeCategory = k => CATEGORY_ORDER.find(c => EXERCISE_CATEGORIES[c].types[k] !== undefined) || 'ops';
 const challengeYear = k => EXERCISE_CATEGORIES[challengeCategory(k)].types[k] ?? 99;

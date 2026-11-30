@@ -184,7 +184,90 @@ function rightTriFig(f, fr) {
     + label(x0 + bw / 2 + 12, yb - ah / 2 - 6, m(f.c, f.unit, fr), { anchor: 'start' }), fr ? 'Triangle rectangle' : 'Right triangle');
 }
 
+// ── Planes, pie chart, speed curves (types 7, 17) ──────────────────────────
+// The game's own plane sprites side by side, drawn at the scale of their real
+// length (or wingspan), with a cyan measure arrow and the value; or cards
+// with a line of data under each plane.
+//   { kind: 'planes', items: [{ id, value, label }], unit: 'm' }
+//   { kind: 'planeCards', items: [{ id, lines: ['600 km', 'en 1 h'] }] }
+// Where each hangar picture really is (left, top, right, bottom as fractions
+// of the image, then its size): the art has a wide transparent margin, so the
+// plane is cut out of it and drawn at its real scale.
+const PLANE_BOX = {
+  t6: [0.235, 0.081, 0.765, 0.93, 1376, 768], pc21: [0.283, 0.06, 0.717, 0.979, 1408, 768], c130: [0.092, 0.039, 0.908, 0.984, 1408, 768],
+  a10: [0.146, 0.016, 0.854, 0.992, 1408, 768], f16: [0.275, 0.038, 0.725, 0.893, 1408, 768], f18: [0.285, 0.044, 0.715, 0.953, 1376, 768],
+  f22: [0.304, 0.031, 0.696, 0.969, 1408, 768], f35: [0.348, 0.107, 0.652, 0.909, 1408, 768], b2: [0.005, 0.245, 0.995, 0.729, 1024, 1024],
+  sr71: [0.2, 0.021, 0.8, 0.96, 1024, 1024], f117: [0.322, 0.03, 0.678, 0.956, 1408, 768],
+};
+// The plane cut out, its height h (px), centred on cx with its top at top.
+function planeArt(id, cx, top, h, maxW = Infinity) {
+  const b = PLANE_BOX[id] || [0, 0, 1, 1, 1000, 1000];
+  const bx = b[0] * b[4], by = b[1] * b[5], bw = (b[2] - b[0]) * b[4], bh = (b[3] - b[1]) * b[5];
+  // very wide planes (C-130, B-2): the wing tips are cut, the length stays true
+  const w = Math.min(h * (bw / bh), maxW);
+  return { w, svg: `<svg x="${(cx - w / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" viewBox="${bx.toFixed(0)} ${by.toFixed(0)} ${bw.toFixed(0)} ${bh.toFixed(0)}" preserveAspectRatio="xMidYMid slice"><image href="/assets/hangar/${id}.webp" width="${b[4]}" height="${b[5]}"/></svg>` };
+}
+function planesFig(f, fr) {
+  const n = f.items.length, W = 240, H = 100, maxH = 74, base = 80, slot = W / n;
+  const vmax = Math.max(...f.items.map(i => i.value || 1));
+  let out = '';
+  f.items.forEach((it, i) => {
+    const h = Math.max(22, (it.value / vmax) * maxH), cx = slot * i + slot / 2 + 8, top = base - h;
+    const art = planeArt(it.id, cx, top, h, slot - 22), ax = cx - art.w / 2 - 7;
+    out += art.svg
+      + `<line x1="${ax.toFixed(1)}" y1="${top.toFixed(1)}" x2="${ax.toFixed(1)}" y2="${base}" stroke="${CYAN}" stroke-width="3"/>`
+      + `<line x1="${(ax - 5).toFixed(1)}" y1="${top.toFixed(1)}" x2="${(ax + 5).toFixed(1)}" y2="${top.toFixed(1)}" stroke="${CYAN}" stroke-width="3"/>`
+      + `<line x1="${(ax - 5).toFixed(1)}" y1="${base}" x2="${(ax + 5).toFixed(1)}" y2="${base}" stroke="${CYAN}" stroke-width="3"/>`
+      + label(cx, 97, it.label || '', { size: 15 });
+  });
+  return svgWrap(W, H, out, fr ? 'Avions' : 'Planes');
+}
+function planeCardsFig(f, fr) {
+  const n = f.items.length, W = 240, H = 100, slot = W / n;
+  let out = '';
+  f.items.forEach((it, i) => {
+    const x = slot * i + 4, w = slot - 8;
+    out += `<rect x="${x.toFixed(1)}" y="2" width="${w.toFixed(1)}" height="${H - 4}" rx="8" fill="#FFFBEF" stroke="${INK}" stroke-width="2"/>`
+      + planeArt(it.id, x + w / 2, 7, 42, w - 10).svg
+      + it.lines.map((ln, k) => label(x + w / 2, 66 + k * 17, ln, { size: n >= 3 ? 13 : 15 })).join('');
+  });
+  return svgWrap(W, H, out, fr ? 'Avions' : 'Planes');
+}
+//   { kind: 'pie', parts: [{ label, pct }] }
+const PIE_COLORS = ['#F5931E', '#1EC8FF', '#e5262b', '#2f9e44', '#6b4fd8'];
+function pieFig(f, fr) {
+  const W = 240, H = 108, cx = 60, cy = 54, r = 48;
+  let a0 = -Math.PI / 2, out = '';
+  f.parts.forEach((p, i) => {
+    const a1 = a0 + (p.pct / 100) * Math.PI * 2, large = a1 - a0 > Math.PI ? 1 : 0;
+    const x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0), x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+    out += `<path d="M${cx},${cy} L${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)} Z" fill="${PIE_COLORS[i % 5]}" stroke="${INK}" stroke-width="2"/>`;
+    const am = (a0 + a1) / 2;
+    if (p.pct >= 15) out += label(cx + r * 0.62 * Math.cos(am), cy + r * 0.62 * Math.sin(am) + 5, `${p.pct}%`, { size: 12 });
+    out += `<rect x="124" y="${10 + i * 19}" width="12" height="12" fill="${PIE_COLORS[i % 5]}" stroke="${INK}" stroke-width="1.5"/>` + label(142, 21 + i * 19, p.label, { anchor: 'start', size: 13 });
+    a0 = a1;
+  });
+  return svgWrap(W, H, out, fr ? 'Diagramme circulaire' : 'Pie chart');
+}
+//   { kind: 'curves', lines: [{ label, from, to }], max } speed over time
+function curvesFig(f, fr) {
+  const W = 240, H = 108, x0 = 30, x1 = 200, y0 = 92, y1 = 8;
+  const Y = v => y0 - (v / f.max) * (y0 - y1);
+  let out = `<line x1="${x0}" y1="${y0}" x2="${x1 + 10}" y2="${y0}" stroke="${INK}" stroke-width="2.5"/><line x1="${x0}" y1="${y0}" x2="${x0}" y2="${y1 - 4}" stroke="${INK}" stroke-width="2.5"/>`
+    + label(x1 + 14, y0 + 4, 't', { anchor: 'start', size: 12 }) + label(x0 - 6, y1 + 4, 'v', { anchor: 'end', size: 12 });
+  f.lines.forEach((ln, i) => {
+    const col = PIE_COLORS[i % 5];
+    out += `<line x1="${x0}" y1="${Y(ln.from).toFixed(1)}" x2="${x1}" y2="${Y(ln.to).toFixed(1)}" stroke="${col}" stroke-width="4"/>`
+      + label(x1 + 8, Y(ln.to) + 5, ln.label, { anchor: 'start', size: 14 });
+  });
+  return svgWrap(W, H, out, fr ? 'Courbes de vitesse' : 'Speed curves');
+}
+
 export function figureSvg(fig, fr = true) {
+  if (fig?.kind === 'planes') return planesFig(fig, fr);
+  if (fig?.kind === 'planeCards') return planeCardsFig(fig, fr);
+  if (fig?.kind === 'pie') return pieFig(fig, fr);
+  if (fig?.kind === 'curves') return curvesFig(fig, fr);
   if (fig?.kind === 'marbles') return marbles(fig, fr);
   if (fig?.kind === 'rect') return rectFig(fig, fr);
   if (fig?.kind === 'tri') return triFig(fig, fr);
