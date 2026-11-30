@@ -1029,3 +1029,194 @@ export function probaQuestion(year = 3, tier = 1, country = 'quebec', lang = 'fr
   }
   return q;
 }
+
+// ── 9. GÉOMÉTRIE : périmètre, aire, volume ─────────────────────────────────
+// Géométrie category, the figure drawn with its measures:
+//   3e année: perimeter of a rectangle / square
+//   4e-5e:    area of a rectangle, a missing side from the area
+//   6e:       area of a triangle, volume of a box (pavé droit)
+//   secondary 1 / 5e: circles (π = 3,14: circumference, area)
+//   secondary 2 / 4e: cylinder volume
+// Wrong choices: area and perimeter mixed up, the ÷ 2 of the triangle
+// forgotten, l + w + h for a volume, the diameter taken as the radius.
+const GEO_TIP = {
+  perim: { fr: 'Périmètre : le tour de la figure, on additionne tous les côtés.', en: 'Perimeter: the distance around, add all the sides.' },
+  area: { fr: 'Aire du rectangle = longueur × largeur.', en: 'Area of a rectangle = length × width.' },
+  tri: { fr: 'Aire du triangle = base × hauteur ÷ 2.', en: 'Area of a triangle = base × height ÷ 2.' },
+  box: { fr: 'Volume du pavé = longueur × largeur × hauteur.', en: 'Volume of a box = length × width × height.' },
+  circ: PI_TIP,
+};
+
+function geoForm(year, tier) {
+  const t = Math.max(0, Math.min(2, tier));
+  const forms = ['perim'];
+  if (year >= 4) forms.push('area', 'area');
+  if (year >= 5) forms.push('missing');
+  if (year >= 6) forms.push('tri', 'box');
+  if (year >= 7) forms.push('circC', 'circA');
+  if (year >= 8) forms.push('cyl');
+  const recent = forms.filter(f => !(year >= 6 && f === 'perim'));
+  const f = pick(t === 0 ? forms.slice(0, Math.max(1, forms.length - 2)) : recent);
+  const top = [10, 15, 20][t] + (year >= 6 ? 5 : 0);
+  const unit = pick(['cm', 'm']);
+  if (f === 'perim') {
+    const square = Math.random() < 0.3, w = rnd(2, top), h = square ? w : rnd(2, top);
+    const r = 2 * (w + h);
+    return { text: `Périmètre = ? ${unit}`, textEn: `Perimeter = ? ${unit}`, r, tip: GEO_TIP.perim,
+      steps: [`${w} + ${h} + ${w} + ${h} = ${r} ${unit}`], figure: { kind: 'rect', w, h, unit },
+      wrong: [w * h, w + h, r + 2, 4 * w === r ? r - 4 : 4 * w] };
+  }
+  if (f === 'area') {
+    const w = rnd(2, top), h = rnd(2, Math.min(top, 12)), r = w * h;
+    return { text: `Aire = ? ${unit}²`, textEn: `Area = ? ${unit}²`, r, tip: GEO_TIP.area,
+      steps: [`${w} × ${h} = ${r} ${unit}²`], figure: { kind: 'rect', w, h, unit },
+      wrong: [2 * (w + h), w + h, r + w, r - h] };
+  }
+  if (f === 'missing') {
+    const w = rnd(3, top), h = rnd(2, 12), A = w * h;
+    return { text: `L’aire est ${A} ${unit}². Le côté ? mesure…`, textEn: `The area is ${A} ${unit}². The side ? is…`, r: h, tip: GEO_TIP.area,
+      steps: [`${A} ÷ ${w} = ${h} ${unit}`], figure: { kind: 'rect', w, h: null, unit },
+      wrong: [A - w, A / 2 === Math.floor(A / 2) ? A / 2 : h + 2, h + 1, w] };
+  }
+  if (f === 'tri') {
+    let b = rnd(2, top), hh = rnd(2, 12);
+    if ((b * hh) % 2) b += 1;
+    const r = (b * hh) / 2;
+    return { text: `Aire du triangle = ? ${unit}²`, textEn: `Area of the triangle = ? ${unit}²`, r, tip: GEO_TIP.tri,
+      steps: [`${b} × ${hh} = ${b * hh}`, `${b * hh} ÷ 2 = ${r} ${unit}²`], figure: { kind: 'tri', base: b, height: hh, unit },
+      wrong: [b * hh, b + hh, r + b, 2 * (b + hh)] };
+  }
+  if (f === 'box') {
+    const l = rnd(2, t === 2 ? 12 : 8), w = rnd(2, 6), h = rnd(2, t === 2 ? 10 : 6), r = l * w * h;
+    return { text: `Volume = ? ${unit}³`, textEn: `Volume = ? ${unit}³`, r, tip: GEO_TIP.box,
+      steps: [`${l} × ${w} = ${l * w}`, `${l * w} × ${h} = ${r} ${unit}³`], figure: { kind: 'box', l, w, h, unit },
+      wrong: [l + w + h, l * w, 2 * (l * w + l * h + w * h), r + l * w] };
+  }
+  if (f === 'circC' || f === 'circA') {
+    const useD = Math.random() < 0.5, rad = pick([1, 2, 3, 4, 5, 10]), d = rad * 2;
+    if (f === 'circC') {
+      const r = r2(2 * 3.14 * rad);
+      return { text: `Circonférence = ? ${unit} (π = 3,14)`, textEn: `Circumference = ? ${unit} (π = 3.14)`, r, tip: GEO_TIP.circ,
+        steps: useD ? [`3,14 × ${d} = ${r} ${unit}`] : [`2 × 3,14 × ${rad} = ${r} ${unit}`], stepsEn: useD ? [`3.14 × ${d} = ${r} ${unit}`] : [`2 × 3.14 × ${rad} = ${r} ${unit}`],
+        figure: { kind: 'circle', show: useD ? 'd' : 'r', value: useD ? d : rad, unit },
+        wrong: useD ? [r2(2 * 3.14 * d), r2(3.14 * rad * rad), r2(r / 2)] : [r2(3.14 * rad), r2(3.14 * rad * rad), r2(r * 2)] };
+    }
+    const r = r2(3.14 * rad * rad);
+    return { text: `Aire = ? ${unit}² (π = 3,14)`, textEn: `Area = ? ${unit}² (π = 3.14)`, r, tip: GEO_TIP.circ,
+      steps: useD ? [`Rayon : ${d} ÷ 2 = ${rad}`, `3,14 × ${rad} × ${rad} = ${r} ${unit}²`] : [`3,14 × ${rad} × ${rad} = ${r} ${unit}²`],
+      stepsEn: useD ? [`Radius: ${d} ÷ 2 = ${rad}`, `3.14 × ${rad} × ${rad} = ${r} ${unit}²`] : [`3.14 × ${rad} × ${rad} = ${r} ${unit}²`],
+      figure: { kind: 'circle', show: useD ? 'd' : 'r', value: useD ? d : rad, unit },
+      wrong: useD ? [r2(3.14 * d * d), r2(2 * 3.14 * rad), r2(3.14 * d)] : [r2(2 * 3.14 * rad), r2(3.14 * rad * 2), r2(r * 2)] };
+  }
+  // cylinder
+  const rad = pick([1, 2, 3, 5, 10]), h = pick([2, 4, 5, 10, 20]), r = r2(3.14 * rad * rad * h);
+  return { text: `Volume = ? ${unit}³ (π = 3,14)`, textEn: `Volume = ? ${unit}³ (π = 3.14)`, r, tip: GEO_TIP.circ,
+    steps: [`Base : 3,14 × ${rad} × ${rad} = ${r2(3.14 * rad * rad)} ${unit}²`, `${r2(3.14 * rad * rad)} × ${h} = ${r} ${unit}³`],
+    stepsEn: [`Base: 3.14 × ${rad} × ${rad} = ${r2(3.14 * rad * rad)} ${unit}²`, `${r2(3.14 * rad * rad)} × ${h} = ${r} ${unit}³`],
+    figure: { kind: 'cyl', r: rad, h, unit }, wrong: [r2(2 * 3.14 * rad * h), r2(3.14 * rad * h), r2(3.14 * rad * rad)] };
+}
+
+export function geoQuestion(year = 3, tier = 1) {
+  const s = geoForm(year, tier);
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'geo', form: s.figure.kind, a: 0, b: 0, tip: s.tip,
+    steps: s.steps, stepsEn: s.stepsEn || s.steps, check: s.steps[s.steps.length - 1], checkEn: (s.stepsEn || s.steps)[(s.stepsEn || s.steps).length - 1], figure: s.figure };
+  const decimal = !Number.isInteger(s.r);
+  q.choices = mistakeChoices(q, { low: decimal ? 0.01 : 1, high: 1e6, mistakes: s.wrong.filter(v => typeof v === 'number' && v > 0 && v !== s.r && (decimal || Number.isInteger(v))) });
+  return q;
+}
+
+// ── 10. ANGLES ─────────────────────────────────────────────────────────────
+// Géométrie category:
+//   4e année: acute, right, obtuse, straight (aigu, droit, obtus, plat)
+//   5e:       the other part of a right angle (90°)
+//   6e:       the missing angle of a triangle (180°)
+//   secondary: on a straight line (180°), isosceles triangle, around a point
+const ANGLE_TIP = {
+  kind: { fr: 'Aigu : moins de 90°. Droit : 90°. Obtus : entre 90° et 180°. Plat : 180°.', en: 'Acute: less than 90°. Right: 90°. Obtuse: between 90° and 180°. Straight: 180°.' },
+  tri: { fr: 'Les 3 angles d’un triangle font 180° en tout.', en: 'The 3 angles of a triangle add up to 180°.' },
+  right: { fr: 'Un angle droit mesure 90°.', en: 'A right angle is 90°.' },
+  line: { fr: 'Sur une droite, les angles font 180°. Autour d’un point, 360°.', en: 'On a straight line the angles add up to 180°. Around a point, 360°.' },
+};
+
+export function angleQuestion(year = 4, tier = 1, country = 'quebec', lang = 'fr') {
+  const t = Math.max(0, Math.min(2, tier));
+  const fr = lang === 'fr';
+  const forms = ['kind'];
+  if (year >= 5) forms.push('right');
+  if (year >= 6) forms.push('tri', 'tri');
+  if (year >= 7) forms.push('line', 'iso', 'tri');
+  const f = year >= 6 && t >= 1 ? pick(forms.filter(x => x !== 'kind')) : pick(forms);
+  let q;
+  if (f === 'kind') {
+    const W = fr ? { acute: 'aigu', right: 'droit', obtuse: 'obtus', flat: 'plat' } : { acute: 'acute', right: 'right', obtuse: 'obtuse', flat: 'straight' };
+    const k = pick(['acute', 'acute', 'obtuse', 'obtuse', 'right', 'flat']);
+    const deg = k === 'acute' ? rnd(3, 8) * 10 - 5 : k === 'obtuse' ? rnd(10, 17) * 10 : k === 'right' ? 90 : 180;
+    return { text: 'Cet angle est…', textEn: 'This angle is…', answer: W[k], op: 'angle', form: 'kind', a: 0, b: 0, tip: ANGLE_TIP.kind,
+      steps: [`${deg}°`, `→ ${W[k]}`], check: `${deg}° → ${W[k]}`, figure: { kind: 'angle', deg, show: k === 'right' ? '' : `${deg}` },
+      choices: Object.values(W).sort(() => Math.random() - 0.5) };
+  }
+  if (f === 'right') {
+    const a = rnd(2, 8) * 10 + (t >= 1 ? 5 : 0), r = 90 - a;
+    q = { text: `Dans cet angle droit, une partie mesure ${a}°. L’autre ?`, textEn: `In this right angle, one part is ${a}°. The other?`, answer: r, tip: ANGLE_TIP.right,
+      steps: [`90 − ${a} = ${r}°`], figure: { kind: 'angle', deg: 90, show: '' }, wrong: [180 - a, a, r + 10, 360 - a] };
+  } else if (f === 'tri') {
+    let A = rnd(3, 8) * 10, B = rnd(3, 8) * 10;
+    if (t === 2) { A += rnd(1, 9); B += rnd(1, 9); }
+    if (A + B >= 160) B = 160 - A;
+    const C = 180 - A - B, hide = rnd(0, 2), real = [A, B, C], ang = [...real]; ang[hide] = null;
+    const known = real.filter((_, i) => i !== hide);
+    q = { text: 'Dans ce triangle, l’angle ? mesure…', textEn: 'In this triangle, angle ? measures…', answer: real[hide], tip: ANGLE_TIP.tri,
+      steps: [`${known[0]} + ${known[1]} = ${known[0] + known[1]}°`, `180 − ${known[0] + known[1]} = ${real[hide]}°`],
+      figure: { kind: 'triAngles', angles: ang, real }, wrong: [known[0] + known[1], 360 - known[0] - known[1], 90 - Math.min(...known) > 0 ? 90 - Math.min(...known) : real[hide] + 10, real[hide] + 10] };
+  } else if (f === 'line') {
+    const around = Math.random() < 0.35;
+    if (around) {
+      const a = rnd(6, 14) * 10, b = rnd(5, 12) * 10, r = 360 - a - b;
+      if (r <= 20) return angleQuestion(year, tier, country, lang);
+      q = { text: `Autour d’un point : ${a}°, ${b}° et ?`, textEn: `Around a point: ${a}°, ${b}° and ?`, answer: r, tip: ANGLE_TIP.line,
+        steps: [`${a} + ${b} = ${a + b}°`, `360 − ${a + b} = ${r}°`], wrong: [180 - (a + b) > 0 ? 180 - (a + b) : r - 20, a + b, r + 10] };
+    } else {
+      const a = rnd(3, 15) * 10 + (t >= 1 ? 5 : 0), r = 180 - a;
+      q = { text: `Sur une droite, un angle mesure ${a}°. L’autre ?`, textEn: `On a straight line, one angle is ${a}°. The other?`, answer: r, tip: ANGLE_TIP.line,
+        steps: [`180 − ${a} = ${r}°`], figure: { kind: 'angle', deg: a, straight: true }, wrong: [90 - a > 0 ? 90 - a : r + 20, 360 - a, a, r + 10] };
+    }
+  } else {
+    // isosceles: the top angle given, the two equal base angles?
+    const top = pick([20, 30, 40, 50, 60, 70, 80, 100, 120]), base = (180 - top) / 2;
+    q = { text: `Triangle isocèle : l’angle du haut mesure ${top}°. Chaque angle de la base ?`, textEn: `Isosceles triangle: the top angle is ${top}°. Each base angle?`, answer: base, tip: ANGLE_TIP.tri,
+      steps: [`180 − ${top} = ${180 - top}°`, `${180 - top} ÷ 2 = ${base}°`], figure: { kind: 'triAngles', angles: [null, null, top], real: [base, base, top] },
+      wrong: [180 - top, 90 - top / 2 === base ? base + 10 : 90 - top / 2, top, base + 5] };
+  }
+  q.op = 'angle'; q.form = f; q.a = 0; q.b = 0;
+  q.check = q.steps[q.steps.length - 1];
+  q.choices = mistakeChoices(q, { low: 1, high: 359, mistakes: q.wrong.filter(v => Number.isInteger(v) && v > 0 && v < 360 && v !== q.answer) });
+  delete q.wrong;
+  return q;
+}
+
+// ── 11. PYTHAGORE ──────────────────────────────────────────────────────────
+// From secondary 2 / 4e / Grade 8 (Géométrie): only 3-4-5, 6-8-10, 5-12-13,
+// 8-15-17 and simple multiples. Hypotenuse first, then a leg, then a ladder.
+// Wrong choices: a + b, a² + b² (root forgotten), c − a for a leg.
+const PYTH_TIP = { fr: 'Dans un triangle rectangle : a² + b² = c² (c, le côté le plus long, en face de l’angle droit).', en: 'In a right triangle: a² + b² = c² (c, the longest side, opposite the right angle).' };
+export function pythQuestion(year = 8, tier = 1) {
+  const t = Math.max(0, Math.min(2, tier));
+  const base = pick([[3, 4, 5], [3, 4, 5], [3, 4, 5], [5, 12, 13], [8, 15, 17]]);
+  // simple multiples only (6-8-10, 9-12-15...), so it stays doable in the head
+  const k = base[0] === 3 ? (t === 0 ? pick([1, 2]) : pick([1, 2, 3, 4, 5])) : base[0] === 5 ? pick([1, 2]) : 1;
+  const [a, b, c] = base.map(v => v * k);
+  const unit = pick(['cm', 'm']);
+  const leg = t >= 1 && Math.random() < 0.55;
+  if (!leg) {
+    const q = { text: `Le côté ? mesure combien de ${unit} ?`, textEn: `How many ${unit} is side ?`, answer: c, op: 'pyth', form: 'hyp', a: 0, b: 0, tip: PYTH_TIP,
+      steps: [`${a}² + ${b}² = ${a * a} + ${b * b} = ${c * c}`, `√${c * c} = ${c} ${unit}`], check: `${a}² + ${b}² = ${c}²`,
+      figure: { kind: 'rightTri', a, b, c: null, real: [a, b], unit } };
+    q.choices = mistakeChoices(q, { low: 1, high: 1000, mistakes: [a + b, c + 1, b + 1, c * 2].filter(v => v !== c) });
+    return q;
+  }
+  const q = { text: `Le côté ? mesure combien de ${unit} ?`, textEn: `How many ${unit} is side ?`, answer: a, op: 'pyth', form: 'leg', a: 0, b: 0, tip: PYTH_TIP,
+    steps: [`${c}² − ${b}² = ${c * c} − ${b * b} = ${a * a}`, `√${a * a} = ${a} ${unit}`], check: `${a}² + ${b}² = ${c}²`,
+    figure: { kind: 'rightTri', a: null, b, c, real: [a, b], unit } };
+  q.choices = mistakeChoices(q, { low: 1, high: 1000, mistakes: [c - b, c + b, a + 1, a * 2].filter(v => v !== a && v > 0) });
+  return q;
+}
