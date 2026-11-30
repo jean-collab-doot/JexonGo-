@@ -5975,6 +5975,7 @@ function nextQuestion() {
         btn.addEventListener('click', () => handleAnswer(c, btn));
         btns.appendChild(btn);
       });
+      btns.classList.toggle('has-long', G.question.choices.some(c => String(c).length > 8));
       markIntroAnswer(btns);   // tutorial: the first answer is shown
     }
 

@@ -910,3 +910,122 @@ export function wordQuestion(year = 1, tier = 1, country = 'quebec') {
   q.choices = mistakeChoices(q, { low: s.r < 1 ? 0.01 : 1, high: 1e9, mistakes });
   return q;
 }
+
+// ── 13. PROBABILITÉS ───────────────────────────────────────────────────────
+// Statistiques et probabilités category:
+//   3e-5e année: words (certain, probable, peu probable, impossible), with
+//                the marbles of the bag drawn above the question
+//   6e année:    a fraction (3 red and 1 blue: the blue one? 1/4; a 6 with a
+//                die? 1/6), always simplified
+//   secondary:   in % (20 marbles, 5 red: 25 %; two coins: 25 %)
+// Wrong choices: favourable ÷ unfavourable (1/3 instead of 1/4), the other
+// colour (3/4), not simplified, the count taken as the %.
+const PROBA_TIP = {
+  fr: 'Probabilité = cas favorables ÷ cas possibles. Simplifie la fraction.',
+  en: 'Probability = favourable outcomes ÷ possible outcomes. Simplify the fraction.',
+};
+const WORDS_TIP = {
+  fr: 'Aucune bille de cette couleur : impossible. Toutes : certain. Plus de la moitié : probable. Moins : peu probable.',
+  en: 'None of that colour: impossible. All of them: certain. More than half: likely. Fewer: unlikely.',
+};
+const COLORS = [['rouge', 'rouges', 'red', 'red'], ['bleue', 'bleues', 'blue', 'blue'], ['verte', 'vertes', 'green', 'green'], ['jaune', 'jaunes', 'yellow', 'yellow']];
+const gcdI = (a, b) => (b ? gcdI(b, a % b) : Math.abs(a));
+const fracStr = (n, d) => { const g = gcdI(n, d); return `${n / g}/${d / g}`; };
+
+function probaWords(lang) {
+  const fr = lang === 'fr';
+  const ci = rnd(0, 3), cj = (ci + rnd(1, 3)) % 4;
+  const kind = pick(['certain', 'impossible', 'likely', 'likely', 'unlikely', 'unlikely']);
+  let a, b;   // a of the asked colour, b of the other
+  if (kind === 'certain') { a = rnd(3, 8); b = 0; }
+  else if (kind === 'impossible') { a = 0; b = rnd(3, 8); }
+  else if (kind === 'likely') { b = rnd(1, 3); a = b + rnd(2, 5); }
+  else { a = rnd(1, 3); b = a + rnd(2, 5); }
+  const W = fr ? { certain: 'certain', likely: 'probable', unlikely: 'peu probable', impossible: 'impossible' }
+    : { certain: 'certain', likely: 'likely', unlikely: 'unlikely', impossible: 'impossible' };
+  const C = COLORS[ci], D = COLORS[cj];
+  const bagFr = [a ? `${a} bille${a > 1 ? 's' : ''} ${a > 1 ? C[1] : C[0]}` : '', b ? `${b} bille${b > 1 ? 's' : ''} ${b > 1 ? D[1] : D[0]}` : ''].filter(Boolean).join(' et ');
+  const bagEn = [a ? `${a} ${C[2]} marble${a > 1 ? 's' : ''}` : '', b ? `${b} ${D[2]} marble${b > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ');
+  return {
+    text: `Dans le sac : ${bagFr}. Tirer une bille ${C[0]}, c’est…`,
+    textEn: `In the bag: ${bagEn}. Drawing a ${C[2]} marble is…`,
+    r: W[kind], tip: WORDS_TIP,
+    steps: [`${a} sur ${a + b} billes sont ${C[1]}`, `→ ${W[kind]}`],
+    stepsEn: [`${a} of ${a + b} marbles are ${C[2]}`, `→ ${W[kind]}`],
+    choices: Object.values(W).sort(() => Math.random() - 0.5),
+    figure: { kind: 'marbles', groups: [[ci, a], [cj, b]] },
+  };
+}
+
+function probaFraction() {
+  if (Math.random() < 0.35) {
+    // a die: a 6, an even number, a number greater than 4...
+    const [k, fav, textFr, textEn] = pick([
+      ['six', 1, 'avoir un 6', 'rolling a 6'], ['even', 3, 'avoir un nombre pair', 'rolling an even number'],
+      ['gt4', 2, 'avoir plus que 4', 'rolling more than 4'], ['lt3', 2, 'avoir moins que 3', 'rolling less than 3'],
+      ['odd', 3, 'avoir un nombre impair', 'rolling an odd number'],
+    ]);
+    const r = fracStr(fav, 6);
+    const wrong = [`${fav}/6` === r ? `${fav}/5` : `${fav}/6`, fracStr(6 - fav, 6) === r ? '1/3' : fracStr(6 - fav, 6), `1/${fav === 1 ? 2 : fav}`, `${fav}/${6 - fav}`];
+    return {
+      text: `Avec un dé à 6 faces, probabilité d’${textFr} ?`,
+      textEn: `With a 6-sided die, the probability of ${textEn}?`,
+      r, tip: PROBA_TIP,
+      steps: [`${fav} cas favorable${fav > 1 ? 's' : ''} sur 6`, `${fav}/6` === r ? `= ${r}` : `${fav}/6 = ${r}`], stepsEn: [`${fav} favourable outcome${fav > 1 ? 's' : ''} out of 6`, `${fav}/6` === r ? `= ${r}` : `${fav}/6 = ${r}`],
+      wrong,
+    };
+  }
+  const ci = rnd(0, 3), cj = (ci + rnd(1, 3)) % 4;
+  const a = rnd(1, 6), b = rnd(1, 8), tot = a + b;
+  const C = COLORS[ci], D = COLORS[cj];
+  const r = fracStr(a, tot);
+  const wrong = [fracStr(a, b) === r ? `${a + 1}/${tot}` : `${a}/${b}`, fracStr(b, tot), `1/${tot}`, `${a}/${tot + 1}`];
+  return {
+    text: `Dans le sac : ${a} bille${a > 1 ? 's' : ''} ${a > 1 ? C[1] : C[0]} et ${b} bille${b > 1 ? 's' : ''} ${b > 1 ? D[1] : D[0]}. Probabilité de tirer une ${C[0]} ?`,
+    textEn: `In the bag: ${a} ${C[2]} and ${b} ${D[2]} marble${b > 1 ? 's' : ''}. Probability of drawing a ${C[2]} one?`,
+    r, tip: PROBA_TIP,
+    steps: [`${a} ${a > 1 ? C[1] : C[0]} sur ${tot} billes`, `${a}/${tot}` === r ? `= ${r}` : `${a}/${tot} = ${r}`], stepsEn: [`${a} ${C[2]} out of ${tot} marbles`, `${a}/${tot}` === r ? `= ${r}` : `${a}/${tot} = ${r}`],
+    wrong, figure: { kind: 'marbles', groups: [[ci, a], [cj, b]] },
+  };
+}
+
+function probaPercent() {
+  if (Math.random() < 0.3) {
+    const [n, fav, frT, enT] = pick([[2, 1, 'deux pièces de monnaie : deux fois pile', 'two coins: heads twice'], [2, 2, 'deux pièces de monnaie : une pile et une face', 'two coins: one head and one tail'],
+      [4, 1, 'un dé à 4 faces : un 4', 'a 4-sided die: a 4']]);
+    const total = 4, r = (fav / total) * 100;
+    void n;
+    return { text: `Avec ${frT}. Probabilité en % ?`, textEn: `With ${enT}. Probability in %?`, r, tip: PROBA_TIP,
+      steps: [`${fav} cas sur ${total}`, `${fav}/${total} = ${r} %`], stepsEn: [`${fav} outcome${fav > 1 ? 's' : ''} out of ${total}`, `${fav}/${total} = ${r}%`],
+      wrong: [r === 25 ? 50 : 25, 100 - r, fav, r / 10] };
+  }
+  const total = pick([10, 20, 25, 40, 50, 100]);
+  const pctOpts = [10, 20, 25, 40, 50, 60, 75, 80].filter(p => (total * p) % 100 === 0);
+  const p = pick(pctOpts), fav = (total * p) / 100;
+  const C = COLORS[rnd(0, 3)];
+  return { text: `Un sac contient ${total} billes dont ${fav} ${fav > 1 ? C[1] : C[0]}. Probabilité de tirer une ${C[0]}, en % ?`,
+    textEn: `A bag holds ${total} marbles, ${fav} of them ${C[2]}. Probability of drawing a ${C[2]} one, in %?`,
+    r: p, tip: PROBA_TIP,
+    steps: [`${fav}/${total}`, `${fav} ÷ ${total} × 100 = ${p} %`], stepsEn: [`${fav}/${total}`, `${fav} ÷ ${total} × 100 = ${p}%`],
+    wrong: [fav === p ? p + 10 : fav, 100 - p, total - fav === p ? p + 5 : total - fav, p / 10 >= 1 ? p / 10 : p + 20] };
+}
+
+export function probaQuestion(year = 3, tier = 1, country = 'quebec', lang = 'fr') {
+  const t = Math.max(0, Math.min(2, tier));
+  const mode = year <= 5 ? 'words' : year === 6 ? (t === 0 ? 'words' : 'frac') : year === 7 ? (t === 2 ? 'pct' : 'frac') : pick(['frac', 'pct', 'pct']);
+  const s = mode === 'words' ? probaWords(lang) : mode === 'frac' ? probaFraction() : probaPercent();
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'proba', form: mode, a: 0, b: 0, tip: s.tip, steps: s.steps, stepsEn: s.stepsEn,
+    check: s.steps[s.steps.length - 1], checkEn: s.stepsEn[s.stepsEn.length - 1], figure: s.figure, timeFactor: 1.25 };
+  if (s.choices) q.choices = s.choices;
+  else if (mode === 'pct') q.choices = mistakeChoices(q, { low: 1, high: 100, mistakes: s.wrong.filter(v => Number.isInteger(v) && v > 0 && v <= 100 && v !== s.r) });
+  else {
+    const set = [s.r];
+    // never a choice worth the same as the answer (3/6 for 1/2), never 1 or more
+    const val = f => { const [n, d] = f.split('/').map(Number); return n / d; };
+    const ok = w => /^\d+\/\d+$/.test(w) && !set.includes(w) && val(w) < 1 && val(w) > 0 && Math.abs(val(w) - val(s.r)) > 1e-9;
+    for (const w of s.wrong) if (set.length < 4 && ok(w)) set.push(w);
+    for (let d = 2; set.length < 4 && d < 30; d++) for (let n = 1; n < d && set.length < 4; n++) { const w = `${n}/${d}`; if (ok(w) && gcdI(n, d) === 1 && Math.abs(val(w) - val(s.r)) < 0.35) set.push(w); }
+    q.choices = set.sort(() => Math.random() - 0.5);
+  }
+  return q;
+}

@@ -58,7 +58,30 @@ function bars(f, fr) {
   return `<svg class="qfig-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${fr ? 'Diagramme en barres' : 'Bar chart'}" shape-rendering="crispEdges">${out}</svg>`;
 }
 
+// Marbles of a bag: one pixel marble per marble, grouped by colour.
+//   { kind: 'marbles', groups: [[colourIndex, count], ...] }
+const MARBLE = [['#e5262b', '#ff8a80'], ['#1d7fe0', '#8ec5ff'], ['#2f9e44', '#9be3a8'], ['#ffd84d', '#fff6c2']];
+function marbles(f, fr) {
+  const list = [];
+  f.groups.forEach(([c, n]) => { for (let i = 0; i < n; i++) list.push(c); });
+  const per = Math.min(10, Math.max(1, list.length)), rows = Math.ceil(list.length / per) || 1;
+  const d = 22, gap = 6, W = per * d + (per - 1) * gap + 8, H = rows * d + (rows - 1) * gap + 8;
+  let out = '';
+  list.forEach((c, i) => {
+    const x = 4 + (i % per) * (d + gap), y = 4 + Math.floor(i / per) * (d + gap);
+    const [fill, light] = MARBLE[c] || MARBLE[0];
+    // dark pixel outline first (yellow marbles on the yellow box stay visible)
+    out += `<rect x="${x + 3}" y="${y - 1}" width="${d - 6}" height="${d + 2}" fill="${INK}"/><rect x="${x - 1}" y="${y + 3}" width="${d + 2}" height="${d - 6}" fill="${INK}"/><rect x="${x + 1}" y="${y + 1}" width="${d - 2}" height="${d - 2}" fill="${INK}"/>`
+      + `<rect x="${x + 4}" y="${y}" width="${d - 8}" height="${d}" fill="${fill}"/><rect x="${x}" y="${y + 4}" width="${d}" height="${d - 8}" fill="${fill}"/>`
+      + `<rect x="${x + 2}" y="${y + 2}" width="${d - 4}" height="${d - 4}" fill="${fill}"/>`
+      + `<rect x="${x + 5}" y="${y + 5}" width="5" height="5" fill="${light}"/>`;
+  });
+  if (!list.length) return '';
+  return `<svg class="qfig-svg qfig-marbles" viewBox="0 0 ${W} ${H}" role="img" aria-label="${fr ? 'Billes du sac' : 'Marbles in the bag'}" shape-rendering="crispEdges">${out}</svg>`;
+}
+
 export function figureSvg(fig, fr = true) {
+  if (fig?.kind === 'marbles') return marbles(fig, fr);
   if (!fig) return '';
   if (fig.kind === 'numberline') return numberLine(fig, fr);
   if (fig.kind === 'bars') return bars(fig, fr);

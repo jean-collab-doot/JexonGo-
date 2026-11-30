@@ -201,6 +201,9 @@
 #question-box.correction-active #question-figure { display: none; }
 #question-box .qfig-svg { width: min(100%, 300px); height: auto; max-height: 72px; overflow: visible; }
 /* Questions with words (rounding, problems): a smaller line so the 4 answers stay on screen. */
+#question-box .qfig-marbles { max-height: 40px; }
+/* Long word answers (« peu probable »): smaller, on one line. */
+html body #s-game #answer-buttons.has-long .answer-btn { font-size: clamp(15px, 4.2vw, 20px) !important; white-space: nowrap; }
 html body #s-game #question-text.is-long { font-size: clamp(17px, 4.6vw, 24px) !important; line-height: 1.2; }
 #question-box .qfig-pulse { transform-box: fill-box; transform-origin: center; animation: qfigPulse 1.4s ease-in-out infinite; }
 @keyframes qfigPulse { 50% { transform: scale(1.18); } }
