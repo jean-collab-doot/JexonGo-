@@ -1440,3 +1440,79 @@ export function compareQuestion(year = 1, tier = 1, country = 'quebec', lang = '
   else q.choices = mistakeChoices(q, { low: 1, high: 1e7, mistakes: (s.wrong || []).filter(v => Number.isInteger(v) && v > 0 && v !== s.r) });
   return q;
 }
+
+// ── 5. ÉQUATIONS À TROUS (à glisser) ───────────────────────────────────────
+// Les 4 opérations category, from 1re année: the player drags numbers from
+// a row of proposals into the boxes (or taps a number, then a box). Every
+// combination that makes the equation true is accepted.
+//   1re: ☐ + ☐ = 8      2e: up to 20, ☐ − ☐ = 6
+//   3e-4e: ☐ × ☐ = 24, ☐ + ☐ + ☐ = 30
+//   5e-6e: ☐ × ☐ − ☐ = 10, ☐ × ☐ + ☐ = 26, (☐ + ☐) × ☐ = 21
+//   secondary: negative numbers among the proposals
+// q.blanks = { tokens: [{ slot: 0 }, '+', { slot: 1 }], target, pool }
+const BLANK_TIP = {
+  fr: 'Essaie une combinaison, calcule, puis ajuste : × et ÷ passent avant + et −.',
+  en: 'Try a combination, work it out, then adjust: × and ÷ come before + and −.',
+};
+// Value of the equation for the numbers put in the boxes (order of operations).
+export function evalBlanks(tokens, values) {
+  let expr = '';
+  for (const t of tokens) {
+    if (t && typeof t === 'object') { const v = values[t.slot]; if (v === null || v === undefined) return NaN; expr += `(${v})`; }
+    else expr += ({ '+': '+', '−': '-', '×': '*', '÷': '/', '(': '(', ')': ')' })[t] ?? '';
+  }
+  try { return Function(`"use strict"; return (${expr});`)(); } catch (_) { return NaN; }
+}
+// (a negative number after an operator goes in brackets: 9 × 6 + (−6))
+const blankStr = (tokens, values) => tokens.map((t, i) => (t && typeof t === 'object' ? (i > 0 && tokens[i - 1] !== '(' ? term(values[t.slot]) : num(values[t.slot])) : t)).join(' ').replace(/\( /g, '(').replace(/ \)/g, ')');
+
+function blanksForm(year, tier) {
+  const neg = year >= 7;
+  const forms = year <= 1 ? ['add2'] : year === 2 ? ['add2', 'sub2'] : year <= 4 ? ['mul2', 'add3', 'add2'] : year <= 5 ? ['mulSub', 'mulAdd', 'mul2']
+    : ['mulSub', 'mulAdd', 'parenMul'];
+  const f = pick(forms);
+  const S = i => ({ slot: i });
+  const rn = (a, b) => { let v = rnd(a, b); if (neg && Math.random() < 0.35) v = -v; return v === 0 ? 1 : v; };
+  if (f === 'add2') {
+    const max = year <= 1 ? 10 : year === 2 ? 20 : 50;
+    const a = neg ? rn(2, 15) : rnd(1, max - 2), b = neg ? rn(2, 15) : rnd(1, max - a);
+    return { tokens: [S(0), '+', S(1)], sol: [a, b], target: a + b };
+  }
+  if (f === 'sub2') { const a = rnd(6, 20), b = rnd(1, a - 1); return { tokens: [S(0), '−', S(1)], sol: [a, b], target: a - b }; }
+  if (f === 'mul2') { const top = year <= 3 ? 9 : 12; const a = neg ? rn(2, top) : rnd(2, top), b = rnd(2, top); return { tokens: [S(0), '×', S(1)], sol: [a, b], target: a * b }; }
+  if (f === 'add3') { const a = rnd(2, 15), b = rnd(2, 15), c = rnd(2, 15); return { tokens: [S(0), '+', S(1), '+', S(2)], sol: [a, b, c], target: a + b + c }; }
+  if (f === 'mulSub') {
+    const a = rnd(2, 9), b = rnd(2, 9), c = rnd(1, Math.min(20, a * b - 1));
+    return { tokens: [S(0), '×', S(1), '−', S(2)], sol: [a, b, neg ? rn(1, 12) : c], target: a * b - (neg ? 0 : c) };
+  }
+  if (f === 'mulAdd') { const a = rnd(2, 9), b = rnd(2, 9), c = neg ? rn(1, 15) : rnd(1, 20); return { tokens: [S(0), '×', S(1), '+', S(2)], sol: [a, b, c], target: a * b + c }; }
+  const a = rnd(1, 8), b = rnd(1, 8), c = rnd(2, 6);
+  return { tokens: ['(', S(0), '+', S(1), ')', '×', S(2)], sol: [a, b, c], target: (a + b) * c };
+}
+
+export function blanksQuestion(year = 1, tier = 1) {
+  const t = Math.max(0, Math.min(2, tier));
+  let f = blanksForm(year, t);
+  // (mulSub with negatives: recompute the target from the solution)
+  f.target = evalBlanks(f.tokens, f.sol);
+  if (!Number.isInteger(f.target)) f = blanksForm(year <= 6 ? year : 6, t);
+  const slots = f.sol.length;
+  const extra = t === 0 ? 2 : 3;
+  const pool = [...f.sol];
+  const lo = year >= 7 ? -12 : 1, hi = Math.max(10, Math.max(...f.sol.map(Math.abs)) + 5);
+  for (let i = 0; pool.length < slots + extra && i < 100; i++) {
+    const v = rnd(lo, hi);
+    if (v !== 0 && !pool.includes(v)) pool.push(v);
+  }
+  pool.sort(() => Math.random() - 0.5);
+  const solution = `${blankStr(f.tokens, f.sol)} = ${num(f.target)}`;
+  return {
+    text: 'Glisse les nombres dans les cases.', textEn: 'Drag the numbers into the boxes.',
+    answer: solution, choices: [solution], op: 'blanks', form: 'blanks', a: 0, b: 0, tip: BLANK_TIP,
+    blanks: { tokens: f.tokens, target: f.target, pool },
+    // the equation with its boxes, for the correction
+    shown: `${f.tokens.map(t => (t && typeof t === 'object' ? '☐' : t)).join(' ').replace(/\( /g, '(').replace(/ \)/g, ')')} = ${num(f.target)}`,
+    steps: [`Une solution : ${solution}`], stepsEn: [`One solution: ${solution}`],
+    check: solution, timeFactor: 1.6,
+  };
+}

@@ -43,6 +43,7 @@ import {
 import { createMissile, updateMissiles, drawMissiles } from '../game/missiles.js';
 import { aircraftArt } from '../data/skins.js';
 import { figureSvg } from '../game/figures.js';
+import { evalBlanks } from '../game/challenges.js';
 import { spawnExplosion, spawnHitSpark, spawnMissileExplosion, updateParticles, drawParticles } from '../game/particles.js';
 import {
   drawAircraftSprite,
@@ -5960,12 +5961,15 @@ function nextQuestion() {
     // Negative answers can be typed too (minus key). Decimal answers are
     // choices, except the decimal-number topic (game/decimals.js): its
     // keypad has a comma key instead of the minus.
-    G.question.typed = typedQuestionAllowed() && (Number.isInteger(G.question.answer) || G.question.op === 'dec')
+    G.question.typed = G.question.form !== 'blanks' && typedQuestionAllowed() && (Number.isInteger(G.question.answer) || G.question.op === 'dec')
       && Math.random() < TYPED_QUESTION_SHARE;
     const btns = $('answer-buttons');
     btns.innerHTML = '';
     btns.classList.toggle('typed-answer', G.question.typed);
-    if (G.question.typed) {
+    btns.classList.toggle('blanks-answer', G.question.form === 'blanks');
+    if (G.question.form === 'blanks') {
+      renderBlanksAnswer(btns);
+    } else if (G.question.typed) {
       renderTypedAnswer(btns);
     } else {
       G.question.choices.forEach(c => {
@@ -6197,6 +6201,134 @@ function renderTypedAnswer(btns) {
   });
   btns.appendChild(keypad);
   updateTypedDisplay();
+}
+
+// ── Equations with boxes to fill (challenge type 5, game/challenges.js) ────
+// The equation with its boxes, a row of numbers to drag into them (or tap a
+// number: it goes into the chosen box, or the first empty one; tap a filled
+// box to take its number back), then VALIDER. Any combination that makes the
+// equation true is right.
+let _blankFill = [];
+function renderBlanksAnswer(btns) {
+  const spec = G.question.blanks;
+  const fr = getLang() === 'fr';
+  const nSlots = spec.tokens.filter(t => t && typeof t === 'object').length;
+  _blankFill = Array(nSlots).fill(null);
+  let selected = null;
+  const wrap = document.createElement('div');
+  wrap.className = 'blanks';
+  const eq = document.createElement('div');
+  eq.className = 'blanks-eq';
+  spec.tokens.forEach(t => {
+    if (t && typeof t === 'object') {
+      const slot = document.createElement('button');
+      slot.type = 'button';
+      slot.className = 'blank-slot';
+      slot.dataset.slot = t.slot;
+      slot.setAttribute('aria-label', fr ? `Case ${t.slot + 1}` : `Box ${t.slot + 1}`);
+      eq.appendChild(slot);
+    } else {
+      const s = document.createElement('span');
+      s.className = 'blank-op';
+      s.textContent = t;
+      eq.appendChild(s);
+    }
+  });
+  const eqEnd = document.createElement('span');
+  eqEnd.className = 'blank-op blank-target';
+  eqEnd.textContent = `= ${showNum(spec.target)}`;
+  eq.appendChild(eqEnd);
+  const pool = document.createElement('div');
+  pool.className = 'blanks-pool';
+  spec.pool.forEach((v, idx) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'blank-chip';
+    chip.dataset.idx = idx;
+    chip.textContent = showNum(v);
+    pool.appendChild(chip);
+  });
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'answer-btn blank-ok';
+  ok.textContent = fr ? 'VALIDER' : 'CONFIRM';
+  wrap.append(eq, pool, ok);
+  btns.appendChild(wrap);
+
+  const slots = [...eq.querySelectorAll('.blank-slot')];
+  const chips = [...pool.querySelectorAll('.blank-chip')];
+  const sync = () => {
+    slots.forEach((s, i) => {
+      const idx = _blankFill[i];
+      s.textContent = idx === null ? '' : showNum(spec.pool[idx]);
+      s.classList.toggle('is-full', idx !== null);
+      s.classList.toggle('is-selected', selected === i && idx === null);
+    });
+    chips.forEach((c, idx) => c.classList.toggle('is-used', _blankFill.includes(idx)));
+    ok.disabled = _blankFill.includes(null) || G.answerLocked;
+  };
+  const place = (idx, slotIdx) => {
+    if (G.answerLocked || tankerHold() || _blankFill.includes(idx)) return;
+    const target = slotIdx ?? (selected !== null && _blankFill[selected] === null ? selected : _blankFill.indexOf(null));
+    if (target < 0) return;
+    _blankFill[target] = idx;
+    selected = null;
+    const s = slots[target];
+    s.classList.remove('is-snap'); void s.offsetWidth; s.classList.add('is-snap');   // the number "snaps" in
+    sync();
+  };
+  slots.forEach((s, i) => s.addEventListener('click', () => {
+    if (G.answerLocked) return;
+    if (_blankFill[i] !== null) { _blankFill[i] = null; selected = i; }
+    else selected = selected === i ? null : i;
+    sync();
+  }));
+  // Drag a number (finger, mouse, trackpad) onto a box; a short tap places it.
+  chips.forEach(chip => chip.addEventListener('pointerdown', e => {
+    const idx = Number(chip.dataset.idx);
+    if (_blankFill.includes(idx) || G.answerLocked) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY };
+    let ghost = null, moved = false;
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 8) return;
+      moved = true;
+      if (!ghost) {
+        ghost = chip.cloneNode(true);
+        ghost.classList.add('blank-ghost');
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = `${ev.clientX}px`;
+      ghost.style.top = `${ev.clientY}px`;
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.blank-slot');
+      slots.forEach(s => s.classList.toggle('is-over', s === over));
+    };
+    const up = ev => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      ghost?.remove();
+      slots.forEach(s => s.classList.remove('is-over'));
+      if (!moved) { place(idx); return; }
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.blank-slot');
+      if (over) {
+        const si = Number(over.dataset.slot);
+        _blankFill[si] = null;
+        place(idx, si);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }));
+  ok.addEventListener('click', () => {
+    if (G.answerLocked || _blankFill.includes(null)) return;
+    const values = _blankFill.map(idx => spec.pool[idx]);
+    const right = evalBlanks(spec.tokens, values) === spec.target;
+    const said = spec.tokens.map(t => (t && typeof t === 'object' ? showNum(values[t.slot]) : t)).join(' ');
+    handleAnswer(right ? G.question.answer : `${said} = ${showNum(spec.target)}`, ok);
+  });
+  sync();
 }
 
 function updateTypedDisplay() {
@@ -6555,7 +6687,7 @@ function buildClearCorrectionSteps(q, picked = null) {
     return [
       buildCorrectionIntro(q, picked),
       alg ? `${isFr ? "ÉTAPE 1 — L'ÉQUATION" : 'STEP 1 — THE EQUATION'}\n${questionText(q)}`
-        : `${isFr ? 'ÉTAPE 1 — LE CALCUL' : 'STEP 1 — THE CALCULATION'}\n${questionText(q)}`,
+        : `${isFr ? 'ÉTAPE 1 — LE CALCUL' : 'STEP 1 — THE CALCULATION'}\n${q.shown || questionText(q)}`,
       alg ? `${isFr ? 'ÉTAPE 2 — ISOLE x' : 'STEP 2 — GET x ALONE'}\n${tip}${steps.join('\n')}`
         : `${isFr ? 'ÉTAPE 2 — ASTUCE' : 'STEP 2 — TIP'}\n${tip}${steps.join('\n')}`,
       `${isFr ? 'ÉTAPE 3 — VÉRIFIE' : 'STEP 3 — CHECK'}\n${questionCheck(q) || questionText(q)}`,
