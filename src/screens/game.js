@@ -42,7 +42,7 @@ import {
 } from '../data/upgrades.js';
 import { createMissile, updateMissiles, drawMissiles } from '../game/missiles.js';
 import { aircraftArt } from '../data/skins.js';
-import { figureSvg } from '../game/figures.js';
+import { figureSvg, gridBase, lineThrough, GRID_N } from '../game/figures.js';
 import { evalBlanks } from '../game/challenges.js';
 import { spawnExplosion, spawnHitSpark, spawnMissileExplosion, updateParticles, drawParticles } from '../game/particles.js';
 import {
@@ -5967,8 +5967,11 @@ function nextQuestion() {
     btns.innerHTML = '';
     btns.classList.toggle('typed-answer', G.question.typed);
     btns.classList.toggle('blanks-answer', G.question.form === 'blanks');
+    btns.classList.toggle('place-answer', G.question.form === 'place');
     if (G.question.form === 'blanks') {
       renderBlanksAnswer(btns);
+    } else if (G.question.form === 'place') {
+      renderPlaceLineAnswer(btns);
     } else if (G.question.typed) {
       renderTypedAnswer(btns);
     } else {
@@ -6329,6 +6332,65 @@ function renderBlanksAnswer(btns) {
     handleAnswer(right ? G.question.answer : `${said} = ${showNum(spec.target)}`, ok);
   });
   sync();
+}
+
+// ── Place the line (challenge type 16) ──────────────────────────────────────
+// A coordinate plane with two cyan points to drag; they snap to whole
+// numbers and the line through them is drawn live. VALIDER: right when both
+// points are on y = ax + b (and not the same point). The line glows then.
+function renderPlaceLineAnswer(btns) {
+  const { a, b } = G.question.place;
+  const fr = getLang() === 'fr';
+  const size = 200, { out, c, u } = gridBase(size);
+  // starting points: off the line
+  let P = [[-3, 3], [3, -2]];
+  if (P.every(([x, y]) => a * x + b === y)) P = [[-3, -3], [2, 4]];
+  const wrap = document.createElement('div');
+  wrap.className = 'place-line';
+  wrap.innerHTML = `<svg class="place-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="${fr ? 'Plan cartésien : glisse les deux points' : 'Coordinate plane: drag the two points'}">${out}<g class="place-line-g"></g><g class="place-pts"></g></svg>`;
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'answer-btn blank-ok';
+  ok.textContent = fr ? 'VALIDER' : 'CONFIRM';
+  wrap.appendChild(ok);
+  btns.appendChild(wrap);
+  const svg = wrap.querySelector('svg'), lineG = wrap.querySelector('.place-line-g'), ptsG = wrap.querySelector('.place-pts');
+  const draw = () => {
+    const [[x1, y1], [x2, y2]] = P;
+    if (x1 === x2 && y1 === y2) lineG.innerHTML = '';
+    else if (x1 === x2) lineG.innerHTML = `<line x1="${c + x1 * u}" y1="${c - GRID_N * u}" x2="${c + x1 * u}" y2="${c + GRID_N * u}" stroke="#1EC8FF" stroke-width="4"/>`;
+    else { const m = (y2 - y1) / (x2 - x1); lineG.innerHTML = lineThrough(m, y1 - m * x1, c, u, '#1EC8FF'); }
+    ptsG.innerHTML = P.map(([x, y], i) => `<circle class="place-pt" data-i="${i}" cx="${c + x * u}" cy="${c - y * u}" r="11" fill="#1EC8FF" stroke="#0B5E80" stroke-width="3"/>`).join('');
+  };
+  const toGrid = ev => {
+    const r = svg.getBoundingClientRect();
+    const sx = ((ev.clientX - r.left) / r.width) * size, sy = ((ev.clientY - r.top) / r.height) * size;
+    const clamp = v => Math.max(-GRID_N, Math.min(GRID_N, Math.round(v)));
+    return [clamp((sx - c) / u), clamp((c - sy) / u)];
+  };
+  svg.addEventListener('pointerdown', e => {
+    if (G.answerLocked || tankerHold()) return;
+    // the nearest point (generous on phones)
+    const g = toGrid(e);
+    const d = P.map(([x, y]) => Math.hypot(x - g[0], y - g[1]));
+    const i = d[0] <= d[1] ? 0 : 1;
+    if (d[i] > 2.2) return;
+    e.preventDefault();
+    const move = ev => { P[i] = toGrid(ev); draw(); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    move(e);
+  });
+  ok.addEventListener('click', () => {
+    if (G.answerLocked) return;
+    const distinct = P[0][0] !== P[1][0] || P[0][1] !== P[1][1];
+    const right = distinct && P.every(([x, y]) => a * x + b === y);
+    if (right) lineG.querySelector('line')?.classList.add('place-good');
+    handleAnswer(right ? G.question.answer : `(${P[0].join(', ')}) (${P[1].join(', ')})`, ok);
+  });
+  draw();
 }
 
 function updateTypedDisplay() {

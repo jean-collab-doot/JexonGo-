@@ -236,3 +236,10 @@ html body #s-game #answer-buttons.blanks-answer { display: block !important; }
 #s-game .blank-ok { width: min(100%, 320px); min-height: 44px; background: var(--jx-accent, #1EC8FF) !important; color: #10182F !important; text-shadow: none !important; box-shadow: 0 4px 0 var(--jx-accent-edge, #0B5E80) !important; }
 #s-game .blank-ok:disabled { opacity: .45; }
 @media (prefers-reduced-motion: reduce) { #s-game .blank-slot { animation: none; } }
+
+/* Coordinate plane: bigger than the other figures; place the line (type 16). */
+#question-box .qfig-svg.qfig-grid { max-height: 140px; width: auto; }
+html body #s-game #answer-buttons.place-answer { display: block !important; }
+#s-game .place-line { display: grid; gap: 8px; justify-items: center; }
+#s-game .place-svg { width: min(100%, 172px); height: auto; touch-action: none; cursor: grab; }
+#s-game .place-svg .place-good { filter: drop-shadow(0 0 6px #1EC8FF); stroke: #2f9e44; }

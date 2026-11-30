@@ -263,7 +263,61 @@ function curvesFig(f, fr) {
   return svgWrap(W, H, out, fr ? 'Courbes de vitesse' : 'Speed curves');
 }
 
+// ── Cartesian plane (type 16) ──────────────────────────────────────────────
+// x and y from −5 to 5, grid, numbered axes; a line y = ax + b or a parabola
+// y = (x − r1)(x − r2), its points on whole numbers marked.
+//   { kind: 'grid', a, b }   or   { kind: 'grid', r1, r2 }
+export const GRID_N = 5;
+export function gridBase(size = 200) {
+  const c = size / 2, u = size / (2 * GRID_N + 1);
+  let out = `<rect x="0" y="0" width="${size}" height="${size}" rx="10" fill="#FFFBEF" stroke="${INK}" stroke-width="2"/>`;
+  for (let i = -GRID_N; i <= GRID_N; i++) {
+    const p = c + i * u;
+    out += `<line x1="${p.toFixed(1)}" y1="${(c - GRID_N * u).toFixed(1)}" x2="${p.toFixed(1)}" y2="${(c + GRID_N * u).toFixed(1)}" stroke="#EAD7A6" stroke-width="1"/>`
+      + `<line x1="${(c - GRID_N * u).toFixed(1)}" y1="${p.toFixed(1)}" x2="${(c + GRID_N * u).toFixed(1)}" y2="${p.toFixed(1)}" stroke="#EAD7A6" stroke-width="1"/>`;
+  }
+  out += `<line x1="${(c - GRID_N * u - 4).toFixed(1)}" y1="${c}" x2="${(c + GRID_N * u + 4).toFixed(1)}" y2="${c}" stroke="${INK}" stroke-width="2.5"/>`
+    + `<line x1="${c}" y1="${(c - GRID_N * u - 4).toFixed(1)}" x2="${c}" y2="${(c + GRID_N * u + 4).toFixed(1)}" stroke="${INK}" stroke-width="2.5"/>`;
+  for (const i of [-4, -2, 2, 4]) {
+    out += label(c + i * u, c + 14, i < 0 ? `−${-i}` : String(i), { size: 10 }) + label(c - 8, c - i * u + 4, i < 0 ? `−${-i}` : String(i), { size: 10, anchor: 'end' });
+  }
+  out += label(c + GRID_N * u + 2, c - 6, 'x', { size: 11, anchor: 'end' }) + label(c + 8, c - GRID_N * u + 8, 'y', { size: 11, anchor: 'start' });
+  return { out, c, u };
+}
+export function lineThrough(a, b, c, u, color = '#E67612') {
+  // clip y = ax + b to the square [−N, N]
+  const pts = [];
+  for (const x of [-GRID_N, GRID_N]) { const y = a * x + b; if (Math.abs(y) <= GRID_N) pts.push([x, y]); }
+  if (a !== 0) for (const y of [-GRID_N, GRID_N]) { const x = (y - b) / a; if (Math.abs(x) <= GRID_N) pts.push([x, y]); }
+  if (pts.length < 2) return '';
+  pts.sort((p, q) => p[0] - q[0]);
+  const [p, q] = [pts[0], pts[pts.length - 1]];
+  return `<line x1="${(c + p[0] * u).toFixed(1)}" y1="${(c - p[1] * u).toFixed(1)}" x2="${(c + q[0] * u).toFixed(1)}" y2="${(c - q[1] * u).toFixed(1)}" stroke="${color}" stroke-width="4" stroke-linecap="round"/>`;
+}
+function gridFig(f, fr) {
+  const size = 200, { out, c, u } = gridBase(size);
+  let body = out;
+  if (f.r1 !== undefined) {
+    let d = '';
+    for (let x = -GRID_N; x <= GRID_N + 0.001; x += 0.1) {
+      const y = (x - f.r1) * (x - f.r2);
+      if (y > GRID_N + 0.5 || y < -GRID_N - 0.5) continue;
+      d += `${d ? 'L' : 'M'}${(c + x * u).toFixed(1)},${(c - y * u).toFixed(1)}`;
+    }
+    body += `<path d="${d}" fill="none" stroke="#E67612" stroke-width="4" stroke-linecap="round"/>`;
+    for (const r of [f.r1, f.r2]) body += `<circle cx="${(c + r * u).toFixed(1)}" cy="${c}" r="5" fill="${CYAN}" stroke="${CYAN_EDGE}" stroke-width="2"/>`;
+  } else {
+    body += lineThrough(f.a, f.b, c, u);
+    for (let x = -GRID_N; x <= GRID_N; x++) {
+      const y = f.a * x + f.b;
+      if (Math.abs(y) <= GRID_N && Number.isInteger(y) && (x === 0 || x === 1 || x === -1 || x === 2)) body += `<circle cx="${(c + x * u).toFixed(1)}" cy="${(c - y * u).toFixed(1)}" r="4.5" fill="${CYAN}" stroke="${CYAN_EDGE}" stroke-width="2"/>`;
+    }
+  }
+  return `<svg class="qfig-svg qfig-grid" viewBox="0 0 ${size} ${size}" role="img" aria-label="${fr ? 'Plan cartésien' : 'Coordinate plane'}">${body}</svg>`;
+}
+
 export function figureSvg(fig, fr = true) {
+  if (fig?.kind === 'grid') return gridFig(fig, fr);
   if (fig?.kind === 'planes') return planesFig(fig, fr);
   if (fig?.kind === 'planeCards') return planeCardsFig(fig, fr);
   if (fig?.kind === 'pie') return pieFig(fig, fr);

@@ -1516,3 +1516,75 @@ export function blanksQuestion(year = 1, tier = 1) {
     check: solution, timeFactor: 1.6,
   };
 }
+
+// ── 16. FONCTIONS ──────────────────────────────────────────────────────────
+// Algèbre category, from secondary 3 / 3e / Grade 9, with a coordinate plane:
+//   value: y = 3x, x = 4 → y ?    (then y = 2x − 3)
+//   find the formula of a line already drawn (choose among 4)
+//   place the line: drag two points on the grid until the line is y = 2x + 3
+//   secondary 3 / 3e: linear y = ax; secondary 4 / 2nde: affine y = ax + b;
+//   secondary 5 / 1re: factored y = (x − 1)(x + 2): where does it cut x?
+// Wrong formulas: the slope's sign flipped, b's sign flipped, a and b swapped.
+const FUNC_TIP = {
+  fr: 'y = ax + b : b est l’endroit où la droite coupe l’axe des y ; a dit de combien y monte quand x avance de 1.',
+  en: 'y = ax + b: b is where the line crosses the y-axis; a tells how much y goes up when x goes 1 to the right.',
+};
+const FACT_TIP = {
+  fr: 'y = (x − 1)(x + 2) vaut 0 quand une parenthèse vaut 0 : x = 1 ou x = −2.',
+  en: 'y = (x − 1)(x + 2) is 0 when one bracket is 0: x = 1 or x = −2.',
+};
+export function formula(a, b) {
+  const ax = a === 0 ? '' : a === 1 ? 'x' : a === -1 ? '−x' : `${num(a)}x`;
+  if (!ax) return `y = ${num(b)}`;
+  return b === 0 ? `y = ${ax}` : `y = ${ax} ${b < 0 ? '−' : '+'} ${Math.abs(b)}`;
+}
+const factStr = (r1, r2) => `y = (x ${r1 < 0 ? '+' : '−'} ${Math.abs(r1)})(x ${r2 < 0 ? '+' : '−'} ${Math.abs(r2)})`;
+
+export function funcQuestion(year = 9, tier = 1, country = 'quebec', lang = 'fr') {
+  const t = Math.max(0, Math.min(2, tier));
+  const fr = lang === 'fr';
+  const affine = year >= 10;
+  const modes = t === 0 ? ['value', 'find'] : t === 1 ? ['find', 'place', 'value'] : ['place', 'find'];
+  if (year >= 11) modes.push('zeros', 'zeros');
+  const mode = pick(modes);
+  if (mode === 'zeros') {
+    // never 0 (« x − 0 »), two different roots
+    const nz = () => pick([-4, -3, -2, -1, 1, 2, 3, 4]);
+    let r1 = nz(), r2 = nz();
+    while (r2 === r1) r2 = nz();
+    if (r1 > r2) [r1, r2] = [r2, r1];
+    const ans = fr ? `x = ${num(r1)} et x = ${num(r2)}` : `x = ${num(r1)} and x = ${num(r2)}`;
+    const w = (p, q) => (fr ? `x = ${num(p)} et x = ${num(q)}` : `x = ${num(p)} and x = ${num(q)}`);
+    const cands = [w(-r1, -r2), w(r1, -r2), w(-r1, r2), w(r1 + 1, r2 + 1), w(r1 - 1, r2 - 1), w(r1, r2 + 2)];
+    const set = [ans];
+    for (const c of cands) if (set.length < 4 && !set.includes(c)) set.push(c);
+    return { text: `${factStr(r1, r2)} : où la courbe coupe-t-elle l’axe des x ?`, textEn: `${factStr(r1, r2)}: where does the curve cross the x-axis?`,
+      answer: ans, choices: set.sort(() => Math.random() - 0.5), op: 'func', form: 'zeros', a: 0, b: 0, tip: FACT_TIP,
+      steps: [`x ${r1 < 0 ? '+' : '−'} ${Math.abs(r1)} = 0 → x = ${num(r1)}`, `x ${r2 < 0 ? '+' : '−'} ${Math.abs(r2)} = 0 → x = ${num(r2)}`],
+      check: ans, figure: { kind: 'grid', r1, r2 }, timeFactor: 1.4 };
+  }
+  let a = pick([1, 2, 3, -1, -2, 3, 2]), b = affine ? rnd(-3, 3) : 0;
+  if (affine && b === 0 && Math.random() < 0.7) b = pick([1, 2, -2, 3]);
+  const f = formula(a, b);
+  if (mode === 'value') {
+    const x = rnd(-3, 5) || 2, y = a * x + b;
+    const q = { text: `${f}. Si x = ${num(x)}, y = ?`, textEn: `${f}. If x = ${num(x)}, y = ?`, answer: y, op: 'func', form: 'value', a: 0, b: 0, tip: FUNC_TIP,
+      steps: [`y = ${num(a)} × ${term(x)}${b ? ` ${b < 0 ? '−' : '+'} ${Math.abs(b)}` : ''}`, `y = ${num(y)}`], check: `${f} → y = ${num(y)}` };
+    q.choices = mistakeChoices(q, { low: -100, high: 100, mistakes: [a + x + b, a * x - b, -y, a * (x + b)].filter(v => v !== y) });
+    return q;
+  }
+  if (mode === 'find') {
+    const cands = [formula(-a, b), formula(a, -b), b !== 0 ? formula(b, a) : formula(a + 1, b), formula(a, b + 1), formula(a + (a > 0 ? 1 : -1), b)];
+    const set = [f];
+    for (const c of cands) if (set.length < 4 && !set.includes(c)) set.push(c);
+    return { text: 'Formule de cette droite ?', textEn: 'Formula of this line?', answer: f, choices: set.sort(() => Math.random() - 0.5),
+      op: 'func', form: 'find', a: 0, b: 0, tip: FUNC_TIP,
+      steps: [`${fr ? 'Coupe l’axe des y en' : 'Crosses the y-axis at'} ${num(b)} → b = ${num(b)}`, `x : 0 → 1, y : ${num(b)} → ${num(a + b)} → a = ${num(a)}`, f],
+      stepsEn: [`Crosses the y-axis at ${num(b)} → b = ${num(b)}`, `x: 0 → 1, y: ${num(b)} → ${num(a + b)} → a = ${num(a)}`, f],
+      check: f, figure: { kind: 'grid', a, b }, timeFactor: 1.4 };
+  }
+  // place: two points to drag onto the line
+  return { text: `Place la droite ${f}`, textEn: `Place the line ${f}`, answer: f, choices: [f], op: 'func', form: 'place', a: 0, b: 0, tip: FUNC_TIP,
+    place: { a, b }, steps: [`${fr ? 'Elle passe par' : 'It goes through'} (0, ${num(b)})`, `${fr ? 'et par' : 'and through'} (1, ${num(a + b)})`],
+    stepsEn: [`It goes through (0, ${num(b)})`, `and through (1, ${num(a + b)})`], check: f, timeFactor: 1.8 };
+}
