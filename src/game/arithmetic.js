@@ -48,6 +48,10 @@ const FORMS = {
       return question('+', a, b, a + b, { decimal: true,
         steps: [`${Math.floor(a)} + ${Math.floor(b)} = ${Math.floor(a) + Math.floor(b)}`, `${round2(a % 1)} + ${round2(b % 1)} = ${round2(a % 1 + b % 1)}`, `→ ${round2(a + b)}`] });
     }
+    if (p.year === 3 && p.cap > 100) {
+      const sum = 10 * rnd(4, Math.floor(p.cap / 10)); const b = 10 * rnd(1, sum / 10 - 1);
+      return question('+', sum - b, b, sum);
+    }
     // Pick the sum first (inside the range), then split it: no "88 + 0".
     const lo = Math.max(p.cap > 10 ? 1 : 0, Math.min(p.minAdd, Math.floor(p.cap / 4)));
     const sum = rnd(Math.max(2, 2 * lo), p.cap);
@@ -62,6 +66,10 @@ const FORMS = {
       const a = x * unit; const b = y * unit;
       return question('-', a, b, a - b, { decimal: true,
         steps: [`${a} − ${Math.floor(b)} = ${round2(a - Math.floor(b))}`, `${round2(a - Math.floor(b))} − ${round2(b % 1)} = ${round2(a - b)}`] });
+    }
+    if (p.year === 3 && p.cap > 100) {
+      const a = 10 * rnd(4, Math.floor(p.cap / 10)); const b = 10 * rnd(1, a / 10 - 1);
+      return question('-', a, b, a - b);
     }
     const lo = Math.max(p.cap > 10 ? 1 : 0, Math.min(p.minAdd, Math.floor(p.cap / 4)));
     const a = rnd(Math.max(1, lo), p.cap);

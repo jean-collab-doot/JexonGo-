@@ -21,42 +21,45 @@ import {
   scientificQuestion, substituteQuestion, expandQuestion,
 } from '../game/exercise-extra.js';
 import { chainQuestion, prioQuestion, powerExprQuestion, rootQuestion, roundQuestion, convQuestion, meanQuestion, propQuestion, wordQuestion, probaQuestion, geoQuestion, angleQuestion, pythQuestion, riddleQuestion, compareQuestion, blanksQuestion, funcQuestion } from '../game/challenges.js';
+import { placeQuestion, groupsQuestion, fracPicQuestion, solidsQuestion, shapesQuestion, patternQuestion, locateQuestion, timeQuestion, tempQuestion, rulerQuestion, chartQuestion } from '../game/primary.js';
 import { getLang } from '../i18n.js';
 
 // Kinds of each category and the school year each one starts.
 export const EXERCISE_CATEGORIES = {
-  ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3, blanks: 1, chain: 3, prio: 5 } },
-  dec:  { topic: 'decimals', types: { '+': 5, '-': 5, '*': 5, '/': 5 } },
-  frac: { topic: 'fractions', types: { of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
-  meas: { topic: null, types: { conv: 3, round: 3 } },
-  stats: { topic: null, types: { mean: 6, proba: 3 } },
+  num:  { topic: null, types: { place: 1 } },
+  ops:  { topic: null, types: { '+': 1, '-': 2, '*': 3, '/': 3, blanks: 1, groups: 2, chain: 3, prio: 5 } },
+  dec:  { topic: 'decimals', types: { '+': 4, '-': 4, '*': 5, '/': 5 } },
+  frac: { topic: 'fractions', types: { pic: 2, of: 3, add: 3, equiv: 5, compare: 5, sub: 5, simplify: 7, mul: 7, div: 10 } },
+  meas: { topic: null, types: { ruler: 1, time: 1, temp: 1, conv: 3, round: 3 } },
+  stats: { topic: null, types: { chart: 1, proba: 1, mean: 6 } },
   prob: { topic: null, types: { word: 1, compare: 1, riddle: 1, prop: 5 } },
-  geo: { topic: null, types: { geo: 3, angle: 4, pyth: 8 } },
+  geo: { topic: null, types: { shapes: 1, solids: 1, pattern: 1, locate: 1, geo: 3, angle: 4, pyth: 8 } },
   pct:  { topic: 'percentages', types: { of: 5, change: 7, which: 10, reverse: 10 } },
   exp:  { topic: 'exponent', types: { squares: 6, powers: 6, pexpr: 6, roots: 8, rules: 8, sci: 9 } },
   alg:  { topic: 'algebra', types: { one: 7, subst: 7, two: 8, expand: 9, func: 9 } },
 };
-export const CATEGORY_ORDER = ['ops', 'dec', 'frac', 'pct', 'meas', 'geo', 'stats', 'prob', 'exp', 'alg'];
+export const CATEGORY_ORDER = ['num', 'ops', 'dec', 'frac', 'pct', 'meas', 'geo', 'stats', 'prob', 'exp', 'alg'];
 export const RANGES = [10, 20, 50, 100];
 
 const NAMES = {
   cat: {
-    mix: ['Tout mélanger', 'Mix everything'], ops: ['Les 4 opérations', 'The 4 operations'], dec: ['Nombres à virgule', 'Decimals'],
+    mix: ['Tout mélanger', 'Mix everything'], num: ['Nombres', 'Numbers'], ops: ['Les 4 opérations', 'The 4 operations'], dec: ['Nombres à virgule', 'Decimals'],
     frac: ['Fractions', 'Fractions'], pct: ['Pourcentages', 'Percentages'], meas: ['Mesures', 'Measures'], stats: ['Statistiques et probabilités', 'Statistics and probability'], prob: ['Problèmes', 'Problems'], geo: ['Géométrie', 'Geometry'], exp: ['Exposants', 'Exponents'], alg: ['Algèbre', 'Algebra'],
   },
   ops: { '+': ['Addition', 'Addition'], '-': ['Soustraction', 'Subtraction'], '*': ['Multiplication', 'Multiplication'], '/': ['Division', 'Division'],
-    blanks: ['Équations à trous', 'Fill the boxes'], chain: ['Calculs à 3 nombres', '3-number calculations'], prio: ['Priorité des opérations', 'Order of operations'] },
+    blanks: ['Équations à trous', 'Fill the boxes'], groups: ['Groupes et partages', 'Groups and sharing'], chain: ['Calculs à 3 nombres', '3-number calculations'], prio: ['Priorité des opérations', 'Order of operations'] },
+  num: { place: ['Lire et comparer les nombres', 'Reading and comparing numbers'] },
   frac: {
-    of: ['Fraction d’un nombre', 'Fraction of a number'], add: ['Additionner', 'Add'], equiv: ['Fractions égales', 'Equal fractions'],
+    pic: ['Fraction d’une figure', 'Fraction of a shape'], of: ['Fraction d’un nombre', 'Fraction of a number'], add: ['Additionner', 'Add'], equiv: ['Fractions égales', 'Equal fractions'],
     compare: ['Comparer', 'Compare'], sub: ['Soustraire', 'Subtract'], simplify: ['Simplifier', 'Simplify'],
     mul: ['Multiplier', 'Multiply'], div: ['Diviser', 'Divide'],
   },
   pct: { of: ['Pourcentage d’un nombre', 'Percent of a number'], change: ['Augmentation ou réduction', 'Increase or decrease'],
     which: ['Trouver le pourcentage', 'Find the percentage'], reverse: ['Trouver le nombre de départ', 'Find the starting number'] },
-  meas: { conv: ['Conversions', 'Unit conversions'], round: ['Arrondis', 'Rounding'] },
-  stats: { mean: ['Moyennes', 'Averages'], proba: ['Probabilités', 'Probability'] },
+  meas: { ruler: ['Mesurer avec une règle', 'Measuring with a ruler'], time: ['Le temps', 'Time'], temp: ['La température', 'Temperature'], conv: ['Conversions', 'Unit conversions'], round: ['Arrondis', 'Rounding'] },
+  stats: { chart: ['Tableaux et diagrammes', 'Tables and graphs'], mean: ['Moyennes', 'Averages'], proba: ['Probabilités', 'Probability'] },
   prob: { word: ['Petits problèmes', 'Word problems'], compare: ['Comparer et raisonner', 'Compare and reason'], riddle: ['Énigmes d’avions', 'Plane riddles'], prop: ['Proportions', 'Proportions'] },
-  geo: { geo: ['Périmètre, aire et volume', 'Perimeter, area and volume'], angle: ['Angles', 'Angles'], pyth: ['Pythagore', 'Pythagoras'] },
+  geo: { shapes: ['Figures planes', 'Plane figures'], solids: ['Solides', 'Solids'], pattern: ['Frises et transformations', 'Patterns and transformations'], locate: ['Repérage', 'Finding a place'], geo: ['Périmètre, aire et volume', 'Perimeter, area and volume'], angle: ['Angles', 'Angles'], pyth: ['Pythagore', 'Pythagoras'] },
   exp: { squares: ['Carrés', 'Squares'], pexpr: ['Calculs avec puissances', 'Calculations with powers'], roots: ['Racines carrées', 'Square roots'], powers: ['Puissances', 'Powers'], rules: ['Règles des exposants', 'Exponent rules'], sci: ['Notation scientifique', 'Scientific notation'] },
   alg: { one: ['Équation en une étape', 'One-step equation'], subst: ['Remplacer une lettre', 'Substitute a letter'],
     two: ['Équation en deux étapes', 'Two-step equation'], expand: ['Développer et réduire', 'Expand and simplify'], func: ['Fonctions', 'Functions'] },
@@ -69,29 +72,43 @@ export const typeName = (cat, type, fr) => (type === 'prio' && fr && G.playerCou
 
 // Examples shown under each kind's button.
 const TYPE_EXAMPLE = {
-  ops: { '+': '7 + 5', '-': '12 − 7', '*': '7 × 6', '/': '42 ÷ 7', blanks: '☐ + ☐ = 10', chain: '24 − 16 + 36', prio: '3 + 4 × 2' },
+  num: { place: '3 dizaines et 4 unités' },
+  ops: { '+': '7 + 5', '-': '12 − 7', '*': '7 × 6', '/': '42 ÷ 7', blanks: '☐ + ☐ = 10', groups: '3 groupes de 4', chain: '24 − 16 + 36', prio: '3 + 4 × 2' },
   dec: { '+': '3,5 + 2,4', '-': '7,2 − 1,8', '*': '0,5 × 6', '/': '4,8 ÷ 2' },
-  frac: { of: '1/4 de 20', add: '1/5 + 2/5', equiv: '1/2 = ?/10', compare: '3/4 ou 2/3', sub: '5/6 − 1/6', simplify: '6/8 = ?', mul: '2/3 × 12', div: '1/2 ÷ 1/4' },
+  frac: { pic: 'partie coloriée', of: '1/4 de 20', add: '1/5 + 2/5', equiv: '1/2 = ?/10', compare: '3/4 ou 2/3', sub: '5/6 − 1/6', simplify: '6/8 = ?', mul: '2/3 × 12', div: '1/2 ÷ 1/4' },
   pct: { of: '25 % de 80', change: '60 − 20 %', which: '15 = ? % de 60', reverse: '30 % de ? = 12' },
-  meas: { conv: '3 km = ? m', round: '47 → 50' },
-  stats: { mean: 'moyenne de 4, 6, 8', proba: 'un 6 avec un dé ?' },
+  meas: { ruler: 'le crayon mesure ? cm', time: 'quelle heure est-il ?', temp: 'le thermomètre', conv: '3 km = ? m', round: '47 → 50' },
+  stats: { chart: 'lire un diagramme', mean: 'moyenne de 4, 6, 8', proba: 'un 6 avec un dé ?' },
   prob: { word: '24 billes, elle en donne 9', compare: 'lequel va le plus vite ?', riddle: 'SR-71 − T-6 = ? m', prop: '3 cahiers = 6 $ → 5 ?' },
-  geo: { geo: 'aire d’un rectangle', angle: '50° + 60° + ? = 180°', pyth: '6, 8 → ?' },
+  geo: { shapes: 'carré, losange…', solids: 'cube, cône, prisme…', pattern: 'quelle forme ensuite ?', locate: 'B3, (3, 2)', geo: 'aire d’un rectangle', angle: '50° + 60° + ? = 180°', pyth: '6, 8 → ?' },
   exp: { squares: '7²', pexpr: '3² + 4²', roots: '√81 + √16', powers: '2³', rules: 'x² × x³', sci: '3 000 = 3 × 10^?' },
   alg: { one: 'x + 5 = 12', subst: 'si x = 3, 2x + 1', two: '3x + 2 = 11', expand: '3(x + 2)', func: 'y = 2x + 3' },
 };
+const TYPE_EXAMPLE_EN = { place: '3 tens and 4 ones', groups: '3 groups of 4', pic: 'coloured part', ruler: 'the pencil is ? cm', time: 'what time is it?', temp: 'the thermometer',
+  chart: 'read a graph', shapes: 'square, rhombus…', solids: 'cube, cone, prism…', pattern: 'which shape next?' };
 export const typeExample = (cat, type, fr) => {
   const ex = TYPE_EXAMPLE[cat]?.[type] || '';
+  if (!fr && TYPE_EXAMPLE_EN[type] && cat !== 'prob') return TYPE_EXAMPLE_EN[type];
   return fr ? ex : ex.replace(/,(\d)/g, '.$1').replace(' de ', ' of ').replace(' ou ', ' or ').replace('si x', 'if x');
 };
 
 export function playerYear() {
   return schoolYearOfLevel(G.schoolLevel || '') || Number(G.playerGrade) || 0;
 }
+// Québec program (plan 2026-11-30): some kinds start at another year than
+// in France / the USA (same age elsewhere): the average in 5e année, the
+// order of operations and the powers in secondaire 1.
+const QC_TYPE_YEAR = { 'stats:mean': 5, 'ops:prio': 7, 'exp:squares': 7, 'exp:powers': 7, 'exp:pexpr': 7 };
+export const isQuebecLevel = (level = G.schoolLevel || '') => /^qc-/.test(level);
+export function typeYear(cat, k) {
+  const own = EXERCISE_CATEGORIES[cat]?.types?.[k];
+  if (own === undefined) return 99;
+  return (isQuebecLevel() && QC_TYPE_YEAR[`${cat}:${k}`]) || own;
+}
 // Kinds of a category the player's year allows (unknown year: all).
 export function typesFor(cat, year = playerYear()) {
   const t = EXERCISE_CATEGORIES[cat]?.types || {};
-  return Object.keys(t).filter(k => !year || year >= t[k]);
+  return Object.keys(t).filter(k => !year || year >= typeYear(cat, k));
 }
 export function categoriesFor(year = playerYear()) {
   return CATEGORY_ORDER.filter(c => typesFor(c, year).length);
@@ -177,6 +194,7 @@ export function choiceLabel(choice, fr) {
     return (fr ? `Table de ${c.tables[0]}` : `${c.tables[0]} times table`) + ops;
   }
   if (all.length === 1) return typeName(c.cat, all[0], fr);   // one kind in the category: its name
+  if (c.types.length === 1) return typeName(c.cat, c.types[0], fr);   // one kind ticked: its name only (one line in the game)
   const short = { dec: fr ? 'Virgules' : 'Decimals' }[c.cat] || categoryName(c.cat, fr);
   return allTicked ? categoryName(c.cat, fr) : `${short} : ${list.join(', ')}`.replace(' : ', fr ? ' : ' : ': ');
 }
@@ -232,10 +250,12 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 
 export const BASIC_OPS = ['+', '-', '*', '/'];
 // New challenge kinds (game/challenges.js): type → generator(year, tier).
-const CHALLENGE_TYPES = { chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion, roots: rootQuestion, round: roundQuestion, conv: convQuestion, mean: meanQuestion, prop: propQuestion, word: wordQuestion, proba: probaQuestion, geo: geoQuestion, angle: angleQuestion, pyth: pythQuestion, riddle: riddleQuestion, compare: compareQuestion, blanks: blanksQuestion, func: funcQuestion };
-// The category of a new kind and the school year it starts.
-export const challengeCategory = k => CATEGORY_ORDER.find(c => EXERCISE_CATEGORIES[c].types[k] !== undefined) || 'ops';
-const challengeYear = k => EXERCISE_CATEGORIES[challengeCategory(k)].types[k] ?? 99;
+const CHALLENGE_TYPES = { place: placeQuestion, groups: groupsQuestion, pic: fracPicQuestion, solids: solidsQuestion, shapes: shapesQuestion, pattern: patternQuestion,
+  locate: locateQuestion, time: timeQuestion, temp: tempQuestion, ruler: rulerQuestion, chart: chartQuestion, chain: chainQuestion, prio: prioQuestion, pexpr: powerExprQuestion, roots: rootQuestion, round: roundQuestion, conv: convQuestion, mean: meanQuestion, prop: propQuestion, word: wordQuestion, proba: probaQuestion, geo: geoQuestion, angle: angleQuestion, pyth: pythQuestion, riddle: riddleQuestion, compare: compareQuestion, blanks: blanksQuestion, func: funcQuestion };
+// The category of a new kind and the school year it starts. (Fractions has
+// its own « compare », not the Problèmes one.)
+export const challengeCategory = k => CATEGORY_ORDER.find(c => !(c === 'frac' && k === 'compare') && EXERCISE_CATEGORIES[c].types[k] !== undefined) || 'ops';
+const challengeYear = k => typeYear(challengeCategory(k), k);
 
 // ── Difficulty inside the school year ──────────────────────────────────────
 // 3 steps (0 easy, 1 medium, 2 hard), starting in the middle: 4 quick right
@@ -275,7 +295,7 @@ export function exerciseQuestion(choice = getExerciseChoice(), year = playerYear
   const cap = Math.max(100, Number(G.numberRangeMax) || 0);
   const type = pick(types);
   let q = null;
-  if (CHALLENGE_TYPES[type]) {
+  if (CHALLENGE_TYPES[type] && challengeCategory(type) === c.cat) {
     q = CHALLENGE_TYPES[type](y, exerciseTier(), G.playerCountry, getLang());
   } else if (c.cat === 'ops') {
     if (c.mode === 'random') q = randomQuestion(type, c.range);

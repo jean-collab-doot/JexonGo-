@@ -5952,6 +5952,8 @@ function nextQuestion() {
     }
     $('question-text').textContent = localDecimals(questionText(G.question));
     $('question-text').classList.toggle('is-long', questionText(G.question).length > 22);
+    // very long text: the figure gets a little smaller so the answers stay on screen
+    $('question-text').classList.toggle('is-xlong', questionText(G.question).length > 46);
     // Figure of a challenge question (number line, shape...), game/figures.js.
     const figEl = $('question-figure');
     if (figEl) {
@@ -5961,7 +5963,9 @@ function nextQuestion() {
     // Negative answers can be typed too (minus key). Decimal answers are
     // choices, except the decimal-number topic (game/decimals.js): its
     // keypad has a comma key instead of the minus.
-    G.question.typed = G.question.form !== 'blanks' && typedQuestionAllowed() && (Number.isInteger(G.question.answer) || G.question.op === 'dec')
+    // A question with a figure always has its choices (the keypad would push
+    // the panel off a phone screen).
+    G.question.typed = G.question.form !== 'blanks' && !G.question.figure && typedQuestionAllowed() && (Number.isInteger(G.question.answer) || G.question.op === 'dec')
       && Math.random() < TYPED_QUESTION_SHARE;
     const btns = $('answer-buttons');
     btns.innerHTML = '';

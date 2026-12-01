@@ -51,9 +51,9 @@ export function schoolYearOfLevel(level = '') {
 // (math-engine.js tier).
 const ARITH = { '+': 1, '-': 1, '*': 1, '/': 1 };
 const SCHOOL_YEAR_PROFILES = {
-  1:  { ops: { '+': 1 },                          cap: [5, 10],      mCap: [5, 5],   min: [0, 2],   tier: 1 },
-  2:  { ops: { '+': 1, '-': 1 },                  cap: [10, 20],     mCap: [5, 5],   min: [0, 2],   tier: 1 },
-  3:  { ops: { '+': 1, '-': 1, '*': 1 },          cap: [20, 100],    mCap: [5, 5],   min: [5, 2],   tier: 1 },
+  1:  { ops: { '+': 1 },                          cap: [10, 20],     mCap: [5, 5],   min: [0, 2],   tier: 1 },
+  2:  { ops: { '+': 1, '-': 1 },                  cap: [20, 100],    mCap: [5, 5],   min: [0, 2],   tier: 1 },
+  3:  { ops: { '+': 1, '-': 1, '*': 1 },          cap: [100, 1000],  mCap: [5, 5],   min: [5, 2],   tier: 1 },
   4:  { ops: ARITH,                               cap: [50, 100],    mCap: [6, 10],  min: [5, 2],   tier: 1 },
   5:  { ops: ARITH,                               cap: [100, 500],   mCap: [10, 12], min: [10, 3],  tier: 1 },
   6:  { ops: ARITH,                               cap: [100, 1000],  mCap: [12, 12], min: [10, 3],  tier: 1 },
@@ -118,8 +118,10 @@ export function schoolQuestionPlan(state, levelNum = 1) {
     mCap = Math.max(2, Math.min(limit, p.mCap[1]));
     algLimit = limit;
   }
+  // Québec program: negative numbers from 4e année (5e elsewhere).
+  const negFrom = /^qc-/.test(state.schoolLevel || '') ? 4 : NEGATIVES_FROM_SCHOOL_YEAR;
   return { year, ops, cap, mCap, mins: { add: p.min[0], table: p.min[1] }, tier: p.tier, algLimit, limit,
-    decimalSettings: state.decimalSettings };
+    decimalSettings: state.decimalSettings, negFrom };
 }
 
 export function planOps(plan) {
@@ -141,7 +143,7 @@ function makeOne(plan) {
   if (op === 'dec') return makeDecimalQuestion(plan.decimalSettings);
   // Negative numbers inside the topic: + − from CM2 (thermometer), × ÷ from 5e.
   const negOps = plan.year >= SIGN_RULES_FROM_SCHOOL_YEAR ? ['+', '-', '*', '/']
-    : plan.year >= NEGATIVES_FROM_SCHOOL_YEAR ? ['+', '-'] : [];
+    : plan.year >= (plan.negFrom || NEGATIVES_FROM_SCHOOL_YEAR) ? ['+', '-'] : [];
   if (negOps.includes(op) && Math.random() < NEGATIVE_SHARE) {
     const q = makeNegativeQuestion(plan.year, plan.cap, op, { mins: plan.mins.add, mCap: plan.mCap });
     if (q) return q;

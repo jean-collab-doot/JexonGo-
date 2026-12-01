@@ -933,9 +933,27 @@ const COLORS = [['rouge', 'rouges', 'red', 'red'], ['bleue', 'bleues', 'blue', '
 const gcdI = (a, b) => (b ? gcdI(b, a % b) : Math.abs(a));
 const fracStr = (n, d) => { const g = gcdI(n, d); return `${n / g}/${d / g}`; };
 
-function probaWords(lang) {
+const WORDS3_TIP = {
+  fr: 'Aucune bille de cette couleur : impossible. Toutes : certain. Quelques-unes : possible.',
+  en: 'None of that colour: impossible. All of them: certain. Some of them: possible.',
+};
+function probaWords(lang, three = false) {
   const fr = lang === 'fr';
   const ci = rnd(0, 3), cj = (ci + rnd(1, 3)) % 4;
+  if (three) {
+    const kind = pick(['certain', 'impossible', 'possible', 'possible']);
+    const a = kind === 'impossible' ? 0 : rnd(1, 5), b = kind === 'certain' ? 0 : rnd(1, 5);
+    const W = fr ? { certain: 'certain', possible: 'possible', impossible: 'impossible' } : { certain: 'certain', possible: 'possible', impossible: 'impossible' };
+    const C = COLORS[ci], D = COLORS[cj];
+    const bagFr = [a ? `${a} bille${a > 1 ? 's' : ''} ${a > 1 ? C[1] : C[0]}` : '', b ? `${b} bille${b > 1 ? 's' : ''} ${b > 1 ? D[1] : D[0]}` : ''].filter(Boolean).join(' et ');
+    const bagEn = [a ? `${a} ${C[2]} marble${a > 1 ? 's' : ''}` : '', b ? `${b} ${D[2]} marble${b > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ');
+    return {
+      text: `Dans le sac : ${bagFr}. Tirer une bille ${C[0]}, c’est…`, textEn: `In the bag: ${bagEn}. Drawing a ${C[2]} marble is…`,
+      r: W[kind], tip: WORDS3_TIP,
+      steps: [`${a} sur ${a + b} billes sont ${C[1]}`, `→ ${W[kind]}`], stepsEn: [`${a} of ${a + b} marbles are ${C[2]}`, `→ ${W[kind]}`],
+      choices: Object.values(W), figure: { kind: 'marbles', groups: [[ci, a], [cj, b]] },
+    };
+  }
   const kind = pick(['certain', 'impossible', 'likely', 'likely', 'unlikely', 'unlikely']);
   let a, b;   // a of the asked colour, b of the other
   if (kind === 'certain') { a = rnd(3, 8); b = 0; }
@@ -1014,7 +1032,7 @@ function probaPercent() {
 export function probaQuestion(year = 3, tier = 1, country = 'quebec', lang = 'fr') {
   const t = Math.max(0, Math.min(2, tier));
   const mode = year <= 5 ? 'words' : year === 6 ? (t === 0 ? 'words' : 'frac') : year === 7 ? (t === 2 ? 'pct' : 'frac') : pick(['frac', 'pct', 'pct']);
-  const s = mode === 'words' ? probaWords(lang) : mode === 'frac' ? probaFraction() : probaPercent();
+  const s = mode === 'words' ? probaWords(lang, year <= 2) : mode === 'frac' ? probaFraction() : probaPercent();
   const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'proba', form: mode, a: 0, b: 0, tip: s.tip, steps: s.steps, stepsEn: s.stepsEn,
     check: s.steps[s.steps.length - 1], checkEn: s.stepsEn[s.stepsEn.length - 1], figure: s.figure, timeFactor: 1.25 };
   if (s.choices) q.choices = s.choices;

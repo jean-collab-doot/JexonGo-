@@ -51,7 +51,8 @@
 .xp-hint { margin: 12px 4px 8px; text-align: center; font-size: 15px; line-height: 1.35; }
 
 /* Step 1: categories */
-.xp-cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.xp-cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.xp-cats > .xp-cat { min-width: 0; }
 .xp-cat {
   position: relative; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer;
   min-height: 66px; padding: 8px 12px;
@@ -139,6 +140,7 @@
 .xp-ex {
   padding: 6px 10px; border-radius: 10px; background: #fff; color: #10182F;
   font: 700 17px/1.2 var(--jx-font, monospace); white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .xp-ex i { font-style: normal; color: var(--jx-accent-press, #0A9FD1); }
 .xp-validate {
@@ -173,7 +175,7 @@
   .xp-tables { grid-template-columns: repeat(5, 1fr); }
   .xp-num-all { grid-column: span 3; }
   .xp-types { grid-template-columns: 1fr 1fr; }
-  .xp-cats { grid-template-columns: 1fr; }
+  .xp-cats { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .xp-bubble { animation: none; } }
 
@@ -182,6 +184,7 @@
   margin: 0 auto 2px; text-align: center;
   font: 700 13px/1.2 var(--jx-font, monospace); color: #5a2a00; opacity: .8;
   letter-spacing: .5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
 #question-box #exercise-label.hidden,
 #question-box.correction-active #exercise-label { display: none; }
@@ -243,3 +246,11 @@ html body #s-game #answer-buttons.place-answer { display: block !important; }
 #s-game .place-line { display: grid; gap: 8px; justify-items: center; }
 #s-game .place-svg { width: min(100%, 172px); height: auto; touch-action: none; cursor: grab; }
 #s-game .place-svg .place-good { filter: drop-shadow(0 0 6px #1EC8FF); stroke: #2f9e44; }
+
+/* Primary school figures: clock, thermometer, solids... a little taller; ruler wider. */
+#question-box .qfig-svg.qfig-loc { max-height: min(80px, 11vh); width: auto; max-width: 100%; }
+#question-box .qfig-svg.qfig-tall { max-height: min(84px, 12vh); width: auto; max-width: 100%; }
+#question-box .qfig-svg.qfig-wide { max-height: 64px; width: min(100%, 300px); }
+#question-box:has(#question-text.is-xlong) .qfig-svg.qfig-tall,
+#question-box:has(#question-text.is-xlong) .qfig-svg.qfig-grid,
+#question-box:has(#question-text.is-xlong) .qfig-svg.qfig-loc { max-height: 62px; }

@@ -16,8 +16,8 @@ import {
   recommendedMode, categoryName, typeName, typeExample, previewExamples, RANGES,
 } from '../systems/exercise-choice.js';
 
-const CAT_ICON = { mix: '?', ops: '+ ×', dec: '3,5', frac: '1/2', pct: '%', meas: '≈ cm', geo: '▲ ■', stats: 'x̄', prob: '3→5', exp: 'x²', alg: 'x=?' };
-const CAT_COLOR = { mix: '#1EC8FF', ops: '#00c040', dec: '#22b8d8', frac: '#e0a800', pct: '#e8408c', meas: '#6b4fd8', geo: '#2563eb', stats: '#0f8b8d', prob: '#c2410c', exp: '#f43f5e', alg: '#14a898' };
+const CAT_ICON = { mix: '?', num: '123', ops: '+ ×', dec: '3,5', frac: '1/2', pct: '%', meas: '≈ cm', geo: '▲ ■', stats: 'x̄', prob: '3→5', exp: 'x²', alg: 'x=?' };
+const CAT_COLOR = { mix: '#1EC8FF', num: '#7c3aed', ops: '#00c040', dec: '#22b8d8', frac: '#e0a800', pct: '#e8408c', meas: '#6b4fd8', geo: '#2563eb', stats: '#0f8b8d', prob: '#c2410c', exp: '#f43f5e', alg: '#14a898' };
 const OP_SYM = { '+': '+', '-': '−', '*': '×', '/': '÷' };
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -171,7 +171,10 @@ export function showExercisePicker({ onDone, startAt = null, required = false } 
         <span class="xp-preview-title">${fr ? 'Exemples' : 'Examples'}</span>
         ${previewExamples(choice, year).map(q => {
           // the answer in place of the "?" (7 × 6 = 42, 3 000 = 3 × 10^3)
-          const txt = shownText(q, fr), at = txt.indexOf('?');
+          const txt = shownText(q, fr);
+          let at = txt.indexOf('?');
+          // a question in words (« Quelle est cette figure ? ») keeps its « ? » and gets « → answer »
+          if (at === txt.length - 1 && !/[=×÷+−-]\s*\?$/.test(txt)) at = -1;
           const ans = `<i>${esc(shownAnswer(q.answer, fr))}</i>`;
           return `<span class="xp-ex">${at < 0 ? `${esc(txt)} → ${ans}` : `${esc(txt.slice(0, at))}${ans}${esc(txt.slice(at + 1))}`}</span>`;
         }).join('')}

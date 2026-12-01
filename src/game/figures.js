@@ -317,6 +317,7 @@ function gridFig(f, fr) {
 }
 
 export function figureSvg(fig, fr = true) {
+  if (PRIMARY_FIGS[fig?.kind]) return PRIMARY_FIGS[fig.kind](fig, fr);
   if (fig?.kind === 'grid') return gridFig(fig, fr);
   if (fig?.kind === 'planes') return planesFig(fig, fr);
   if (fig?.kind === 'planeCards') return planeCardsFig(fig, fr);
@@ -336,3 +337,338 @@ export function figureSvg(fig, fr = true) {
   if (fig.kind === 'bars') return bars(fig, fr);
   return '';
 }
+
+// ── Primary school figures (plan Québec 2026-11-30) ─────────────────────────
+// Groups to count, coloured fractions, solids and their nets, stacked cubes,
+// plane figures, patterns and transformations, grids to find a place, clock,
+// thermometer, ruler, pictogram and bar chart. Same pixel style: 3 px ink
+// lines, warm fills, cyan for what the question asks.
+const ORANGE = '#F5931E';
+const TOP_FILL = '#FFE7A8';
+const SIDE_FILL = '#F5C26B';
+const COLS = ['#e5262b', '#1d7fe0', '#2f9e44', '#ffd84d'];
+const tallWrap = (W, H, body, aria, cls = 'qfig-tall') => `<svg class="qfig-svg qfig-geo ${cls}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${aria}">${body}</svg>`;
+const poly = (pts, fill, sw = 3) => `<polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="${fill}" stroke="${INK}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+
+// A tiny pixel plane (12 x 10) at x, y.
+function miniPlane(x, y, color = ORANGE) {
+  return `<g shape-rendering="crispEdges"><rect x="${x + 5}" y="${y}" width="2" height="10" fill="${INK}"/><rect x="${x}" y="${y + 3}" width="12" height="3" fill="${color}" stroke="${INK}" stroke-width="1"/>`
+    + `<rect x="${x + 4}" y="${y}" width="4" height="10" fill="${color}" stroke="${INK}" stroke-width="1"/><rect x="${x + 2}" y="${y + 8}" width="8" height="2" fill="${color}" stroke="${INK}" stroke-width="1"/></g>`;
+}
+
+// Groups: g boxes of n planes; share: the planes all together and k empty boxes.
+//   { kind: 'groups', g, n, share }
+function groupsFig(f, fr) {
+  const per = Math.min(5, f.n), rowsIn = Math.ceil(f.n / per);
+  const bw = per * 15 + 9, bh = rowsIn * 13 + 9;
+  if (f.share) {
+    const total = f.g * f.n, perRow = Math.min(12, total), rows = Math.ceil(total / perRow);
+    const W = Math.max(200, perRow * 15 + 16), boxW = 34, gap = 8, H = rows * 13 + 64;
+    let out = '';
+    for (let i = 0; i < total; i++) out += miniPlane(8 + (i % perRow) * 15 + (W - 16 - perRow * 15) / 2, 6 + Math.floor(i / perRow) * 13);
+    const rowW = f.g * boxW + (f.g - 1) * gap, x0 = (W - rowW) / 2, y0 = rows * 13 + 18;
+    for (let i = 0; i < f.g; i++) out += `<rect x="${x0 + i * (boxW + gap)}" y="${y0}" width="${boxW}" height="34" rx="6" fill="rgba(30,200,255,.12)" stroke="${CYAN}" stroke-width="3" stroke-dasharray="6 4"/>`
+      + label(x0 + i * (boxW + gap) + boxW / 2, y0 + 23, '?', { size: 16 });
+    return tallWrap(W, H, out, fr ? 'Partage en groupes' : 'Sharing into groups');
+  }
+  const perLine = Math.min(f.g, 4), lines = Math.ceil(f.g / perLine), gap = 10;
+  const W = Math.max(160, perLine * bw + (perLine - 1) * gap + 8), H = lines * bh + (lines - 1) * gap + 8;
+  let out = '';
+  for (let k = 0; k < f.g; k++) {
+    const bx = (W - (perLine * bw + (perLine - 1) * gap)) / 2 + (k % perLine) * (bw + gap), by = 4 + Math.floor(k / perLine) * (bh + gap);
+    out += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`;
+    for (let i = 0; i < f.n; i++) out += miniPlane(bx + 5 + (i % per) * 15, by + 5 + Math.floor(i / per) * 13);
+  }
+  return tallWrap(W, H, out, fr ? 'Groupes' : 'Groups');
+}
+
+// A shape cut into d equal parts, n coloured: bar, pie or grid.
+//   { kind: 'fracPic', shape: 'bar' | 'pie' | 'grid', d, n }
+const GRID_OF = { 4: [2, 2], 6: [2, 3], 8: [2, 4], 9: [3, 3], 10: [2, 5], 12: [3, 4] };
+function fracPicFig(f, fr) {
+  const on = i => (i < f.n ? ORANGE : FILL);
+  let body = '', W = 200, H = 96;
+  if (f.shape === 'pie') {
+    const cx = 100, cy = 48, r = 42;
+    if (f.d === 1) body = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${on(0)}" stroke="${INK}" stroke-width="3"/>`;
+    for (let i = 0; i < f.d && f.d > 1; i++) {
+      const a0 = -Math.PI / 2 + (i * 2 * Math.PI) / f.d, a1 = a0 + (2 * Math.PI) / f.d;
+      body += `<path d="M${cx},${cy} L${(cx + r * Math.cos(a0)).toFixed(1)},${(cy + r * Math.sin(a0)).toFixed(1)} A${r},${r} 0 ${f.d === 2 ? 0 : 0} 1 ${(cx + r * Math.cos(a1)).toFixed(1)},${(cy + r * Math.sin(a1)).toFixed(1)} Z" fill="${on(i)}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`;
+    }
+  } else if (f.shape === 'grid' && GRID_OF[f.d]) {
+    const [rows, cols] = GRID_OF[f.d], c = Math.min(26, 150 / cols, 84 / rows), x0 = (W - cols * c) / 2, y0 = (H - rows * c) / 2;
+    for (let i = 0; i < f.d; i++) body += `<rect x="${(x0 + (i % cols) * c).toFixed(1)}" y="${(y0 + Math.floor(i / cols) * c).toFixed(1)}" width="${c.toFixed(1)}" height="${c.toFixed(1)}" fill="${on(i)}" stroke="${INK}" stroke-width="3"/>`;
+  } else {
+    const bw = 180, c = bw / f.d, x0 = 10;
+    H = 56;
+    for (let i = 0; i < f.d; i++) body += `<rect x="${(x0 + i * c).toFixed(1)}" y="8" width="${c.toFixed(1)}" height="40" fill="${on(i)}" stroke="${INK}" stroke-width="3"/>`;
+  }
+  return tallWrap(W, H, body, fr ? 'Figure partagée en parts égales' : 'Shape cut into equal parts');
+}
+
+// Solids, drawn in a light 3/4 view.
+//   { kind: 'solid', s: 'cube' | 'prism' | 'triPrism' | 'pyramid' | 'triPyramid' | 'cylinder' | 'cone' | 'sphere' }
+function solidFig(f, fr) {
+  const W = 200, H = 110, cx = 100;
+  let b = '';
+  const box = (x, y, w, h, d) => poly([[x, y], [x + d, y - d * 0.6], [x + w + d, y - d * 0.6], [x + w, y]], TOP_FILL)
+    + poly([[x + w, y], [x + w + d, y - d * 0.6], [x + w + d, y + h - d * 0.6], [x + w, y + h]], SIDE_FILL)
+    + `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`;
+  if (f.s === 'cube') b = box(62, 36, 60, 60, 30);
+  else if (f.s === 'prism') b = box(46, 44, 96, 52, 28);
+  else if (f.s === 'triPrism') {
+    const A = [50, 98], B = [110, 98], C = [80, 46], d = [40, -22];
+    const add = p => [p[0] + d[0], p[1] + d[1]];
+    b = poly([C, add(C), add(B), B], SIDE_FILL) + poly([A, B, C], FILL)
+      + `<line x1="${add(C)[0]}" y1="${add(C)[1]}" x2="${add(B)[0]}" y2="${add(B)[1]}" stroke="${INK}" stroke-width="3"/>`;
+  } else if (f.s === 'pyramid') {
+    const p1 = [44, 92], p2 = [124, 92], p3 = [154, 72], p4 = [74, 72], T = [99, 14];
+    b = poly([p1, p2, p3, p4], TOP_FILL) + poly([p1, p2, T], FILL) + poly([p2, p3, T], SIDE_FILL)
+      + `<line x1="${p4[0]}" y1="${p4[1]}" x2="${T[0]}" y2="${T[1]}" stroke="${INK}" stroke-width="2" stroke-dasharray="5 4"/>`;
+  } else if (f.s === 'triPyramid') {
+    const A = [44, 94], B = [140, 94], C = [112, 70], T = [92, 14];
+    b = poly([A, B, T], FILL) + poly([B, C, T], SIDE_FILL)
+      + `<line x1="${A[0]}" y1="${A[1]}" x2="${C[0]}" y2="${C[1]}" stroke="${INK}" stroke-width="2" stroke-dasharray="5 4"/>`;
+  } else if (f.s === 'cylinder') {
+    const rx = 36, ry = 11, top = 22, h = 70;
+    b = `<path d="M${cx - rx},${top} L${cx - rx},${top + h} A${rx},${ry} 0 0 0 ${cx + rx},${top + h} L${cx + rx},${top}" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`
+      + `<ellipse cx="${cx}" cy="${top}" rx="${rx}" ry="${ry}" fill="${TOP_FILL}" stroke="${INK}" stroke-width="3"/>`;
+  } else if (f.s === 'cone') {
+    const rx = 40, ry = 12, base = 90, T = [cx, 12];
+    b = `<path d="M${cx - rx},${base} L${T[0]},${T[1]} L${cx + rx},${base} A${rx},${ry} 0 0 1 ${cx - rx},${base} Z" fill="${FILL}" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>`
+      + `<path d="M${cx - rx},${base} A${rx},${ry} 0 0 1 ${cx + rx},${base}" fill="none" stroke="${INK}" stroke-width="2" stroke-dasharray="5 4"/>`;
+  } else {
+    b = `<circle cx="${cx}" cy="56" r="44" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`
+      + `<path d="M${cx - 44},56 A44,13 0 0 0 ${cx + 44},56" fill="none" stroke="${INK}" stroke-width="2"/>`
+      + `<path d="M${cx - 44},56 A44,13 0 0 1 ${cx + 44},56" fill="none" stroke="${INK}" stroke-width="2" stroke-dasharray="5 4"/>`
+      + `<circle cx="${cx - 16}" cy="38" r="7" fill="#ffffff" opacity=".8"/>`;
+  }
+  return tallWrap(W, H, b, fr ? 'Solide' : 'Solid');
+}
+
+// Small cubes stacked into a box a (wide) x b (deep) x c (high), isometric.
+//   { kind: 'cubes', a, b, c }
+function cubesFig(f, fr) {
+  const s = Math.min(16, 66 / Math.max(f.c + (f.a + f.b) * 0.5, 1)), k = Math.cos(Math.PI / 6);
+  const W = 200, H = 110, ox = W / 2 + (f.b - f.a) * s * k / 2, oy = H - 8 - (f.a + f.b) * s * 0.5;
+  const P = (x, y, z) => [ox + (x - y) * s * k, oy + (x + y) * s * 0.5 - z * s];
+  let b = '';
+  const cells = [];
+  for (let x = 0; x < f.a; x++) for (let y = 0; y < f.b; y++) for (let z = 0; z < f.c; z++) cells.push([x, y, z]);
+  cells.sort((p, q) => (p[0] + p[1]) - (q[0] + q[1]) || p[2] - q[2]);
+  // a cube at (x, y, z): top face, left face (front y side), right face (front x side)
+  for (const [x, y, z] of cells) {
+    b += poly([P(x, y, z + 1), P(x + 1, y, z + 1), P(x + 1, y + 1, z + 1), P(x, y + 1, z + 1)], TOP_FILL, 2);
+    b += poly([P(x, y + 1, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z + 1), P(x, y + 1, z + 1)], FILL, 2);
+    b += poly([P(x + 1, y, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z + 1), P(x + 1, y, z + 1)], SIDE_FILL, 2);
+  }
+  return tallWrap(W, H, b, fr ? 'Petits cubes empilés' : 'Stacked small cubes');
+}
+
+// Nets of solids.  { kind: 'net', s: 'cube' | 'pyramid' | 'triPrism' | 'cylinder' | 'triPyramid' }
+function netFig(f, fr) {
+  const W = 200, H = 110;
+  let b = '';
+  const sq = (x, y, c) => `<rect x="${x}" y="${y}" width="${c}" height="${c}" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`;
+  if (f.s === 'cube') {
+    const c = 30, x0 = 40, y0 = 8;
+    b = sq(x0 + c, y0, c) + [0, 1, 2, 3].map(i => sq(x0 + i * c, y0 + c, c)).join('') + sq(x0 + c, y0 + 2 * c, c);
+  } else if (f.s === 'pyramid') {
+    const c = 34, x = 83, y = 38;
+    b = sq(x, y, c) + poly([[x, y], [x + c, y], [x + c / 2, y - 32]], TOP_FILL) + poly([[x, y + c], [x + c, y + c], [x + c / 2, y + c + 32]], TOP_FILL)
+      + poly([[x, y], [x, y + c], [x - 32, y + c / 2]], TOP_FILL) + poly([[x + c, y], [x + c, y + c], [x + c + 32, y + c / 2]], TOP_FILL);
+  } else if (f.s === 'triPrism') {
+    const w = 40, h = 44, x0 = 40, y = 34;
+    b = [0, 1, 2].map(i => `<rect x="${x0 + i * w}" y="${y}" width="${w}" height="${h}" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`).join('')
+      + poly([[x0 + w, y], [x0 + 2 * w, y], [x0 + 1.5 * w, y - 30]], TOP_FILL) + poly([[x0 + w, y + h], [x0 + 2 * w, y + h], [x0 + 1.5 * w, y + h + 30]], TOP_FILL);
+  } else if (f.s === 'triPyramid') {
+    const A = [40, 102], B = [160, 102], C = [100, 6], m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    b = poly([A, B, C], TOP_FILL) + poly([m(A, B), m(B, C), m(C, A)], FILL);
+  } else {
+    b = `<rect x="56" y="30" width="88" height="50" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`
+      + `<circle cx="100" cy="16" r="14" fill="${TOP_FILL}" stroke="${INK}" stroke-width="3"/><circle cx="100" cy="94" r="14" fill="${TOP_FILL}" stroke="${INK}" stroke-width="3"/>`;
+  }
+  return tallWrap(W, H, b, fr ? 'Développement d’un solide' : 'Net of a solid');
+}
+
+// Plane figures.  { kind: 'shape', s }
+const SHAPE_PTS = {
+  carre: [[64, 14], [136, 14], [136, 86], [64, 86]], rectangle: [[40, 24], [160, 24], [160, 82], [40, 82]],
+  triangle: [[50, 88], [150, 88], [104, 12]], losange: [[100, 8], [148, 50], [100, 92], [52, 50]],
+  trapeze: [[36, 86], [164, 86], [130, 20], [72, 20]], parallelogramme: [[30, 84], [138, 84], [170, 20], [62, 20]],
+  triEqui: [[52, 92], [148, 92], [100, 9]], triIso: [[66, 94], [134, 94], [100, 8]], triRect: [[54, 92], [150, 92], [54, 14]], triScal: [[30, 92], [168, 92], [70, 24]],
+};
+const regular = (n, r = 42, cx = 100, cy = 52) => Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+function tick(p, q, count = 1) {
+  const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2, dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy), nx = -dy / L * 6, ny = dx / L * 6;
+  let out = '';
+  for (let i = 0; i < count; i++) { const o = (i - (count - 1) / 2) * 5, ox = dx / L * o, oy = dy / L * o; out += `<line x1="${(mx - nx + ox).toFixed(1)}" y1="${(my - ny + oy).toFixed(1)}" x2="${(mx + nx + ox).toFixed(1)}" y2="${(my + ny + oy).toFixed(1)}" stroke="${CYAN_EDGE}" stroke-width="3"/>`; }
+  return out;
+}
+function shapeFig(f, fr) {
+  const W = 200, H = 100;
+  let b = '';
+  if (f.s === 'cercle') b = `<circle cx="100" cy="50" r="42" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`;
+  else {
+    const pts = SHAPE_PTS[f.s] || regular({ pentagone: 5, hexagone: 6, octogone: 8 }[f.s] || 6);
+    b = poly(pts, FILL);
+    if (f.marks && f.s === 'triEqui') b += tick(pts[0], pts[1]) + tick(pts[1], pts[2]) + tick(pts[2], pts[0]);
+    if (f.marks && f.s === 'triIso') b += tick(pts[1], pts[2]) + tick(pts[2], pts[0]);
+    if (f.marks && f.s === 'triScal') b += tick(pts[0], pts[1]) + tick(pts[1], pts[2], 2) + tick(pts[2], pts[0], 3);
+    if (f.s === 'triRect') b += `<rect x="54" y="80" width="12" height="12" fill="none" stroke="${CYAN_EDGE}" stroke-width="2"/>`;
+  }
+  return tallWrap(W, H, b, fr ? 'Figure plane' : 'Plane figure');
+}
+// Two lines: parallel, perpendicular or crossing.  { kind: 'lines', rel }
+function linesFig(f, fr) {
+  const W = 200, H = 90;
+  const L = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>`;
+  let b;
+  if (f.rel === 'par') b = L(24, 66, 150, 18) + L(56, 84, 182, 36);
+  else if (f.rel === 'perp') b = L(30, 70, 170, 34) + L(86, 6, 108, 92) + `<g transform="rotate(-14.4 97.5 55.6)"><rect x="97.5" y="43.6" width="12" height="12" fill="none" stroke="${CYAN_EDGE}" stroke-width="2"/></g>`;
+  else b = L(24, 74, 176, 30) + L(40, 18, 160, 86);
+  return tallWrap(W, H, b, fr ? 'Deux droites' : 'Two lines');
+}
+
+// Patterns: a row of coloured shapes, then « ? » and the options A, B, C.
+//   { kind: 'pattern', seq: [[shape, colour]...], opts: [[shape, colour] x3] }
+// Transformations: a pixel figure, a mirror line (reflect) and 3 options,
+// or a figure and its image (which).
+//   { kind: 'transform', mode: 'reflect' | 'translate' | 'which', cells, opts: [cells x3] | image }
+function token(sh, c, x, y, r = 11) {
+  const fill = COLS[c] || COLS[0];
+  if (sh === 'circle') return `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${INK}" stroke-width="3"/>`;
+  if (sh === 'square') return `<rect x="${x - r + 1}" y="${y - r + 1}" width="${2 * r - 2}" height="${2 * r - 2}" fill="${fill}" stroke="${INK}" stroke-width="3"/>`;
+  return poly([[x - r, y + r - 2], [x + r, y + r - 2], [x, y - r]], fill);
+}
+function patternFig(f, fr) {
+  const n = f.seq.length + 1, step = 30, W = Math.max(210, n * step + 12), x0 = (W - n * step) / 2 + step / 2;
+  let b = f.seq.map(([sh, c], i) => token(sh, c, x0 + i * step, 18)).join('');
+  b += `<rect x="${x0 + (n - 1) * step - 13}" y="5" width="26" height="26" fill="rgba(30,200,255,.15)" stroke="${CYAN}" stroke-width="3" stroke-dasharray="5 3"/>` + label(x0 + (n - 1) * step, 24, '?', { size: 15 });
+  const ox = W / 2 - 70;
+  f.opts.forEach(([sh, c], i) => { b += token(sh, c, ox + i * 70, 64) + label(ox + i * 70, 96, 'ABC'[i], { size: 15, cyan: true }); });
+  return tallWrap(W, 104, `<line x1="10" y1="40" x2="${W - 10}" y2="40" stroke="${INK}" stroke-width="1" stroke-dasharray="3 4" opacity=".5"/>` + b, fr ? 'Suite de formes' : 'Pattern of shapes');
+}
+function cellsSvg(cells, x, y, c, fill) {
+  return cells.map(([cx, cy]) => `<rect x="${x + cx * c}" y="${y + cy * c}" width="${c}" height="${c}" fill="${fill}" stroke="${INK}" stroke-width="2"/>`).join('');
+}
+function transformFig(f, fr) {
+  const c = 9;
+  if (f.mode === 'which') {
+    const W = 200, H = 78;
+    return tallWrap(W, H, cellsSvg(f.cells, 34, 14, c, ORANGE) + `<path d="M84,40 L112,40" stroke="${CYAN_EDGE}" stroke-width="3" marker-end="url(#ah)"/>`
+      + `<defs><marker id="ah" markerWidth="8" markerHeight="8" refX="5" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${CYAN_EDGE}"/></marker></defs>`
+      + cellsSvg(f.image, 128, 14, c, CYAN), fr ? 'Une figure et son image' : 'A figure and its image');
+  }
+  const W = 230, H = 104;
+  let b = cellsSvg(f.cells, 60, 6, c, ORANGE);
+  if (f.mode === 'reflect') b += `<line x1="104" y1="2" x2="104" y2="44" stroke="${CYAN_EDGE}" stroke-width="3" stroke-dasharray="5 3"/>`;
+  b += `<line x1="10" y1="50" x2="${W - 10}" y2="50" stroke="${INK}" stroke-width="1" stroke-dasharray="3 4" opacity=".5"/>`;
+  f.opts.forEach((cells, i) => { b += cellsSvg(cells, 26 + i * 70, 58, c, FILL) + label(26 + i * 70 + 14, 101, 'ABC'[i], { size: 14, cyan: true }); });
+  return tallWrap(W, H, b, fr ? 'Transformation' : 'Transformation');
+}
+
+// Find a place: letter-number cells, first quadrant or four quadrants.
+//   { kind: 'locate', mode: 'cells' | 'q1' | 'q4', x, y }
+function locateFig(f, fr) {
+  if (f.mode === 'cells') {
+    const n = 4, c = 24, x0 = 30, y0 = 6, W = x0 + n * c + 10, H = y0 + n * c + 22;
+    let b = '';
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) b += `<rect x="${x0 + i * c}" y="${y0 + j * c}" width="${c}" height="${c}" fill="${FILL}" stroke="${INK}" stroke-width="2"/>`;
+    for (let i = 0; i < n; i++) b += label(x0 + i * c + c / 2, y0 + n * c + 16, 'ABCD'[i], { size: 14 }) + label(x0 - 10, y0 + (n - 1 - i) * c + c / 2 + 5, String(i + 1), { size: 14 });
+    b += miniPlane(x0 + f.x * c + 6, y0 + (n - 1 - f.y) * c + 7, CYAN);
+    return tallWrap(W, H, b, fr ? 'Grille' : 'Grid');
+  }
+  const lo = f.mode === 'q4' ? -4 : 0, hi = f.mode === 'q4' ? 4 : 6, u = f.mode === 'q4' ? 13 : 15, pad = 18;
+  const size = (hi - lo) * u + 2 * pad, X = v => pad + (v - lo) * u, Y = v => size - pad - (v - lo) * u;
+  let b = '';
+  for (let v = lo; v <= hi; v++) b += `<line x1="${X(v)}" y1="${Y(lo)}" x2="${X(v)}" y2="${Y(hi)}" stroke="#d9c49a" stroke-width="1"/><line x1="${X(lo)}" y1="${Y(v)}" x2="${X(hi)}" y2="${Y(v)}" stroke="#d9c49a" stroke-width="1"/>`;
+  b += `<line x1="${X(lo)}" y1="${Y(0)}" x2="${X(hi)}" y2="${Y(0)}" stroke="${INK}" stroke-width="2.5"/><line x1="${X(0)}" y1="${Y(lo)}" x2="${X(0)}" y2="${Y(hi)}" stroke="${INK}" stroke-width="2.5"/>`;
+  for (let v = lo; v <= hi; v++) if (v !== 0 && (f.mode === 'q1' || v % 2 === 0)) b += label(X(v), Y(0) + 15, num2(v), { size: 13 }) + label(X(0) - 6, Y(v) + 5, num2(v), { size: 13, anchor: 'end' });
+  b += `<circle cx="${X(f.x)}" cy="${Y(f.y)}" r="5.5" fill="${CYAN}" stroke="${CYAN_EDGE}" stroke-width="2.5"/>`;
+  return `<svg class="qfig-svg qfig-loc" viewBox="0 0 ${size} ${size}" role="img" aria-label="${fr ? 'Plan cartésien' : 'Coordinate plane'}">${b}</svg>`;
+}
+const num2 = v => (v < 0 ? `−${-v}` : String(v));
+
+// Clock with hands.  { kind: 'clock', h, m }
+function clockFig(f, fr) {
+  const S = 108, c = S / 2, r = 46;
+  let b = `<circle cx="${c}" cy="${c}" r="${r}" fill="${FILL}" stroke="${INK}" stroke-width="4"/>`;
+  for (let i = 0; i < 60; i++) {
+    const a = (i * Math.PI) / 30, big = i % 5 === 0, r1 = big ? r - 8 : r - 4;
+    if (!big && !f.minutes) continue;
+    b += `<line x1="${(c + r1 * Math.sin(a)).toFixed(1)}" y1="${(c - r1 * Math.cos(a)).toFixed(1)}" x2="${(c + (r - 1) * Math.sin(a)).toFixed(1)}" y2="${(c - (r - 1) * Math.cos(a)).toFixed(1)}" stroke="${INK}" stroke-width="${big ? 3 : 1}"/>`;
+  }
+  for (let h = 1; h <= 12; h++) { const a = (h * Math.PI) / 6; b += label(c + (r - 16) * Math.sin(a), c - (r - 16) * Math.cos(a) + 4, String(h), { size: 11 }); }
+  const ha = ((f.h % 12) + f.m / 60) * Math.PI / 6, ma = f.m * Math.PI / 30;
+  b += `<line x1="${c}" y1="${c}" x2="${(c + 24 * Math.sin(ha)).toFixed(1)}" y2="${(c - 24 * Math.cos(ha)).toFixed(1)}" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>`
+    + `<line x1="${c}" y1="${c}" x2="${(c + 37 * Math.sin(ma)).toFixed(1)}" y2="${(c - 37 * Math.cos(ma)).toFixed(1)}" stroke="${CYAN_EDGE}" stroke-width="4" stroke-linecap="round"/>`
+    + `<circle cx="${c}" cy="${c}" r="4" fill="${INK}"/>`;
+  return tallWrap(S, S, b, fr ? 'Horloge' : 'Clock');
+}
+
+// Thermometer.  { kind: 'thermo', min, max, step, label, value }
+function thermoFig(f, fr) {
+  const W = 120, H = 116, x = 52, top = 8, bottom = 92, Y = v => bottom - ((v - f.min) / (f.max - f.min)) * (bottom - top);
+  let b = `<rect x="${x - 7}" y="${top - 4}" width="14" height="${bottom - top + 8}" rx="7" fill="#ffffff" stroke="${INK}" stroke-width="3"/>`
+    + `<circle cx="${x}" cy="${bottom + 11}" r="11" fill="#e5262b" stroke="${INK}" stroke-width="3"/>`
+    + `<rect x="${x - 3}" y="${Y(f.value).toFixed(1)}" width="6" height="${(bottom + 4 - Y(f.value)).toFixed(1)}" fill="#e5262b"/>`;
+  for (let v = f.min; v <= f.max; v += f.step) {
+    const big = (v - f.min) % f.label === 0;
+    b += `<line x1="${x + 8}" y1="${Y(v).toFixed(1)}" x2="${x + (big ? 18 : 13)}" y2="${Y(v).toFixed(1)}" stroke="${INK}" stroke-width="${big ? 2.5 : 1.5}"/>`;
+    if (big) b += label(x + 22, Y(v) + 4, num2(v), { size: 11, anchor: 'start' });
+  }
+  b += label(x - 14, 16, '°C', { size: 11, anchor: 'end' });
+  if (f.min < 0) b += `<line x1="${x - 12}" y1="${Y(0)}" x2="${x - 8}" y2="${Y(0)}" stroke="${CYAN_EDGE}" stroke-width="3"/>`;
+  return tallWrap(W, H, b, fr ? 'Thermomètre' : 'Thermometer');
+}
+
+// Ruler and a pencil from `from` to `to` (cm).  { kind: 'ruler', len, from, to, mm }
+function rulerFig(f, fr) {
+  const W = 260, x0 = 16, u = (W - 2 * x0) / f.len, y = 44, H = 76;
+  let b = `<rect x="${x0 - 8}" y="${y}" width="${W - 2 * x0 + 16}" height="28" fill="#FFE7A8" stroke="${INK}" stroke-width="3"/>`;
+  for (let i = 0; i <= f.len * (f.mm ? 10 : 2); i++) {
+    const v = i / (f.mm ? 10 : 2), X = x0 + v * u, whole = Math.abs(v - Math.round(v)) < 1e-9, half = !whole && Math.abs(v * 2 - Math.round(v * 2)) < 1e-9;
+    b += `<line x1="${X.toFixed(1)}" y1="${y}" x2="${X.toFixed(1)}" y2="${y + (whole ? 11 : half ? 8 : 5)}" stroke="${INK}" stroke-width="${whole ? 2 : 1}"/>`;
+    if (whole) b += label(X, y + 24, String(Math.round(v)), { size: 10 });
+  }
+  const a = x0 + f.from * u, z = x0 + f.to * u;
+  b += `<rect x="${a.toFixed(1)}" y="18" width="${(z - a - 12).toFixed(1)}" height="14" fill="#ffd84d" stroke="${INK}" stroke-width="2.5"/>`
+    + poly([[z - 12, 18], [z, 25], [z - 12, 32]], '#f7d9a8', 2.5)
+    + `<rect x="${(a - 6).toFixed(1)}" y="18" width="7" height="14" fill="#ff8a80" stroke="${INK}" stroke-width="2.5"/>`
+    + `<line x1="${a.toFixed(1)}" y1="34" x2="${a.toFixed(1)}" y2="${y}" stroke="${CYAN_EDGE}" stroke-width="2" stroke-dasharray="3 2"/>`
+    + `<line x1="${z.toFixed(1)}" y1="34" x2="${z.toFixed(1)}" y2="${y}" stroke="${CYAN_EDGE}" stroke-width="2" stroke-dasharray="3 2"/>`;
+  return tallWrap(W, H, b, fr ? 'Règle' : 'Ruler', 'qfig-wide');
+}
+
+// Pictogram: one row of planes per colour.  { kind: 'picto', rows: [[colourIndex, count]...], each }
+function pictoFig(f, fr) {
+  const rowH = 17, W = 220, H = f.rows.length * rowH + (f.each > 1 ? 20 : 6);
+  let b = '';
+  f.rows.forEach(([c, k], i) => {
+    const y = 4 + i * rowH;
+    b += `<rect x="6" y="${y + 1}" width="12" height="12" fill="${COLS[c]}" stroke="${INK}" stroke-width="2"/>`;
+    for (let j = 0; j < k; j++) b += miniPlane(28 + j * 16, y + 2, COLS[c]);
+  });
+  if (f.each > 1) b += miniPlane(8, H - 14) + label(26, H - 5, fr ? `= ${f.each} avions` : `= ${f.each} planes`, { size: 11, anchor: 'start' });
+  return tallWrap(W, H, b, fr ? 'Pictogramme' : 'Pictogram');
+}
+
+// Bar chart with a scale (no value written on the bars).
+//   { kind: 'barChart', labels: [...], values: [...], step, max }
+function barChartFig(f, fr) {
+  const W = 250, H = 120, left = 34, base = 98, top = 10, n = f.values.length;
+  const Y = v => base - (v / f.max) * (base - top), gap = 10, bw = Math.min(34, (W - left - 10 - gap * (n - 1)) / n);
+  let b = '';
+  for (let v = 0; v <= f.max; v += f.step) b += `<line x1="${left}" y1="${Y(v).toFixed(1)}" x2="${W - 6}" y2="${Y(v).toFixed(1)}" stroke="#d9c49a" stroke-width="1"/>` + label(left - 5, Y(v) + 4, String(v), { size: 10, anchor: 'end' });
+  f.values.forEach((v, i) => {
+    const x = left + 8 + i * (bw + gap);
+    b += `<rect x="${x.toFixed(1)}" y="${Y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(base - Y(v)).toFixed(1)}" fill="${COLS[i % 4]}" stroke="${INK}" stroke-width="2"/>`
+      + label(x + bw / 2, base + 15, f.labels[i], { size: 10 });
+  });
+  b += `<line x1="${left}" y1="${base}" x2="${W - 6}" y2="${base}" stroke="${INK}" stroke-width="3"/><line x1="${left}" y1="${base}" x2="${left}" y2="${top - 4}" stroke="${INK}" stroke-width="3"/>`;
+  return tallWrap(W, H, b, fr ? 'Diagramme à bandes' : 'Bar graph');
+}
+
+const PRIMARY_FIGS = { groups: groupsFig, fracPic: fracPicFig, solid: solidFig, cubes: cubesFig, net: netFig, shape: shapeFig, lines: linesFig,
+  pattern: patternFig, transform: transformFig, locate: locateFig, clock: clockFig, thermo: thermoFig, ruler: rulerFig, picto: pictoFig, barChart: barChartFig };
