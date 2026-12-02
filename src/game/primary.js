@@ -412,9 +412,11 @@ export function patternQuestion(year = 1, tier = 1, country = 'quebec', lang = '
   do { cells = pick(POLYS); if (Math.random() < 0.5) cells = rot90(cells); } while (new Set([key(cells), key(mirror(cells)), key(rot180(cells))]).size < 3);
   cells = norm(cells);
   if (year >= 5 && Math.random() < 0.5) {
-    const kind = pick(['translation', 'reflection', 'rotation']);
-    const image = kind === 'translation' ? cells : kind === 'reflection' ? mirror(cells) : rot180(cells);
-    const W = fr ? { translation: 'translation', reflection: reflWord, rotation: 'rotation' } : { translation: 'translation', reflection: 'reflection', rotation: 'rotation' };
+    const kind = pick(['translation', 'reflection', 'rotation', ...(year >= 7 ? ['homothety', 'homothety'] : [])]);
+    const scale2 = c => c.flatMap(([x, y]) => [[2 * x, 2 * y], [2 * x + 1, 2 * y], [2 * x, 2 * y + 1], [2 * x + 1, 2 * y + 1]]);
+    const image = kind === 'translation' ? cells : kind === 'reflection' ? mirror(cells) : kind === 'rotation' ? rot180(cells) : scale2(cells);
+    const W = fr ? { translation: 'translation', reflection: reflWord, rotation: 'rotation', ...(year >= 7 ? { homothety: 'homothétie' } : {}) }
+      : { translation: 'translation', reflection: 'reflection', rotation: 'rotation', ...(year >= 7 ? { homothety: 'dilation' } : {}) };
     return { op: 'pattern', form: 'which', a: 0, b: 0,
       tip: { fr: 'Translation : la figure glisse sans tourner. Réflexion : elle est retournée comme dans un miroir. Rotation : elle tourne.', en: 'Translation: the shape slides without turning. Reflection: it flips as in a mirror. Rotation: it turns.' },
       text: 'De l’orange au bleu : quelle transformation ?', textEn: 'From orange to blue: which transformation?',

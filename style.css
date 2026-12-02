@@ -7896,7 +7896,7 @@ html.np-boot .np-intro.np-static { display: block; }
 }
 .obn-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: clamp(10px, 2vh, 16px) clamp(10px, 4vw, 20px);
   padding: 0 2%;
 }
@@ -7991,7 +7991,9 @@ html.np-boot .np-intro.np-static { display: block; }
   gap: 3px; padding: 6px 8px; line-height: 1.2;
 }
 .obn-btn.obn-has-sub .obn-btn-text { flex: 0 0 auto; }
-.obn-sub { font-size: .78em; opacity: .9; white-space: nowrap; }
+.obn-sub { font-size: .78em; opacity: .9; white-space: normal; overflow-wrap: anywhere; }
+/* Sequence / course choice (CST, SN, Algebra 1...): a longer line under the name. */
+.obn-grid .obn-btn.obn-has-sub .obn-sub { font-size: .72em; line-height: 1.3; }
 
 /* Country buttons: flag on both sides of the name (onboarding.js FLAG_SVG). */
 .obn-btn.obn-has-flags {

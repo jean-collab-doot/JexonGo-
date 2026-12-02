@@ -65,7 +65,7 @@ const PERSIST_KEYS = [
   'playerName', 'pilotNameChosen', 'playerEmail', 'playerPhoto', 'playerAge', 'consentAge', 'parentConsentAt', 'playerGrade',
   'pilotEmblem', 'pilotMotto', 'profileTheme', 'practiceTimeLimit', 'decimalSettings', 'practiceOps', 'exerciseChoice',
   'hasSeenOnboarding', 'likesMath', 'onboardingAgeGroup', 'onboardingGrade',
-  'focusOperation', 'focusOperations', 'focusTopics', 'schoolLevel', 'playerCountry', 'numberRangeMax', 'pendingPlacement', 'tutorialMode',
+  'focusOperation', 'focusOperations', 'focusTopics', 'schoolLevel', 'mathTrack', 'playerCountry', 'numberRangeMax', 'pendingPlacement', 'tutorialMode',
   'onboardingStartMode', 'onboardingLevelLength', 'dailyGoalMinutes',
   'tutorialPlan', 'tutorialProgress', 'tutorialCompleted', 'postTutorialConnectPrompt', 'currentLevel',
   // Bought / earned items, so another device gets them too.
@@ -133,7 +133,7 @@ function _hasPilotConfig(snap) {
 function _applyPilotConfig(out, source) {
   const keys = [
     'hasSeenOnboarding', 'likesMath', 'onboardingAgeGroup', 'onboardingGrade',
-    'focusOperation', 'focusOperations', 'focusTopics', 'schoolLevel', 'playerCountry', 'numberRangeMax', 'pendingPlacement', 'tutorialMode',
+    'focusOperation', 'focusOperations', 'focusTopics', 'schoolLevel', 'mathTrack', 'playerCountry', 'numberRangeMax', 'pendingPlacement', 'tutorialMode',
     'onboardingStartMode', 'onboardingLevelLength', 'dailyGoalMinutes',
     'tutorialPlan', 'tutorialProgress', 'tutorialCompleted', 'postTutorialConnectPrompt',
     'practiceTimeLimit', 'currentLevel',

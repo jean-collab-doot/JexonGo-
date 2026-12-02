@@ -5,6 +5,7 @@ import { SFX } from '../audio/sound.js';
 import { schoolYearOfLevel as yearOfLevel, topicFromSchoolYear, numberRangeMaxForYear } from '../systems/school-questions.js';
 import { readDirectLink, clearDirectLink } from '../systems/direct-link.js';
 import { showExercisePicker } from './exercise-picker.js';
+import { trackChoices } from '../systems/exercise-choice.js';
 
 function introLang() {
   return getLang();
@@ -160,6 +161,15 @@ function buildCopy(lang) {
         sectionsFor: answers => schoolSections(COUNTRY_VALUES[answers.country], fr),
       },
       {
+        // Secondaire 4-5 (CST / SN), France 1re / Terminale (spécialité),
+        // USA Grade 8-12 (the math course): skipped for the other classes.
+        key: 'track',
+        question: fr ? 'Quelles maths fais-tu cette année ?' : 'Which math do you take this year?',
+        grid: true,
+        skipIf: answers => !trackChoices(answers.ageGroup_level || '', fr).length,
+        sectionsFor: answers => [{ choices: trackChoices(answers.ageGroup_level || '', fr) }],
+      },
+      {
         key: 'hardTopic',
         // Replaced by the "Mes exercices" chooser (screens/exercise-picker.js),
         // shown after the questionnaire; kept for direct links / old flows.
@@ -261,6 +271,8 @@ export function showBriefingEquationOptions(onComplete) {
   const answers = {
     country: Math.max(0, savedCountry),
     ageGroup_schoolYear: schoolYearOfLevel(),
+    // saved sequence / course pre-selected
+    ...(G.mathTrack ? { track_max: G.mathTrack } : {}),
   };
   // Pre-select the saved school level in the list for the player's country.
   const levels = schoolSections(COUNTRY_VALUES[answers.country], getLang() === 'fr').flatMap(sec => sec.choices);
@@ -283,7 +295,7 @@ export function showBriefingEquationOptions(onComplete) {
   if (RANGE_PRESETS.includes(G.numberRangeMax)) answers.numberRange_max = G.numberRangeMax;
   // School, class, then "Mes exercices" (screens/exercise-picker.js).
   showQuestionSteps(() => showExercisePicker({ onDone: () => onComplete?.() }), {
-    keys: ['country', 'ageGroup'],
+    keys: ['country', 'ageGroup', 'track'],
     initialAnswers: answers,
     apply: applyBriefingEquationAnswers,
   });
@@ -307,6 +319,7 @@ function applyBriefingEquationAnswers(answers) {
     save('onboardingGrade', G.onboardingGrade);
     save('onboardingAgeGroup', G.onboardingAgeGroup);
   }
+  saveTrack(answers);
   if (answers.hardTopic_values) {
     G.focusTopics = answers.hardTopic_values;
   } else if (Array.isArray(answers.hardTopic)) {
@@ -375,6 +388,9 @@ function showQuestionSteps(onComplete, options = {}) {
   const answers = { ...(options.initialAnswers || {}), ...linkClassAnswers(options.link) };
   // Screens already answered by a direct link are left out.
   const linked = step => answeredByLink(options.link, step.key, answers);
+  // A step with nothing to ask for this class (the CST / SN choice in
+  // primary school...) is passed.
+  const skipped = step => (step.skipIf ? step.skipIf(answers) : false) || linked(step);
   const pickSteps = () => (options.keys?.length
     ? copy.steps.filter(s => options.keys.includes(s.key))
     : copy.steps.filter(s => s.onboarding !== false && !linked(s)));
@@ -387,7 +403,7 @@ function showQuestionSteps(onComplete, options = {}) {
   const next = () => {
     step++;
     // Topics of the link: known once the class has been chosen.
-    while (step < steps.length && linked(steps[step])) step++;
+    while (step < steps.length && skipped(steps[step])) step++;
     if (step >= steps.length) {
       (options.apply || applyOnboardingAnswers)(answers);
       exitCurrentStep(overlay, () => {
@@ -620,6 +636,15 @@ function exitCurrentStep(root, done) {
   setTimeout(done, 260);
 }
 
+// The sequence / course (saved with the class, cloud-save PERSIST_KEYS):
+// null for a class without the choice.
+function saveTrack(answers) {
+  const options = trackChoices(G.schoolLevel || '', true);
+  const value = answers.track_max;
+  G.mathTrack = options.length ? (options.some(o => o.value === value) ? value : 'both') : null;
+  save('mathTrack', G.mathTrack);
+}
+
 function applyOnboardingAnswers(answers) {
   if (answers.language !== undefined) {
     setLang(answers.language === 0 ? 'fr' : 'en');
@@ -633,6 +658,7 @@ function applyOnboardingAnswers(answers) {
   G.playerCountry = COUNTRY_VALUES[answers.country] || '';
   save('schoolLevel', G.schoolLevel);
   save('playerCountry', G.playerCountry);
+  saveTrack(answers);
   const placementMap = { 1: 1, 2: 4, 3: 7, 4: 10, 5: 13, 6: 16 };
   const wantsPlacement = answers.startMode === 1;
   G.onboardingAgeGroup = grade <= 2 ? 0 : grade <= 4 ? 1 : 2;

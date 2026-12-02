@@ -318,6 +318,7 @@ function gridFig(f, fr) {
 
 export function figureSvg(fig, fr = true) {
   if (PRIMARY_FIGS[fig?.kind]) return PRIMARY_FIGS[fig.kind](fig, fr);
+  if (SECONDARY_FIGS[fig?.kind]) return SECONDARY_FIGS[fig.kind](fig, fr);
   if (fig?.kind === 'grid') return gridFig(fig, fr);
   if (fig?.kind === 'planes') return planesFig(fig, fr);
   if (fig?.kind === 'planeCards') return planeCardsFig(fig, fr);
@@ -510,7 +511,7 @@ function shapeFig(f, fr) {
   let b = '';
   if (f.s === 'cercle') b = `<circle cx="100" cy="50" r="42" fill="${FILL}" stroke="${INK}" stroke-width="3"/>`;
   else {
-    const pts = SHAPE_PTS[f.s] || regular({ pentagone: 5, hexagone: 6, octogone: 8 }[f.s] || 6);
+    const pts = SHAPE_PTS[f.s] || regular({ pentagone: 5, hexagone: 6, octogone: 8, decagone: 10, dodecagone: 12 }[f.s] || 6);
     b = poly(pts, FILL);
     if (f.marks && f.s === 'triEqui') b += tick(pts[0], pts[1]) + tick(pts[1], pts[2]) + tick(pts[2], pts[0]);
     if (f.marks && f.s === 'triIso') b += tick(pts[1], pts[2]) + tick(pts[2], pts[0]);
@@ -672,3 +673,207 @@ function barChartFig(f, fr) {
 
 const PRIMARY_FIGS = { groups: groupsFig, fracPic: fracPicFig, solid: solidFig, cubes: cubesFig, net: netFig, shape: shapeFig, lines: linesFig,
   pattern: patternFig, transform: transformFig, locate: locateFig, clock: clockFig, thermo: thermoFig, ruler: rulerFig, picto: pictoFig, barChart: barChartFig };
+
+// ── Secondary school figures (plan Québec, secondaire 1 to 5) ──────────────
+// Small function graphs to compare (A, B, C), step and periodic functions,
+// probability tree, Venn diagram, target, scatter plot, quadrilaterals with
+// their measures, parallel lines and a transversal, right triangle for
+// trigonometry, half-plane, unit circle, vector, conics, weighted graph.
+const ARROW_DEF = id => `<defs><marker id="${id}" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="${CYAN_EDGE}"/></marker></defs>`;
+const PLOT_FN = {
+  lin: (f, x) => f.a * x + f.b,
+  quad: (f, x) => f.a * (x - f.h) ** 2 + f.k,
+  exp: (f, x) => f.c * f.b ** x - 2.5,
+  inv: (f, x) => (Math.abs(x) < 0.25 ? NaN : f.k / x),
+  sqrt: (f, x) => (x < -3 ? NaN : 1.6 * Math.sqrt(x + 3) - 3),
+  abs: (f, x) => Math.abs(x) - 2,
+  log: (f, x) => (x <= -3.9 ? NaN : 1.3 * Math.log(x + 4) - 1.5),
+};
+function plotPath(f, X, Y, lo = -4, hi = 4) {
+  let d = '', pen = false;
+  for (let x = lo; x <= hi + 1e-9; x += 0.05) {
+    const y = PLOT_FN[f.f](f, x);
+    if (!Number.isFinite(y) || y > hi + 0.5 || y < lo - 0.5) { pen = false; continue; }
+    d += `${pen ? 'L' : 'M'}${X(x).toFixed(1)},${Y(y).toFixed(1)}`;
+    pen = true;
+  }
+  return d;
+}
+// { kind: 'plots', items: [fn, fn, fn] } — three small graphs labelled A, B, C
+function plotsFig(f, fr) {
+  const S = 66, gap = 10, W = 3 * S + 2 * gap + 8, H = S + 22;
+  let b = '';
+  f.items.forEach((fn, i) => {
+    const ox = 4 + i * (S + gap), u = S / 8, X = x => ox + (x + 4) * u, Y = y => 2 + (4 - y) * u;
+    b += `<rect x="${ox}" y="2" width="${S}" height="${S}" fill="${FILL}" stroke="${INK}" stroke-width="2"/>`
+      + `<line x1="${ox}" y1="${Y(0)}" x2="${ox + S}" y2="${Y(0)}" stroke="#b9a27a" stroke-width="1.5"/><line x1="${X(0)}" y1="2" x2="${X(0)}" y2="${S + 2}" stroke="#b9a27a" stroke-width="1.5"/>`
+      + `<path d="${plotPath(fn, X, Y)}" fill="none" stroke="#E67612" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
+      + label(ox + S / 2, S + 19, 'ABC'[i], { size: 14, cyan: true });
+  });
+  return tallWrap(W, H, b, fr ? 'Trois graphiques' : 'Three graphs');
+}
+// Step function (parking): { kind: 'stepPlot', p, n }
+function stepPlotFig(f, fr) {
+  const W = 230, H = 110, left = 30, base = 92, top = 8, u = (W - left - 10) / f.n, v = (base - top) / (f.n * f.p);
+  let b = `<line x1="${left}" y1="${base}" x2="${W - 4}" y2="${base}" stroke="${INK}" stroke-width="2.5"/><line x1="${left}" y1="${base}" x2="${left}" y2="${top - 2}" stroke="${INK}" stroke-width="2.5"/>`;
+  for (let i = 0; i < f.n; i++) {
+    const y = base - (i + 1) * f.p * v, x0 = left + i * u, x1 = left + (i + 1) * u;
+    b += `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="#E67612" stroke-width="3.5"/>`
+      + `<circle cx="${x0}" cy="${y}" r="3.5" fill="${FILL}" stroke="#E67612" stroke-width="2"/><circle cx="${x1}" cy="${y}" r="3.5" fill="#E67612"/>`
+      + label(x1, base + 13, String(i + 1), { size: 10 }) + label(left - 4, y + 4, String((i + 1) * f.p), { size: 10, anchor: 'end' });
+  }
+  b += label(W - 6, base - 5, 'h', { size: 11, anchor: 'end' }) + label(left + 4, top + 4, '$', { size: 11, anchor: 'start' });
+  return tallWrap(W, H, b, fr ? 'Fonction en escalier' : 'Step function');
+}
+// Periodic function: { kind: 'periodic', p }
+function periodicFig(f, fr) {
+  const W = 240, H = 90, left = 14, base = 70, n = 12, u = (W - left - 8) / n;
+  let b = `<line x1="${left}" y1="${base}" x2="${W - 4}" y2="${base}" stroke="${INK}" stroke-width="2"/><line x1="${left}" y1="${base}" x2="${left}" y2="6" stroke="${INK}" stroke-width="2"/>`;
+  for (let i = 0; i <= n; i++) b += `<line x1="${left + i * u}" y1="${base}" x2="${left + i * u}" y2="${base + 4}" stroke="${INK}" stroke-width="1.5"/>` + (i % (f.p >= 4 ? 2 : 1) === 0 ? label(left + i * u, base + 15, String(i), { size: 10 }) : '');
+  let d = '';
+  for (let x = 0; x <= n + 1e-9; x += 0.05) { const ph = (x % f.p) / f.p; const y = ph < 0.5 ? ph * 2 : 2 - ph * 2; d += `${d ? 'L' : 'M'}${(left + x * u).toFixed(1)},${(base - 8 - y * 48).toFixed(1)}`; }
+  return tallWrap(W, H, b + `<path d="${d}" fill="none" stroke="#E67612" stroke-width="3" stroke-linejoin="round"/>`, fr ? 'Fonction périodique' : 'Periodic function');
+}
+// Tree: { kind: 'tree', levels: [['P','F'], ['P','F'], ...] }
+function treeFig(f, fr) {
+  const leaves = f.levels.reduce((s, l) => s * l.length, 1), W = 60 + f.levels.length * 56, H = Math.max(60, leaves * 12 + 8);
+  let b = '';
+  const draw = (lvl, x, y, span) => {
+    if (lvl >= f.levels.length) return;
+    const kids = f.levels[lvl], step = span / kids.length;
+    kids.forEach((k, i) => {
+      const ny = y - span / 2 + step * (i + 0.5), nx = x + 56;
+      b += `<line x1="${x + 4}" y1="${y.toFixed(1)}" x2="${nx - 10}" y2="${ny.toFixed(1)}" stroke="${INK}" stroke-width="1.5"/>` + label(nx - 2, ny + 4, k, { size: 11, anchor: 'start' });
+      draw(lvl + 1, nx + 12, ny, step);
+    });
+  };
+  b += `<circle cx="10" cy="${H / 2}" r="4" fill="${INK}"/>`;
+  draw(0, 10, H / 2, H - 6);
+  return tallWrap(W, H, b, fr ? 'Arbre des possibles' : 'Tree diagram');
+}
+// Venn: { kind: 'venn', a, ab, b, out, A, B }
+function vennFig(f, fr) {
+  const W = 230, H = 104;
+  return tallWrap(W, H, `<rect x="4" y="4" width="${W - 8}" height="${H - 8}" rx="6" fill="#fffaf0" stroke="${INK}" stroke-width="2"/>`
+    + `<circle cx="88" cy="56" r="38" fill="rgba(229,38,43,.25)" stroke="${INK}" stroke-width="2.5"/><circle cx="142" cy="56" r="38" fill="rgba(29,127,224,.25)" stroke="${INK}" stroke-width="2.5"/>`
+    + label(72, 61, String(f.a), { size: 15 }) + label(115, 61, String(f.ab), { size: 15, cyan: true }) + label(158, 61, String(f.b), { size: 15 })
+    + label(62, 16, f.A, { size: 11 }) + label(168, 16, f.B, { size: 11 }) + label(W - 16, H - 12, String(f.out), { size: 13, anchor: 'end' }), fr ? 'Diagramme de Venn' : 'Venn diagram');
+}
+// Target: { kind: 'target', r, R }
+function targetFig(f, fr) {
+  const c = 48, k = 44 / f.R;
+  return tallWrap(96, 96, `<circle cx="${c}" cy="${c}" r="44" fill="${FILL}" stroke="${INK}" stroke-width="3"/><circle cx="${c}" cy="${c}" r="${f.r * k}" fill="#1d7fe0" stroke="${INK}" stroke-width="2.5"/>`
+    + `<line x1="${c}" y1="${c}" x2="${c + 44}" y2="${c}" stroke="${INK}" stroke-width="1.5" stroke-dasharray="3 2"/>` + label(c + 30, c - 4, String(f.R), { size: 11 }), fr ? 'Cible' : 'Target');
+}
+// Scatter plot: { kind: 'scatter', pts: [[x, y]...] } on 0..10
+function scatterFig(f, fr) {
+  const W = 200, H = 110, left = 16, base = 98, u = (W - left - 8) / 10, v = (base - 6) / 10;
+  let b = `<line x1="${left}" y1="${base}" x2="${W - 4}" y2="${base}" stroke="${INK}" stroke-width="2.5"/><line x1="${left}" y1="${base}" x2="${left}" y2="4" stroke="${INK}" stroke-width="2.5"/>`;
+  for (const [x, y] of f.pts) b += `<circle cx="${(left + x * u).toFixed(1)}" cy="${(base - y * v).toFixed(1)}" r="4" fill="#E67612" stroke="${INK}" stroke-width="1.5"/>`;
+  return tallWrap(W, H, b, fr ? 'Nuage de points' : 'Scatter plot');
+}
+// Quadrilaterals with measures: { kind: 'quadM', s: 'trap' | 'rhombus' | 'para', ... , u }
+function quadMFig(f, fr) {
+  const W = 240, H = 104;
+  let b;
+  if (f.s === 'trap') {
+    b = poly([[40, 86], [200, 86], [160, 24], [90, 24]], FILL) + `<line x1="110" y1="24" x2="110" y2="86" stroke="${CYAN_EDGE}" stroke-width="2" stroke-dasharray="5 4"/>`
+      + label(120, 101, `${f.B} ${f.u}`) + label(125, 17, `${f.b} ${f.u}`) + label(106, 60, `${f.h} ${f.u}`, { anchor: 'end', size: 13 });
+  } else if (f.s === 'rhombus') {
+    b = poly([[120, 8], [190, 52], [120, 96], [50, 52]], FILL) + `<line x1="50" y1="52" x2="190" y2="52" stroke="${CYAN_EDGE}" stroke-width="2" stroke-dasharray="5 4"/><line x1="120" y1="8" x2="120" y2="96" stroke="${CYAN_EDGE}" stroke-width="2" stroke-dasharray="5 4"/>`
+      + label(158, 47, `${f.D} ${f.u}`, { size: 13 }) + label(125, 80, `${f.d} ${f.u}`, { anchor: 'start', size: 13 });
+  } else {
+    b = poly([[30, 86], [170, 86], [210, 24], [70, 24]], FILL) + `<line x1="70" y1="24" x2="70" y2="86" stroke="${CYAN_EDGE}" stroke-width="2" stroke-dasharray="5 4"/>`
+      + label(100, 101, `${f.b} ${f.u}`) + label(66, 60, `${f.h} ${f.u}`, { anchor: 'end', size: 13 }) + label(196, 60, `${f.side} ${f.u}`, { anchor: 'start', size: 13 });
+  }
+  return tallWrap(W, H, b, fr ? 'Quadrilatère' : 'Quadrilateral');
+}
+// Two parallel lines cut by a transversal: { kind: 'parallels', g, a, deg, show }
+function parallelsFig(f, fr) {
+  const W = 240, H = 110, ys = [32, 80], deg = f.deg || 60, t = (deg * Math.PI) / 180;
+  const cx = y => 120 + (56 - y) / Math.tan(t);
+  let b = ys.map(y => `<line x1="10" y1="${y}" x2="${W - 10}" y2="${y}" stroke="#e5262b" stroke-width="3"/>`).join('');
+  const x0 = cx(104), x1 = cx(6);
+  b += `<line x1="${x0.toFixed(1)}" y1="104" x2="${x1.toFixed(1)}" y2="6" stroke="${INK}" stroke-width="3"/>`;
+  const sector = k => [[0, deg], [deg, 180], [180, 180 + deg], [180 + deg, 360]][[1, 0, 2, 3][k]];
+  const mark = (p, txt, cyan) => {
+    const y = ys[p < 4 ? 0 : 1], x = cx(y), [s0, s1] = sector(p % 4), r = 13, rad = d => (d * Math.PI) / 180;
+    const P = (d, rr) => [x + rr * Math.cos(rad(d)), y - rr * Math.sin(rad(d))];
+    const [ax, ay] = P(s0, r), [bx, by] = P(s1, r), mid = (s0 + s1) / 2, [lx, ly] = P(mid, 26);
+    return `<path d="M${ax.toFixed(1)},${ay.toFixed(1)} A${r},${r} 0 0 0 ${bx.toFixed(1)},${by.toFixed(1)}" fill="none" stroke="${cyan ? CYAN_EDGE : INK}" stroke-width="3"/>` + (txt ? label(lx, ly + 4, txt, { size: 12, cyan }) : '');
+  };
+  const valOf = p => ([1, 2].includes(p % 4) ? deg : 180 - deg);
+  b += mark(f.g, f.show ? `${valOf(f.g)}°` : '', false) + mark(f.a, f.show ? '?' : '', true);
+  return tallWrap(W, H, b, fr ? 'Droites parallèles et sécante' : 'Parallel lines and a transversal');
+}
+// Right triangle for trigonometry: { kind: 'trigTri', o, a, h } (angle A bottom left)
+function trigTriFig(f, fr) {
+  const W = 240, H = 104, ratio = f.o / f.a;
+  let bw = 140, oh = bw * ratio; if (oh > 76) { oh = 76; bw = oh / ratio; }
+  const x0 = (W - bw) / 2 - 10, yb = 92;
+  return tallWrap(W, H, poly([[x0, yb], [x0 + bw, yb], [x0 + bw, yb - oh]], FILL) + `<rect x="${x0 + bw - 11}" y="${yb - 11}" width="11" height="11" fill="none" stroke="${INK}" stroke-width="2"/>`
+    + `<path d="M${x0 + 22},${yb} A22,22 0 0 0 ${(x0 + 22 * Math.cos(Math.atan(ratio))).toFixed(1)},${(yb - 22 * Math.sin(Math.atan(ratio))).toFixed(1)}" fill="none" stroke="${CYAN_EDGE}" stroke-width="2.5"/>`
+    + label(x0 + 30, yb - 6, 'A', { size: 13, cyan: true }) + label(x0 + bw / 2, yb + 13, String(f.a), { size: 13 }) + label(x0 + bw + 6, yb - oh / 2 + 4, String(f.o), { size: 13, anchor: 'start' })
+    + label(x0 + bw / 2 - 8, yb - oh / 2 - 6, String(f.h), { size: 13, anchor: 'end' }), fr ? 'Triangle rectangle' : 'Right triangle');
+}
+// Half-plane on a grid −5..5: { kind: 'halfplane', a, b, above, strict }
+function halfplaneFig(f, fr) {
+  const N = 5, u = 12, pad = 8, size = 2 * N * u + 2 * pad, X = x => pad + (x + N) * u, Y = y => pad + (N - y) * u;
+  let b = `<defs><clipPath id="hpc"><rect x="${X(-N)}" y="${Y(N)}" width="${2 * N * u}" height="${2 * N * u}"/></clipPath></defs>`;
+  for (let v = -N; v <= N; v++) b += `<line x1="${X(v)}" y1="${Y(-N)}" x2="${X(v)}" y2="${Y(N)}" stroke="#d9c49a" stroke-width="1"/><line x1="${X(-N)}" y1="${Y(v)}" x2="${X(N)}" y2="${Y(v)}" stroke="#d9c49a" stroke-width="1"/>`;
+  const yl = x => f.a * x + f.b, edge = f.above ? 40 : -40;
+  b += `<polygon clip-path="url(#hpc)" points="${X(-N)},${Y(yl(-N))} ${X(N)},${Y(yl(N))} ${X(N)},${Y(edge)} ${X(-N)},${Y(edge)}" fill="rgba(30,200,255,.3)"/>`;
+  b += `<line x1="${X(-N)}" y1="${Y(0)}" x2="${X(N)}" y2="${Y(0)}" stroke="${INK}" stroke-width="2"/><line x1="${X(0)}" y1="${Y(-N)}" x2="${X(0)}" y2="${Y(N)}" stroke="${INK}" stroke-width="2"/>`;
+  b += `<line clip-path="url(#hpc)" x1="${X(-N)}" y1="${Y(yl(-N))}" x2="${X(N)}" y2="${Y(yl(N))}" stroke="#E67612" stroke-width="3" ${f.strict ? 'stroke-dasharray="6 4"' : ''}/>`;
+  return `<svg class="qfig-svg qfig-loc" viewBox="0 0 ${size} ${size}" role="img" aria-label="${fr ? 'Demi-plan' : 'Half-plane'}">${b}</svg>`;
+}
+// Unit circle with a point: { kind: 'unitCircle', deg }
+function unitCircleFig(f, fr) {
+  const S = 104, c = S / 2, r = 40, t = (f.deg * Math.PI) / 180, px = c + r * Math.cos(t), py = c - r * Math.sin(t);
+  return tallWrap(S, S, `<line x1="4" y1="${c}" x2="${S - 4}" y2="${c}" stroke="${INK}" stroke-width="2"/><line x1="${c}" y1="4" x2="${c}" y2="${S - 4}" stroke="${INK}" stroke-width="2"/>`
+    + `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${INK}" stroke-width="2.5"/>`
+    + `<line x1="${c}" y1="${c}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="${CYAN_EDGE}" stroke-width="2.5"/>`
+    + `<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${c}" stroke="#E67612" stroke-width="2" stroke-dasharray="3 2"/>`
+    + `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" fill="${CYAN}" stroke="${CYAN_EDGE}" stroke-width="2"/>` + label(c + r + 3, c + 13, '1', { size: 10 }), fr ? 'Cercle trigonométrique' : 'Unit circle');
+}
+// Vector AB on a grid: { kind: 'vec', x1, y1, x2, y2 }
+function vecFig(f, fr) {
+  const N = 5, u = 12, pad = 8, size = 2 * N * u + 2 * pad, X = x => pad + (x + N) * u, Y = y => pad + (N - y) * u;
+  let b = ARROW_DEF('vah');
+  for (let v = -N; v <= N; v++) b += `<line x1="${X(v)}" y1="${Y(-N)}" x2="${X(v)}" y2="${Y(N)}" stroke="#d9c49a" stroke-width="1"/><line x1="${X(-N)}" y1="${Y(v)}" x2="${X(N)}" y2="${Y(v)}" stroke="#d9c49a" stroke-width="1"/>`;
+  b += `<line x1="${X(-N)}" y1="${Y(0)}" x2="${X(N)}" y2="${Y(0)}" stroke="${INK}" stroke-width="2"/><line x1="${X(0)}" y1="${Y(-N)}" x2="${X(0)}" y2="${Y(N)}" stroke="${INK}" stroke-width="2"/>`
+    + `<line x1="${X(f.x1)}" y1="${Y(f.y1)}" x2="${X(f.x2)}" y2="${Y(f.y2)}" stroke="${CYAN_EDGE}" stroke-width="3" marker-end="url(#vah)"/>`
+    + `<circle cx="${X(f.x1)}" cy="${Y(f.y1)}" r="3.5" fill="${INK}"/>` + label(X(f.x1) - 6, Y(f.y1) + 13, 'A', { size: 11 }) + label(X(f.x2) + 7, Y(f.y2) - 4, 'B', { size: 11 });
+  return `<svg class="qfig-svg qfig-loc" viewBox="0 0 ${size} ${size}" role="img" aria-label="${fr ? 'Vecteur' : 'Vector'}">${b}</svg>`;
+}
+// Conics: { kind: 'conic', c: 0 circle | 1 ellipse | 2 hyperbola | 3 parabola, a, b }
+function conicFig(f, fr) {
+  const S = 104, c = S / 2, u = 7;
+  let b = `<line x1="4" y1="${c}" x2="${S - 4}" y2="${c}" stroke="${INK}" stroke-width="2"/><line x1="${c}" y1="4" x2="${c}" y2="${S - 4}" stroke="${INK}" stroke-width="2"/>`;
+  const st = `fill="none" stroke="#E67612" stroke-width="3"`;
+  if (f.c === 0) b += `<circle cx="${c}" cy="${c}" r="${f.a * u}" ${st}/>`;
+  else if (f.c === 1) b += `<ellipse cx="${c}" cy="${c}" rx="${f.a * u}" ry="${f.b * u}" ${st}/>`;
+  else if (f.c === 2) {
+    let d1 = '', d2 = '';
+    for (let y = -6; y <= 6.001; y += 0.2) { const x = f.a * Math.sqrt(1 + (y * y) / (f.b * f.b)); d1 += `${d1 ? 'L' : 'M'}${(c + x * u).toFixed(1)},${(c - y * u).toFixed(1)}`; d2 += `${d2 ? 'L' : 'M'}${(c - x * u).toFixed(1)},${(c - y * u).toFixed(1)}`; }
+    b += `<path d="${d1}" ${st}/><path d="${d2}" ${st}/>`;
+  } else {
+    let d = ''; for (let x = -6; x <= 6.001; x += 0.2) { const y = (x * x) / 4; if (y > 7) continue; d += `${d ? 'L' : 'M'}${(c + x * u).toFixed(1)},${(c - y * u).toFixed(1)}`; }
+    b += `<path d="${d}" ${st}/>`;
+  }
+  return tallWrap(S, S, `<defs><clipPath id="cc"><rect x="2" y="2" width="${S - 4}" height="${S - 4}"/></clipPath></defs><g clip-path="url(#cc)">${b}</g>`, fr ? 'Conique' : 'Conic');
+}
+// Weighted graph: { kind: 'network', g: { p: {A: [x, y]...}, e: [['A','B']...] }, w: [weights] | null }
+function networkFig(f, fr) {
+  const W = 222, H = 104;
+  let b = '';
+  f.g.e.forEach(([s, t], i) => {
+    const [x1, y1] = f.g.p[s], [x2, y2] = f.g.p[t];
+    b += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${INK}" stroke-width="2.5"/>`;
+    if (f.w) b += `<rect x="${(x1 + x2) / 2 - 8}" y="${(y1 + y2) / 2 - 8}" width="16" height="15" rx="3" fill="#fffaf0"/>` + label((x1 + x2) / 2, (y1 + y2) / 2 + 4, String(f.w[i]), { size: 11, cyan: true });
+  });
+  for (const [k, [x, y]] of Object.entries(f.g.p)) b += `<circle cx="${x}" cy="${y}" r="10" fill="${FILL}" stroke="${INK}" stroke-width="2.5"/>` + label(x, y + 5, k, { size: 12 });
+  return tallWrap(W, H, b, fr ? 'Graphe' : 'Graph');
+}
+const SECONDARY_FIGS = { plots: plotsFig, stepPlot: stepPlotFig, periodic: periodicFig, tree: treeFig, venn: vennFig, target: targetFig, scatter: scatterFig, quadM: quadMFig,
+  parallels: parallelsFig, trigTri: trigTriFig, halfplane: halfplaneFig, unitCircle: unitCircleFig, vec: vecFig, conic: conicFig, network: networkFig };

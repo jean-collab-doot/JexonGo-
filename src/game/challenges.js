@@ -1561,7 +1561,8 @@ const factStr = (r1, r2) => `y = (x ${r1 < 0 ? '+' : '−'} ${Math.abs(r1)})(x $
 export function funcQuestion(year = 9, tier = 1, country = 'quebec', lang = 'fr') {
   const t = Math.max(0, Math.min(2, tier));
   const fr = lang === 'fr';
-  const affine = year >= 10;
+  // affine y = ax + b: secondaire 3 in Québec, 2nde / Grade 10 elsewhere
+  const affine = year >= 10 || (year >= 9 && country !== 'france' && country !== 'usa' && country !== 'other');
   const modes = t === 0 ? ['value', 'find'] : t === 1 ? ['find', 'place', 'value'] : ['place', 'find'];
   if (year >= 11) modes.push('zeros', 'zeros');
   const mode = pick(modes);
