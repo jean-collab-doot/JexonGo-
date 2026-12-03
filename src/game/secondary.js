@@ -327,13 +327,13 @@ export function reduceQuestion(year = 7, tier = 1) {
   if (form === 'like') {
     const a = rnd(2, 9), b = rnd(-6, 9) || 3, ans = poly([[a + b, v]]);
     const text = `${a}${v}${term(b, v)} = ?`;
-    return Q('reduce', form, { text, textEn: text, answer: ans, tip: TIP, choices: textChoices(ans, [poly([[a - b, v]]), `${a * b}${v}`, poly([[a + b, v + '²']]), `${a + b}`]), steps: [`${a} ${b < 0 ? '−' : '+'} ${Math.abs(b)} = ${a + b}`, `→ ${ans}`], check: ans });
+    return Q('reduce', form, { text, textEn: text, answer: ans, tip: TIP, choices: textChoices(ans, [poly([[a - b, v]]), `${sn(a * b)}${v}`, poly([[a + b, v + '²']]), `${a + b}`]), steps: [`${a} ${b < 0 ? '−' : '+'} ${Math.abs(b)} = ${a + b}`, `→ ${ans}`], check: ans });
   }
   const a = rnd(2, 7), c = rnd(1, 9), b = rnd(-5, 6) || 2, d = rnd(-8, 8) || -1;
   const text = `${a}${v} + ${c}${term(b, v)}${term(d, '')} = ?`;
   const ans = poly([[a + b, v], [c + d, '']]);
   return Q('reduce', form, { text, textEn: text, answer: ans, tip: TIP,
-    choices: textChoices(ans, [`${a + b + c + d}${v}`, poly([[a + b, v], [c - d, '']]), poly([[a - b, v], [c + d, '']]), poly([[a + b + 1, v], [c + d, '']])]),
+    choices: textChoices(ans, [`${sn(a + b + c + d)}${v}`, poly([[a + b, v], [c - d, '']]), poly([[a - b, v], [c + d, '']]), poly([[a + b + 1, v], [c + d, '']])]),
     steps: [`${a}${v}${term(b, v)} = ${poly([[a + b, v]])}`, `${c}${term(d, '')} = ${c + d}`, `→ ${ans}`], check: ans });
 }
 export function seqQuestion(year = 7, tier = 1) {
@@ -489,7 +489,7 @@ export function quadQuestion(year = 10, tier = 1, country = 'quebec', lang = 'fr
   }
   let h, k; do { h = rnd(-4, 4); k = rnd(-5, 5); } while (!h || !k || Math.abs(h) === Math.abs(k));
   const a = pick([1, -1, 2, -2]);
-  const fcan = `y = ${a === 1 ? '' : a === -1 ? '−' : a}(x ${h < 0 ? '+' : '−'} ${Math.abs(h)})² ${k < 0 ? '−' : '+'} ${Math.abs(k)}`;
+  const fcan = `y = ${a === 1 ? '' : a === -1 ? '−' : sn(a)}(x ${h < 0 ? '+' : '−'} ${Math.abs(h)})² ${k < 0 ? '−' : '+'} ${Math.abs(k)}`;
   if (form === 'vertex') {
     const ans = `(${sn(h)}, ${sn(k)})`;
     return Q('quad', form, { text: `Sommet de ${fcan} ?`, textEn: `Vertex of ${fcan}?`, answer: ans, choices: textChoices(ans, [`(${sn(-h)}, ${sn(k)})`, `(${sn(k)}, ${sn(h)})`, `(${sn(h)}, ${sn(-k)})`, `(${sn(-h)}, ${sn(-k)})`]),
@@ -1094,7 +1094,7 @@ export function trigQuestion(year = 10, tier = 1, country = 'quebec', lang = 'fr
 export function halfplaneQuestion(year = 10, tier = 1, country = 'quebec', lang = 'fr') {
   const fr = lang === 'fr';
   const a = pick([1, 2, -1, -2, 3]), b = rnd(-2, 3), sym = pick(['>', '<', '≥', '≤']);
-  const line = `${a === 1 ? '' : a === -1 ? '−' : a}x${b ? ` ${b < 0 ? '−' : '+'} ${Math.abs(b)}` : ''}`;
+  const line = `${a === 1 ? '' : a === -1 ? '−' : sn(a)}x${b ? ` ${b < 0 ? '−' : '+'} ${Math.abs(b)}` : ''}`;
   if (Math.random() < 0.5) {
     const x = rnd(-2, 3), y = rnd(-4, 6), v = a * x + b;
     const W = fr ? ['dans la région', 'hors de la région', 'sur la frontière'] : ['in the region', 'outside the region', 'on the boundary'];

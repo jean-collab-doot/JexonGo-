@@ -251,6 +251,28 @@ html body #s-game #answer-buttons.place-answer { display: block !important; }
 #question-box .qfig-svg.qfig-loc { max-height: min(80px, 11vh); width: auto; max-width: 100%; }
 #question-box .qfig-svg.qfig-tall { max-height: min(84px, 12vh); width: auto; max-width: 100%; }
 #question-box .qfig-svg.qfig-wide { max-height: 64px; width: min(100%, 300px); }
+/* Questions with a figure (angles, shapes, graphs...): the figure is big and
+   the box grows taller to make room for it. */
+#question-box.has-figure .qfig-svg { width: min(100%, 420px); max-height: min(150px, 19vh); }
+#question-box.has-figure .qfig-svg.qfig-tall { width: auto; max-height: min(190px, 24vh); }
+#question-box.has-figure .qfig-svg.qfig-loc,
+#question-box.has-figure .qfig-svg.qfig-grid { width: auto; max-height: min(220px, 27vh); }
+#question-box.has-figure .qfig-svg.qfig-wide { max-height: min(120px, 15vh); }
+#question-box.has-figure .qfig-svg.qfig-marbles { max-height: min(70px, 9vh); }
+html.touch-phone #question-box.has-figure,
+html.touch-tablet #question-box.has-figure,
+html[data-device-size="phone-small"] #question-box.has-figure, #s-game #question-box.has-figure { max-height: min(74dvh, 680px) !important; }
+/* very long text: the figure gives back a little room */
 #question-box:has(#question-text.is-xlong) .qfig-svg.qfig-tall,
 #question-box:has(#question-text.is-xlong) .qfig-svg.qfig-grid,
-#question-box:has(#question-text.is-xlong) .qfig-svg.qfig-loc { max-height: 62px; }
+#question-box:has(#question-text.is-xlong) .qfig-svg.qfig-loc { max-height: min(150px, 19vh); }
+#question-box:has(#question-text.is-xlong) .qfig-svg:not(.qfig-tall):not(.qfig-grid):not(.qfig-loc) { max-height: min(120px, 15vh); }
+/* Numbers on the figures: the plain bold font of the answer buttons (the
+   pixel font's 5 looks like an S), with a light outline so they read well. */
+#question-figure svg text {
+  font-family: 'Arial Rounded MT Bold', 'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif !important; font-weight: 800;
+  paint-order: stroke fill; stroke: #FFF8E6; stroke-width: 3px; stroke-linejoin: round;
+}
+
+/* Long word answers under a figure (opposés par le sommet...): two lines, never cut. */
+html body #s-game #question-box.has-figure #answer-buttons.has-long .answer-btn { white-space: normal !important; font-size: clamp(14px, 3.9vw, 18px) !important; line-height: 1.15; overflow-wrap: anywhere; }

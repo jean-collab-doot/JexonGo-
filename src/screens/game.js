@@ -5959,6 +5959,8 @@ function nextQuestion() {
     if (figEl) {
       figEl.innerHTML = G.question.figure ? figureSvg(G.question.figure, getLang() === 'fr') : '';
       figEl.classList.toggle('hidden', !G.question.figure);
+      // a question with a figure: the box grows so the figure can be big
+      document.getElementById('question-box')?.classList.toggle('has-figure', !!G.question.figure);
     }
     // Negative answers can be typed too (minus key). Decimal answers are
     // choices, except the decimal-number topic (game/decimals.js): its
