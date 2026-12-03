@@ -5,6 +5,7 @@
 // (0 easy, 1 medium, 2 hard: systems/exercise-choice.js adjusts it).
 import { mistakeChoices } from './tips.js';
 import { AIRCRAFT_FACTS, FACT_IDS } from '../data/aircraft-facts.js';
+import { wordBank } from './word-bank.js';
 
 const rnd = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 const pick = list => list[rnd(0, list.length - 1)];
@@ -593,8 +594,17 @@ export function meanQuestion(year = 6, tier = 1) {
     return q;
   }
   q = {
-    text: `Moyenne de ${listFr(vals)} ?`, textEn: `Average of ${listEn(vals)}?`,
-    answer: mean, op: 'mean', form: 'mean', a: 0, b: 0, tip: MEAN_TIP,
+    // the same calculation in different situations
+    ...pick([{ form: 'mean', text: `Moyenne de ${listFr(vals)} ?`, textEn: `Average of ${listEn(vals)}?` },
+      { form: 'meanPts', text: `Points marqués par l’équipe à ses matchs : ${listFr(vals)}. Moyenne de points par match ?`, textEn: `Points scored by the team in its games: ${listEn(vals)}. Average points per game?` },
+      { form: 'meanPages', text: `Pages lues chaque jour : ${listFr(vals)}. Combien de pages par jour en moyenne ?`, textEn: `Pages read each day: ${listEn(vals)}. How many pages per day on average?` },
+      { form: 'meanFlights', text: `Vols à l’aéroport ces derniers jours : ${listFr(vals)}. Moyenne de vols par jour ?`, textEn: `Flights at the airport over the last days: ${listEn(vals)}. Average flights per day?` },
+      { form: 'meanBike', text: `Kilomètres faits à vélo chaque jour : ${listFr(vals)}. Moyenne par jour ?`, textEn: `Kilometres biked each day: ${listEn(vals)}. Average per day?` },
+      { form: 'meanScore', text: `Résultats d’un jeu vidéo : ${listFr(vals)} points. Score moyen ?`, textEn: `Video game scores: ${listEn(vals)} points. Average score?` },
+      { form: 'meanBirds', text: `Oiseaux comptés à la mangeoire chaque matin : ${listFr(vals)}. Moyenne par matin ?`, textEn: `Birds counted at the feeder each morning: ${listEn(vals)}. Average per morning?` },
+      ...(Math.max(...vals) <= 35 ? [{ form: 'meanTemp', text: `Températures de l’après-midi : ${listFr(vals)} °C. Température moyenne ?`, textEn: `Afternoon temperatures: ${listEn(vals)} °C. Average temperature?` }] : []),
+      ...(Math.max(...vals) <= 18 ? [{ form: 'meanAges', text: `Âges des cousins : ${listFr(vals)} ans. Âge moyen ?`, textEn: `Ages of the cousins: ${listEn(vals)}. Average age?` }] : [])]),
+    answer: mean, op: 'mean', a: 0, b: 0, tip: MEAN_TIP,
     steps: [`${vals.join(' + ')} = ${sum}`, `${sum} ÷ ${n} = ${mean}`],
     check: `(${vals.join(' + ')}) ÷ ${n} = ${mean}`,
     figure: { kind: 'bars', values: vals, max: Math.max(...vals) },
@@ -900,10 +910,19 @@ function wordSecondary(year, tier) {
     wrong: [one, r2(n * s * s), r2(n * (s * s - 2 * 3.14 * rr)), r2(r * 100)] };
 }
 
-export function wordQuestion(year = 1, tier = 1, country = 'quebec') {
+export function wordQuestion(year = 1, tier = 1, country = 'quebec', lang = 'fr') {
   const t = Math.max(0, Math.min(2, tier));
-  const s = year <= 2 ? wordPrimary(year, t) : year <= 6 ? wordMiddle(year, t, country) : wordSecondary(year, t);
-  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'word', form: 'word', a: 0, b: 0, tip: s.tip || WORD_TIP,
+  // Most of the time a story from the big bank (game/word-bank.js), else one
+  // of the stories here.
+  const s = Math.random() < 0.75 ? wordBank(year, t, country, lang)
+    : year <= 2 ? wordPrimary(year, t) : year <= 6 ? wordMiddle(year, t, country) : wordSecondary(year, t);
+  if (s.rStr) {
+    const set = [s.rStr];
+    for (const w of s.wrongStr) if (set.length < 4 && !set.includes(w)) set.push(w);
+    return { text: s.text, textEn: s.textEn, answer: s.rStr, choices: set.sort(() => Math.random() - 0.5), op: 'word', form: s.form, a: 0, b: 0, tip: WORD_TIP,
+      steps: s.steps, stepsEn: s.stepsEn || s.steps, timeFactor: 1.3, check: s.steps[s.steps.length - 1] };
+  }
+  const q = { text: s.text, textEn: s.textEn, answer: s.r, op: 'word', form: s.form || 'word', a: 0, b: 0, tip: s.tip || WORD_TIP,
     steps: s.steps, stepsEn: s.stepsEn || s.steps, timeFactor: year >= 7 ? 1.6 : 1.25,
     check: s.steps[s.steps.length - 1], checkEn: (s.stepsEn || s.steps)[(s.stepsEn || s.steps).length - 1] };
   const decimal = !Number.isInteger(s.r);

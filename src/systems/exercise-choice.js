@@ -360,6 +360,30 @@ export function noteExerciseResult(correct, seconds) {
   else if (t.recent.filter(ok => !ok).length >= 2) { t.tier = Math.max(0, t.tier - 1); t.streak = 0; t.recent = []; }
 }
 
+// ── Variety ─────────────────────────────────────────────────────────────────
+// The same kind of question with other numbers should not come back right
+// away: a new question is drawn again (up to 10 times) when its form is one
+// of the last 2, or its text without the numbers is one of the last 10.
+const _recentForms = [], _recentTexts = [];
+let _lastType = '';
+const formKey = q => `${q.op}|${q.form || ''}`;
+const textKey = q => String(q.text || '').replace(/[−-]?\d+([.,]\d+)?/g, '#').replace(/\s+/g, ' ');
+function varied(make) {
+  let q = make(), best = q;
+  for (let i = 0; i < 10 && q; i++) {
+    const sameForm = _recentForms.slice(-2).includes(formKey(q)), sameText = _recentTexts.includes(textKey(q));
+    if (!sameForm && !sameText) { best = q; break; }
+    if (!sameText) best = q;   // a new text is better than nothing
+    q = make();
+    if (i === 9) q = null;
+  }
+  if (best) {
+    _recentForms.push(formKey(best)); if (_recentForms.length > 6) _recentForms.shift();
+    _recentTexts.push(textKey(best)); if (_recentTexts.length > 10) _recentTexts.shift();
+  }
+  return best;
+}
+
 // "Tout mélanger" (the level's own questions): now and then one of the new
 // kinds the player's year allows (about 1 question in 8), from 3e année / CE2.
 export function mixChallengeQuestion(year = playerYear()) {
@@ -368,7 +392,7 @@ export function mixChallengeQuestion(year = playerYear()) {
   const kinds = Object.keys(CHALLENGE_TYPES).filter(k => year >= challengeYear(k) && (!course || course.cats.includes(challengeCategory(k))));
   if (!kinds.length) return null;
   const type = pick(kinds);
-  const q = CHALLENGE_TYPES[type](year, exerciseTier(), G.playerCountry, getLang(), playerTrack());
+  const q = varied(() => CHALLENGE_TYPES[type](year, exerciseTier(), G.playerCountry, getLang(), playerTrack()));
   if (q) q.exerciseType = `mix:${type}`;
   return q;
 }
@@ -381,10 +405,13 @@ export function exerciseQuestion(choice = getExerciseChoice(), year = playerYear
   if (!types.length) return null;
   const y = year || 6;
   const cap = Math.max(100, Number(G.numberRangeMax) || 0);
-  const type = pick(types);
+  // several kinds ticked: not the same kind twice in a row
+  let type = pick(types);
+  for (let i = 0; i < 4 && types.length > 1 && type === _lastType; i++) type = pick(types);
+  _lastType = type;
   let q = null;
   if (CHALLENGE_TYPES[type] && challengeCategory(type) === c.cat) {
-    q = CHALLENGE_TYPES[type](y, exerciseTier(), G.playerCountry, getLang(), playerTrack());
+    q = varied(() => CHALLENGE_TYPES[type](y, exerciseTier(), G.playerCountry, getLang(), playerTrack()));
   } else if (c.cat === 'ops') {
     if (c.mode === 'random') q = randomQuestion(type, c.range);
     else {

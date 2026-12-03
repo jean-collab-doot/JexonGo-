@@ -227,7 +227,8 @@ export function taxQuestion(year = 7, tier = 1, country = 'quebec', lang = 'fr')
     const p = pick([10, 20, 25, 50, 30, 40]), price = pick([20, 40, 60, 80, 120, 200, 50, 30]) * (p === 25 ? 1 : 1);
     if ((price * p) % 100) return taxQuestion(year, tier, country, lang);
     const off = (price * p) / 100, ans = price - off;
-    const q = Q('tax', form, { text: `Un jeu coûte ${Mf(price)}. Rabais de ${p} %. Nouveau prix ?`, textEn: `A game costs ${Me(price)}. ${p}% off. New price?`, answer: ans, tip: TIP,
+    const [itF, itE] = pick([['Un jeu vidéo', 'A video game'], ['Un chandail', 'A sweater'], ['Un vélo', 'A bike'], ['Un casque', 'A helmet'], ['Un sac à dos', 'A backpack'], ['Une paire de patins', 'A pair of skates'], ['Un ballon de soccer', 'A soccer ball'], ['Une maquette d’avion', 'A model plane']]);
+    const q = Q('tax', form, { text: `${itF} coûte ${Mf(price)}. Rabais de ${p} %. Nouveau prix ?`, textEn: `${itE} costs ${Me(price)}. ${p}% off. New price?`, answer: ans, tip: TIP,
       steps: [`${p} % ${fr ? 'de' : 'of'} ${M(price)} = ${M(off)}`, `${M(price)} − ${M(off)} = ${M(ans)}`], check: M(ans) });
     return numQ(q, [price - p, off, price + off, ans - 5], 0);
   }
@@ -257,8 +258,13 @@ export function rateQuestion(year = 7, tier = 1, country = 'quebec', lang = 'fr'
   const form = pick(t === 0 ? ['speed', 'simplify'] : ['speed', 'share', 'simplify', 'best']);
   if (form === 'speed') {
     const h = rnd(2, 5), v = pick([60, 80, 90, 120, 150, 200, 250, 300]), d = v * h;
-    const q = Q('rate', form, { text: `Un avion fait ${d} km en ${h} h. Vitesse en km/h ?`, textEn: `A plane flies ${d} km in ${h} h. Speed in km/h?`, answer: v,
-      tip: { fr: 'Un taux unitaire : la quantité pour 1 (km par heure). Divise.', en: 'A unit rate: the amount for 1 (km per hour). Divide.' }, steps: [`${d} ÷ ${h} = ${v} km/h`], check: `${v} km/h` });
+    const ctx = pick([[`Un avion fait ${d} km en ${h} h. Vitesse en km/h ?`, `A plane flies ${d} km in ${h} h. Speed in km/h?`, 'km/h'],
+      [`Une imprimante imprime ${d} pages en ${h} min. Combien de pages par minute ?`, `A printer prints ${d} pages in ${h} min. How many pages per minute?`, 'pages/min'],
+      [`Un train parcourt ${d} km en ${h} h. Vitesse moyenne en km/h ?`, `A train travels ${d} km in ${h} h. Average speed in km/h?`, 'km/h'],
+      [`Une usine fabrique ${d} jouets en ${h} jours. Combien par jour ?`, `A factory makes ${d} toys in ${h} days. How many per day?`, '/j'],
+      [`Un réservoir se remplit de ${d} L en ${h} min. Combien de litres par minute ?`, `A tank fills with ${d} L in ${h} min. How many litres per minute?`, 'L/min']]);
+    const q = Q('rate', form, { text: ctx[0], textEn: ctx[1], answer: v,
+      tip: { fr: 'Un taux unitaire : la quantité pour 1 (km par heure). Divise.', en: 'A unit rate: the amount for 1 (km per hour). Divide.' }, steps: [`${d} ÷ ${h} = ${v} ${ctx[2]}`], check: `${v} ${ctx[2]}` });
     return numQ(q, [d * h, d - h, v * 2, d / 10], 1);
   }
   if (form === 'simplify') {
@@ -269,7 +275,8 @@ export function rateQuestion(year = 7, tier = 1, country = 'quebec', lang = 'fr'
   }
   if (form === 'share') {
     const [a, b] = pick([[2, 3], [3, 4], [1, 2], [2, 5], [3, 5]]), k = rnd(2, 9);
-    const q = Q('rate', form, { text: `Rapport garçons : filles = ${a} : ${b}. Il y a ${a * k} garçons. Combien de filles ?`, textEn: `Boys : girls = ${a} : ${b}. There are ${a * k} boys. How many girls?`, answer: b * k,
+    const [x1, x2, e1, e2] = pick([['garçons', 'filles', 'boys', 'girls'], ['billes bleues', 'billes rouges', 'blue marbles', 'red marbles'], ['chats', 'chiens', 'cats', 'dogs'], ['avions', 'hélicoptères', 'planes', 'helicopters'], ['jus', 'eau (en verres)', 'juice', 'water (glasses)'], ['vis', 'boulons', 'screws', 'bolts']]);
+    const q = Q('rate', form, { text: `Rapport ${x1} : ${x2} = ${a} : ${b}. Il y a ${a * k} ${x1}. Combien de ${x2} ?`, textEn: `${e1[0].toUpperCase() + e1.slice(1)} : ${e2} = ${a} : ${b}. There are ${a * k} ${e1}. How many ${e2}?`, answer: b * k,
       tip: { fr: `Combien de fois ${a} ? Fais pareil pour l’autre nombre.`, en: `How many times ${a}? Do the same for the other number.` }, steps: [`${a * k} ÷ ${a} = ${k}`, `${b} × ${k} = ${b * k}`], check: String(b * k) });
     return numQ(q, [a * k + (b - a), (a + b) * k, a * k * b, b + k], 1);
   }
@@ -295,8 +302,10 @@ export function inverseQuestion(year = 7, tier = 1, country = 'quebec', lang = '
   const prod = k1 * v1;
   const k2 = pick([1, 2, 3, 4, 6, 8, 12, 9, 18].filter(x => x !== k1 && prod % x === 0 && prod / x <= 36));
   const ans = prod / k2;
-  const q = Q('inverse', 'workers', { text: `${k1} pilotes font le travail en ${v1} h. Combien d’heures pour ${k2} pilotes ?`, textEn: `${k1} pilots do the job in ${v1} h. How many hours for ${k2} pilots?`, answer: ans,
-    tip: { fr: 'Plus de pilotes, moins de temps : le produit reste le même.', en: 'More pilots, less time: the product stays the same.' }, steps: [`${k1} × ${v1} = ${prod} ${fr ? 'heures de travail' : 'work hours'}`, `${prod} ÷ ${k2} = ${ans} h`], check: `${ans} h` });
+  const [wf, vf, we, ve, uf, ue] = pick([['pilotes', 'font le travail', 'pilots', 'do the job', 'h', 'h'], ['robinets', 'remplissent la piscine', 'taps', 'fill the pool', 'h', 'h'],
+    ['peintres', 'peignent la clôture', 'painters', 'paint the fence', 'jours', 'days'], ['machines', 'font la commande', 'machines', 'make the order', 'h', 'h'], ['camions', 'transportent le sable', 'trucks', 'carry the sand', 'jours', 'days'], ['élèves', 'rangent le gymnase', 'students', 'tidy the gym', 'min', 'min']]);
+  const q = Q('inverse', 'workers', { text: `${k1} ${wf} ${vf} en ${v1} ${uf}. Combien ${uf === 'h' ? 'd’heures' : uf === 'min' ? 'de minutes' : 'de jours'} pour ${k2} ${wf} ?`, textEn: `${k1} ${we} ${ve} in ${v1} ${ue}. How many ${ue === 'h' ? 'hours' : ue === 'min' ? 'minutes' : 'days'} for ${k2} ${we}?`, answer: ans,
+    tip: { fr: 'Plus de pilotes, moins de temps : le produit reste le même.', en: 'More pilots, less time: the product stays the same.' }, steps: [`${k1} × ${v1} = ${prod}`, `${prod} ÷ ${k2} = ${ans} ${fr ? uf : ue}`], check: `${ans} ${fr ? uf : ue}` });
   return numQ(q, [(v1 * k2) / k1, v1 + k1 - k2, v1 * k2, ans + 1].filter(v => Number.isInteger(v) && v > 0), 1);
 }
 
@@ -693,6 +702,17 @@ export function countQuestion(year = 7, tier = 1, country = 'quebec', lang = 'fr
     const q = Q('count', form, { text: `On lance une pièce ${n} fois. Combien de résultats possibles ?`, textEn: `A coin is tossed ${n} times. How many possible outcomes?`, answer: ans, tip: TIP,
       steps: [`${Array(n).fill(2).join(' × ')} = ${ans}`], check: String(ans), figure: n <= 3 ? { kind: 'tree', levels: Array(n).fill(fr ? ['P', 'F'] : ['H', 'T']) } : undefined });
     return numQ(q, [2 * n, n * n, ans + 2, n + 2], 1);
+  }
+  if (form === 'menu' && Math.random() < 0.5) {
+    const [kind, a, b, c] = pick([['outfit', rnd(2, 5), rnd(2, 4), rnd(2, 3)], ['code', 10, 10, 10], ['letters', 26, 26, 1], ['plane', rnd(3, 6), rnd(2, 5), 1], ['digits2', 9, 10, 1]]);
+    const ans = a * b * c;
+    const T = { outfit: [`${a} chandails, ${b} pantalons et ${c} casquettes. Combien de tenues différentes ?`, `${a} sweaters, ${b} pants and ${c} caps. How many different outfits?`],
+      code: ['Un cadenas a un code de 3 chiffres (0 à 9). Combien de codes possibles ?', 'A lock has a 3-digit code (0 to 9). How many possible codes?'],
+      letters: ['Un code de 2 lettres (A à Z). Combien de codes possibles ?', 'A code of 2 letters (A to Z). How many possible codes?'],
+      plane: [`On choisit un avion parmi ${a} et une couleur parmi ${b}. Combien de choix ?`, `You pick a plane out of ${a} and a colour out of ${b}. How many choices?`],
+      digits2: ['Combien y a-t-il de nombres à 2 chiffres (de 10 à 99) ?', 'How many 2-digit numbers are there (10 to 99)?'] }[kind];
+    const q = Q('count', 'mult', { text: T[0], textEn: T[1], answer: ans, tip: TIP, steps: [`${[a, b, c].filter(v => v > 1).join(' × ')} = ${ans}`], check: String(ans) });
+    return numQ(q, [a + b + c, ans - 1, a * b, ans + a].filter(v => v > 0 && v !== ans), 1);
   }
   if (form === 'menu') {
     const a = rnd(2, 4), b = rnd(2, 4), c = t === 2 ? rnd(2, 3) : 1, ans = a * b * c;
