@@ -1,5 +1,6 @@
-// MYSTERY BOXES (plan validated 2026-12-06): a spinning box floats in the sky
-// above the question panel. A correct answer sends a missile to it ("the box
+// MYSTERY BOXES (plan validated 2026-12-06): a spinning box sits on the map
+// like a coin and comes down with the scenery above the question panel. Only
+// a missile opens it. A correct answer sends a missile to it ("the box
 // first": the first missile of the shooting window flies to the box, the
 // other shots stay free); the box bursts and gives one of 10 timed items.
 // Never bought: earned only by playing. No item gives an answer, skips a
@@ -16,7 +17,7 @@ import { spawnExplosion, spawnMissileExplosion } from './particles.js';
 
 const FPS = 60;
 const SPIN_FPS = 12;                 // sprite frames per second
-const BOX_LIFE = 270;                // frames of play (not counting questions) before it leaves
+const SCROLL = 1.05;                 // px per frame: how fast the scenery (and the map coins) comes down
 const REVEAL_FRAMES = 100;           // the item turns twice (20 frames at 12 fps)
 const FLY_FRAMES = 26;               // then flies to the HUD
 const RAINBOW = ['#ff5fa2', '#ffb13b', '#ffe14d', '#5ee87a', '#4cc9ff', '#9b7bff'];
@@ -123,10 +124,12 @@ export const mysteryBusy = () => !!(S && (S.box || S.reveal));
 export function spawnMysteryBox(cw, skyTop, skyBottom) {
   if (!S || S.box || S.reveal) return false;
   const size = Math.round(Math.max(48, Math.min(84, cw * 0.13)) / 16) * 16;
-  const fromLeft = Math.random() < 0.5;
-  const y = skyTop + (skyBottom - skyTop) * (0.25 + Math.random() * 0.35);
-  // it pops in near one side and floats across
-  S.box = { x: fromLeft ? size * 0.9 : cw - size * 0.9, y, baseY: y, vx: (fromLeft ? 1 : -1) * Math.max(0.7, cw / 700), phase: Math.random() * 6, life: BOX_LIFE, t: 0, size, entering: false };
+  // Like a map coin: it sits still on the map and comes down from the top
+  // of the screen with the scenery as the plane flies on. Only a missile
+  // opens it (flying into it does nothing).
+  const margin = Math.max(size, Math.min(90, cw * 0.14));
+  const x = margin + Math.random() * Math.max(1, cw - margin * 2);
+  S.box = { x, y: -size * 0.6, t: 0, size };
   return true;
 }
 
@@ -327,20 +330,9 @@ export function updateMystery(step, env) {
   const b = S.box;
   if (b) {
     b.t += step;
-    if (!env.paused) b.life -= step;   // the box waits while the question is being answered
-    b.phase += 0.03 * step;
-    b.x += b.vx * step;
-    const m = b.size * 0.7;
-    if (b.entering && b.x > m && b.x < env.width - m) b.entering = false;
-    if (!b.entering && b.life > 0) {
-      if (b.x < m) { b.x = m; b.vx = Math.abs(b.vx); }
-      if (b.x > env.width - m) { b.x = env.width - m; b.vx = -Math.abs(b.vx); }
-    }
-    // keep it in the sky above the panel
-    const lo = env.skyTop + b.size * 0.6, hi = Math.max(lo, env.skyBottom - b.size * 0.7);
-    b.baseY = Math.max(lo, Math.min(hi, b.baseY));
-    b.y = b.baseY + Math.sin(b.phase * 2.1) * b.size * 0.18;
-    if (b.life <= 0 && (b.x < -b.size * 1.5 || b.x > env.width + b.size * 1.5)) S.box = null;
+    b.y += SCROLL * step;   // the scenery's speed (the map coins' speed)
+    // gone once it has passed the plane or slid under the question panel
+    if (b.y > env.skyBottom + b.size * 0.8 || b.y > env.player.y + b.size) S.box = null;
   }
   const r = S.reveal;
   if (r) {
@@ -488,8 +480,7 @@ export function drawMystery(ctx, env) {
     const glow = 0.35 + 0.25 * Math.sin(t / 180);
     ctx.save(); ctx.globalAlpha = glow; ctx.fillStyle = S.gentle ? RAINBOW[Math.floor(t / 250) % 6] : '#ffd84d';
     ctx.beginPath(); ctx.arc(b.x, b.y, b.size * 0.6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-    const pop = Math.min(1, b.t / 18), sz = Math.round(b.size * (pop < 1 ? 0.4 + 0.6 * pop + Math.sin(pop * Math.PI) * 0.15 : 1));
-    drawSprite(ctx, 'box', (b.t / FPS) * SPIN_FPS, b.x, b.y, sz);
+    drawSprite(ctx, 'box', (b.t / FPS) * SPIN_FPS, b.x, b.y, b.size);
   }
   // the item coming out, its name, then flying to the HUD
   const r = S.reveal;
@@ -569,7 +560,7 @@ export function stopMystery() {
 // For the tests: what is on screen and in use.
 export function mysteryDebug() {
   if (!S) return null;
-  return { box: S.box ? { x: Math.round(S.box.x), y: Math.round(S.box.y), life: Math.round(S.box.life) } : null,
+  return { box: S.box ? { x: Math.round(S.box.x), y: Math.round(S.box.y) } : null,
     reveal: S.reveal ? { key: S.reveal.key, t: Math.round(S.reveal.t) } : null,
     active: Object.fromEntries(Object.entries(S.active).map(([k, a]) => [k, a.count ?? Math.round(a.left / FPS)])),
     updates: S.updates || 0, paused: S.lastPaused, step: S.lastStep, bolts: S.bolts.length, beams: S.beams.length, queue: S.lightningQueue.length, noSpawn: Math.round(S.noSpawn) };
