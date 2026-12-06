@@ -24,16 +24,16 @@ const RAINBOW = ['#ff5fa2', '#ffb13b', '#ffe14d', '#5ee87a', '#4cc9ff', '#9b7bff
 
 // The 10 items: key, names, chance (%), length (frames, or count).
 export const ITEMS = {
-  shield:    { fr: 'BOUCLIER', en: 'SHIELD', w: 20, frames: 25 * FPS, dFr: 'Bloque le prochain tir', dEn: 'Blocks the next hit' },
-  xp2:       { fr: 'XP ×2', en: 'DOUBLE XP', w: 20, count: 8, dFr: '8 bonnes réponses à XP ×2', dEn: '8 correct answers at double XP' },
-  laser:     { fr: 'TIRS LASER', en: 'LASER SHOTS', w: 10, count: 6, dFr: '6 bonnes réponses : un rayon laser', dEn: '6 correct answers: a laser beam' },
-  jam:       { fr: 'BROUILLAGE RADAR', en: 'RADAR JAMMING', w: 9, frames: 18 * FPS, dFr: 'Les ennemis ne te trouvent plus', dEn: 'The enemies lose track of you' },
-  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 9, frames: 15 * FPS, dFr: 'Les ennemis proches brûlent', dEn: 'Nearby enemies burn' },
-  flares:    { fr: 'LEURRES', en: 'FLARES', w: 9, frames: 18 * FPS, dFr: 'Les missiles ennemis sont trompés', dEn: 'Enemy missiles are fooled' },
-  second:    { fr: 'SECONDE CHANCE', en: 'SECOND CHANCE', w: 9, count: 1, dFr: 'Ta prochaine erreur est pardonnée', dEn: 'Your next mistake is forgiven' },
-  life:      { fr: 'VIE SUPPLÉMENTAIRE', en: 'EXTRA LIFE', w: 6, dFr: '+1 cœur', dEn: '+1 heart' },
-  lightning: { fr: 'ÉCLAIR', en: 'LIGHTNING', w: 6, dFr: 'Chaque ennemi est foudroyé', dEn: 'Every enemy is struck' },
-  bomb:      { fr: 'BOMBE NUCLÉAIRE', en: 'NUKE', w: 2, kidFr: 'MÉGA-BOMBE', kidEn: 'MEGA BOMB', dFr: 'Tout explose !', dEn: 'Everything blows up!' },
+  shield:    { fr: 'BOUCLIER', en: 'SHIELD', w: 14, frames: 25 * FPS, dFr: 'Bloque le prochain tir', dEn: 'Blocks the next hit' },
+  xp2:       { fr: 'XP ×2', en: 'DOUBLE XP', w: 7, count: 8, dFr: '8 bonnes réponses à XP ×2', dEn: '8 correct answers at double XP' },
+  laser:     { fr: 'TIRS LASER', en: 'LASER SHOTS', w: 12, count: 6, dFr: '6 bonnes réponses : un rayon laser', dEn: '6 correct answers: a laser beam' },
+  jam:       { fr: 'BROUILLAGE RADAR', en: 'RADAR JAMMING', w: 11, frames: 18 * FPS, dFr: 'Les ennemis ne te trouvent plus', dEn: 'The enemies lose track of you' },
+  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 11, frames: 15 * FPS, dFr: 'Les ennemis proches brûlent', dEn: 'Nearby enemies burn' },
+  flares:    { fr: 'LEURRES', en: 'FLARES', w: 11, frames: 18 * FPS, dFr: 'Les missiles ennemis sont trompés', dEn: 'Enemy missiles are fooled' },
+  second:    { fr: 'SECONDE CHANCE', en: 'SECOND CHANCE', w: 10, count: 1, dFr: 'Ta prochaine erreur est pardonnée', dEn: 'Your next mistake is forgiven' },
+  life:      { fr: 'VIE SUPPLÉMENTAIRE', en: 'EXTRA LIFE', w: 9, dFr: '+1 cœur', dEn: '+1 heart' },
+  lightning: { fr: 'ÉCLAIR', en: 'LIGHTNING', w: 10, dFr: 'Chaque ennemi est foudroyé', dEn: 'Every enemy is struck' },
+  bomb:      { fr: 'BOMBE NUCLÉAIRE', en: 'NUKE', w: 5, kidFr: 'MÉGA-BOMBE', kidEn: 'MEGA BOMB', dFr: 'Tout explose !', dEn: 'Everything blows up!' },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
 // Names the test URL accepts (?boite=1&item=eclair).
@@ -65,6 +65,7 @@ let S = null;
 function fresh() {
   return {
     box: null,            // { x, y, vx, phase, life, t, size }
+    item: null,           // { key, x, y, t, size }: the item out of the box, to pick up
     reveal: null,         // { key, x, y, t, fromX, fromY, ally }
     active: {},           // key -> { left (frames) | count }
     beams: [], bolts: [], flares: [], pops: [], sparks: [],
@@ -119,11 +120,11 @@ export function rollItem({ livesFull = false, nukeBusy = false } = {}) {
 // ── The box ────────────────────────────────────────────────────────────────
 export const mysteryBoxVisible = () => !!(S?.box && !S.box.opened);
 export function mysteryBoxTarget() { return mysteryBoxVisible() ? { x: S.box.x, y: S.box.y } : null; }
-export const mysteryBusy = () => !!(S && (S.box || S.reveal));
+export const mysteryBusy = () => !!(S && (S.box || S.item || S.reveal));
 
 // A new box flies in from one side of the sky.
 export function spawnMysteryBox(cw, skyTop, skyBottom, coinSize = 32) {
-  if (!S || S.box || S.reveal) return false;
+  if (!S || S.box || S.item || S.reveal) return false;
   const size = coinSize;   // the size of a map coin
   // Like a map coin: it sits still on the map and comes down from the top
   // of the screen with the scenery as the plane flies on. Only a missile
@@ -153,9 +154,15 @@ function openBox(key, ally = false) {
     SFX.airdropBreak?.();
   }
   S.box = null;
-  S.reveal = { key, x, y, t: 0, ally };
+  // The item comes out where the box was and comes down with the scenery
+  // like a map coin: the plane has to fly into it to get it.
+  S.item = { key, x, y, t: 0, size: b ? b.size : 32 };
+}
+// The plane picked the item up: its card shows, then it starts.
+function collectItem(key, ally = false) {
+  S.reveal = { key, t: 0, ally };
   showBanner(key, ally);
-  setTimeout(() => SFX.airdropPickup?.(), 120);
+  SFX.airdropPickup?.();
 }
 // The teammate opened a box with a team item (online co-op): it shows here too.
 export function allyItem(key, cw, skyTop, skyBottom) {
@@ -336,8 +343,18 @@ export function updateMystery(step, env) {
   if (b) {
     b.t += step;
     b.y += SCROLL * step;   // the scenery's speed (the map coins' speed)
-    // gone once it has passed the plane or slid under the question panel
-    if (b.y > env.skyBottom + b.size * 0.8 || b.y > env.player.y + b.size) S.box = null;
+    // like a map coin: it slides on down until it has left the screen
+    if (b.y > env.height + b.size) S.box = null;
+  }
+  const it = S.item;
+  if (it) {
+    it.t += step;
+    it.y += SCROLL * step;
+    const p = env.player;
+    const reach = Math.max(24, env.playerSize * 0.38) + it.size * 0.6;   // the coins' pick-up reach, a bit wider
+    const dx = it.x - p.x, dy = it.y - p.y;
+    if (it.t > 12 && dx * dx + dy * dy <= reach * reach) { S.item = null; collectItem(it.key); }
+    else if (it.y > env.height + it.size) S.item = null;   // missed: gone off the screen
   }
   const r = S.reveal;
   if (r) {
@@ -486,6 +503,15 @@ export function drawMystery(ctx, env) {
   if (b) {
     drawSprite(ctx, 'box', (b.t / FPS) * SPIN_FPS, b.x, b.y, b.size);
   }
+  // the item out of the box, waiting to be picked up: it pops out a little
+  // bigger, then turns on itself and bobs gently while it comes down
+  const it = S.item;
+  if (it) {
+    const pop = it.t < 14 ? 0.5 + 0.7 * (it.t / 14) : 1.2 - 0.1 * Math.min(1, (it.t - 14) / 10);
+    const bob = Math.sin(it.t * 0.09) * 3;
+    if (S.gentle && Math.floor(it.t) % 6 === 0) S.sparks.push({ x: it.x + (Math.random() - 0.5) * it.size, y: it.y + (Math.random() - 0.5) * it.size, vx: 0, vy: -0.4, t: 0, life: 18, c: RAINBOW[Math.floor(Math.random() * 6)] });
+    drawSprite(ctx, it.key, (it.t / FPS) * SPIN_FPS, it.x, it.y + bob, Math.round(it.size * pop));
+  }
 }
 
 // ── The item's card (JexonGo UI: the yellow card with the orange border) ───
@@ -549,6 +575,7 @@ export function stopMystery() {
 export function mysteryDebug() {
   if (!S) return null;
   return { box: S.box ? { x: Math.round(S.box.x), y: Math.round(S.box.y) } : null,
+    item: S.item ? { key: S.item.key, x: Math.round(S.item.x), y: Math.round(S.item.y) } : null,
     reveal: S.reveal ? { key: S.reveal.key, t: Math.round(S.reveal.t) } : null,
     active: Object.fromEntries(Object.entries(S.active).map(([k, a]) => [k, a.count ?? Math.round(a.left / FPS)])),
     updates: S.updates || 0, paused: S.lastPaused, step: S.lastStep, bolts: S.bolts.length, beams: S.beams.length, queue: S.lightningQueue.length, noSpawn: Math.round(S.noSpawn) };

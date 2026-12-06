@@ -5377,7 +5377,7 @@ function mysteryEnv() {
   const ps = getPlayerSize(), sky = mysterySky();
   const k = canvas.height / Math.max(1, canvas.clientHeight || canvas.height);
   return {
-    width: canvas.width, ...sky, player: G.player, playerSize: ps,
+    width: canvas.width, height: canvas.height, ...sky, player: G.player, playerSize: ps,
     paused: answeringQuestion() || _correctionWaiting,
     hudX: 34 * k, hudY: 150 * k,
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
