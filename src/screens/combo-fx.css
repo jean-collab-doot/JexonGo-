@@ -257,3 +257,11 @@ html body #s-result .rs-actions {
   padding-top: 14px; padding-bottom: max(8px, env(safe-area-inset-bottom));
   background: linear-gradient(to bottom, rgba(255, 194, 26, 0), var(--jx-yellow, #FFC21A) 34%);
 }
+/* Every block of the card keeps its full height: when the card was taller
+   than the screen, the blocks were squeezed (flex-shrink) and their content
+   spilled out, so the REVOIR MES ERREURS button ended up under REJOUER even
+   with the card scrolled to the bottom. Now the card grows and scrolls
+   (the page used to stretch it to exactly the screen height; min-height
+   still makes it fill the screen when it is short). */
+html body #s-result .rs-wrap { align-items: flex-start; }
+html body #s-result .rs-card > * { flex-shrink: 0; }
