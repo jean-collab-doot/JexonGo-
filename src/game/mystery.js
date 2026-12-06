@@ -24,16 +24,16 @@ const RAINBOW = ['#ff5fa2', '#ffb13b', '#ffe14d', '#5ee87a', '#4cc9ff', '#9b7bff
 
 // The 10 items: key, names, chance (%), length (frames, or count).
 export const ITEMS = {
-  shield:    { fr: 'BOUCLIER', en: 'SHIELD', w: 20, frames: 8 * FPS },
-  xp2:       { fr: 'XP ×2', en: 'DOUBLE XP', w: 20, count: 5 },
-  laser:     { fr: 'TIRS LASER', en: 'LASER SHOTS', w: 10, frames: 10 * FPS },
-  jam:       { fr: 'BROUILLAGE RADAR', en: 'RADAR JAMMING', w: 9, frames: 10 * FPS },
-  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 9, frames: 6 * FPS },
-  flares:    { fr: 'LEURRES', en: 'FLARES', w: 9, frames: 8 * FPS },
-  second:    { fr: 'SECONDE CHANCE', en: 'SECOND CHANCE', w: 9, count: 1 },
-  life:      { fr: 'VIE SUPPLÉMENTAIRE', en: 'EXTRA LIFE', w: 6 },
-  lightning: { fr: 'ÉCLAIR', en: 'LIGHTNING', w: 6 },
-  bomb:      { fr: 'BOMBE NUCLÉAIRE', en: 'NUKE', w: 2, kidFr: 'MÉGA-BOMBE', kidEn: 'MEGA BOMB' },
+  shield:    { fr: 'BOUCLIER', en: 'SHIELD', w: 20, frames: 25 * FPS, dFr: 'Bloque le prochain tir', dEn: 'Blocks the next hit' },
+  xp2:       { fr: 'XP ×2', en: 'DOUBLE XP', w: 20, count: 8, dFr: '8 bonnes réponses à XP ×2', dEn: '8 correct answers at double XP' },
+  laser:     { fr: 'TIRS LASER', en: 'LASER SHOTS', w: 10, count: 6, dFr: '6 bonnes réponses : un rayon laser', dEn: '6 correct answers: a laser beam' },
+  jam:       { fr: 'BROUILLAGE RADAR', en: 'RADAR JAMMING', w: 9, frames: 18 * FPS, dFr: 'Les ennemis ne te trouvent plus', dEn: 'The enemies lose track of you' },
+  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 9, frames: 15 * FPS, dFr: 'Les ennemis proches brûlent', dEn: 'Nearby enemies burn' },
+  flares:    { fr: 'LEURRES', en: 'FLARES', w: 9, frames: 18 * FPS, dFr: 'Les missiles ennemis sont trompés', dEn: 'Enemy missiles are fooled' },
+  second:    { fr: 'SECONDE CHANCE', en: 'SECOND CHANCE', w: 9, count: 1, dFr: 'Ta prochaine erreur est pardonnée', dEn: 'Your next mistake is forgiven' },
+  life:      { fr: 'VIE SUPPLÉMENTAIRE', en: 'EXTRA LIFE', w: 6, dFr: '+1 cœur', dEn: '+1 heart' },
+  lightning: { fr: 'ÉCLAIR', en: 'LIGHTNING', w: 6, dFr: 'Chaque ennemi est foudroyé', dEn: 'Every enemy is struck' },
+  bomb:      { fr: 'BOMBE NUCLÉAIRE', en: 'NUKE', w: 2, kidFr: 'MÉGA-BOMBE', kidEn: 'MEGA BOMB', dFr: 'Tout explose !', dEn: 'Everything blows up!' },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
 // Names the test URL accepts (?boite=1&item=eclair).
@@ -76,6 +76,7 @@ function fresh() {
 }
 export function resetMystery({ gentle = false, lang = 'fr' } = {}) {
   endJam();
+  if (typeof document !== 'undefined') hideBanner();
   S = fresh();
   S.gentle = gentle;
   S.lang = lang;
@@ -121,9 +122,9 @@ export function mysteryBoxTarget() { return mysteryBoxVisible() ? { x: S.box.x, 
 export const mysteryBusy = () => !!(S && (S.box || S.reveal));
 
 // A new box flies in from one side of the sky.
-export function spawnMysteryBox(cw, skyTop, skyBottom) {
+export function spawnMysteryBox(cw, skyTop, skyBottom, coinSize = 32) {
   if (!S || S.box || S.reveal) return false;
-  const size = Math.round(Math.max(48, Math.min(84, cw * 0.13)) / 16) * 16;
+  const size = coinSize;   // the size of a map coin
   // Like a map coin: it sits still on the map and comes down from the top
   // of the screen with the scenery as the plane flies on. Only a missile
   // opens it (flying into it does nothing).
@@ -137,7 +138,7 @@ export function spawnMysteryBox(cw, skyTop, skyBottom) {
 export function hitMysteryBox(missile, roll) {
   const b = S?.box;
   if (!b || b.opened) return false;
-  const r = b.size * 0.62;
+  const r = Math.max(26, b.size * 0.8);   // small like a coin: a little help to hit it
   const dx = missile.x - b.x, dy = missile.y - b.y;
   if (dx * dx + dy * dy > r * r) return false;
   openBox(roll());
@@ -153,12 +154,14 @@ function openBox(key, ally = false) {
   }
   S.box = null;
   S.reveal = { key, x, y, t: 0, ally };
+  showBanner(key, ally);
   setTimeout(() => SFX.airdropPickup?.(), 120);
 }
 // The teammate opened a box with a team item (online co-op): it shows here too.
 export function allyItem(key, cw, skyTop, skyBottom) {
   if (!S || !TEAM_ITEMS.includes(key) || S.reveal) return false;
   S.reveal = { key, x: cw / 2, y: skyTop + (skyBottom - skyTop) * 0.4, t: REVEAL_FRAMES * 0.4, ally: true };
+  showBanner(key, true);
   SFX.airdropPickup?.();
   return true;
 }
@@ -175,7 +178,7 @@ function activate(key, env) {
   if (key === 'lightning') {
     S.lightningQueue = G.enemies.filter(e => e.active && !e.turncoat).sort((a, b) => a.x - b.x);
     S.lightningGap = 0;
-    S.noSpawn = 5 * FPS;
+    S.noSpawn = 8 * FPS;
     SFX.thunder?.();
     return;
   }
@@ -211,7 +214,8 @@ export function mysteryTakeDoubleXp() {
 // its line.
 export function mysteryOnCorrect(env) {
   if (!S || !itemActive('laser')) return;
-  const p = env.player, half = Math.max(26, env.playerSize * 0.42);
+  S.active.laser.count--;
+  const p = env.player, half = Math.max(40, env.playerSize * 0.6);
   for (const e of G.enemies) {
     if (!e.active || e.turncoat || e.y > p.y) continue;
     const reach = half + env.enemySize(e) * 0.35;
@@ -273,17 +277,17 @@ function endJam() {
 // Blowtorch: a ring of flames around the plane and a jet upward every 1.5 s;
 // the enemies they touch burn for 1 s, then explode.
 function torchStep(step, env) {
-  const p = env.player, ring = env.playerSize * 1.1;
+  const p = env.player, ring = env.playerSize * 1.7;
   S.torchT += step;
   S.jetT += step;
-  const jetOn = (S.jetT % 90) < 24;
-  const jetTop = p.y - Math.max(120, (p.y - env.skyTop) * 0.4);
+  const jetOn = (S.jetT % 60) < 30;
+  const jetTop = env.skyTop - 40;   // the jet reaches the top of the sky
   for (const e of G.enemies) {
     if (!e.active || e.turncoat || e.mysBurn) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y);
     const inRing = d < ring + env.enemySize(e) * 0.3;
     const inJet = jetOn && e.y < p.y && e.y > jetTop && Math.abs(e.x - p.x) < env.playerSize * 0.4 + env.enemySize(e) * 0.3;
-    if (inRing || inJet) e.mysBurn = e.type === 'boss' ? -1 : 60;
+    if (inRing || inJet) e.mysBurn = e.type === 'boss' ? -1 : 36;
     if (e.mysBurn === -1) { env.kill(e, 1, 'fire'); e.mysBurn = 0; }
   }
 }
@@ -316,6 +320,7 @@ function flareStep(step, env) {
     m.vx += ((best.x - m.x) / d * sp - m.vx) * Math.min(1, 0.18 * step);
     m.vy += ((best.y - m.y) / d * sp - m.vy) * Math.min(1, 0.18 * step);
     m.homing = false;
+    if (m.type === 'enemy-homing') m.type = 'enemy-lured';   // the game no longer steers it at the plane
   }
 }
 
@@ -337,7 +342,9 @@ export function updateMystery(step, env) {
   const r = S.reveal;
   if (r) {
     r.t += step;
+    if (r.t >= REVEAL_FRAMES && !r.leaving) { r.leaving = true; leaveBanner(); }
     if (r.t >= REVEAL_FRAMES + FLY_FRAMES) {
+      hideBanner();
       S.reveal = null;
       activate(r.key, env);
       env.onActivate?.(r.key, r.ally);
@@ -434,13 +441,13 @@ export function drawMystery(ctx, env) {
   }
   // blowtorch ring and jet
   if (itemActive('torch')) {
-    const p = env.player, ring = env.playerSize * 1.1;
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2 + S.torchT * 0.05, rr = ring * (0.88 + Math.random() * 0.2);
+    const p = env.player, ring = env.playerSize * 1.7;
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + S.torchT * 0.05, rr = ring * (0.88 + Math.random() * 0.2);
       px(ctx, p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr, 9 + (i % 3) * 3, flameColor());
     }
-    if ((S.jetT % 90) < 24) {
-      const top = p.y - Math.max(120, (p.y - env.skyTop) * 0.4);
+    if ((S.jetT % 60) < 30) {
+      const top = env.skyTop - 40;
       for (let y = p.y - env.playerSize * 0.5; y > top; y -= 6) px(ctx, p.x + (Math.random() - 0.5) * env.playerSize * 0.5, y, 11, flameColor());
     }
   }
@@ -477,50 +484,30 @@ export function drawMystery(ctx, env) {
   // the box
   const b = S.box;
   if (b) {
-    const glow = 0.35 + 0.25 * Math.sin(t / 180);
-    ctx.save(); ctx.globalAlpha = glow; ctx.fillStyle = S.gentle ? RAINBOW[Math.floor(t / 250) % 6] : '#ffd84d';
-    ctx.beginPath(); ctx.arc(b.x, b.y, b.size * 0.6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     drawSprite(ctx, 'box', (b.t / FPS) * SPIN_FPS, b.x, b.y, b.size);
   }
-  // the item coming out, its name, then flying to the HUD
-  const r = S.reveal;
-  if (r) {
-    const fr = S.lang === 'fr';
-    const cx = env.width / 2, cy = env.skyTop + (env.skyBottom - env.skyTop) * 0.42;
-    let x, y, size;
-    const big = Math.round(Math.max(64, Math.min(128, env.width * 0.2)) / 32) * 32;
-    if (r.t < REVEAL_FRAMES) {
-      const k = Math.min(1, r.t / 30), e = 1 - (1 - k) ** 3;
-      x = r.x + (cx - r.x) * e; y = r.y + (cy - r.y) * e; size = Math.round(32 + (big - 32) * e);
-    } else {
-      const k = (r.t - REVEAL_FRAMES) / FLY_FRAMES, e = k * k;
-      x = cx + (env.hudX - cx) * e; y = cy + (env.hudY - cy) * e; size = Math.max(24, Math.round(big * (1 - e * 0.7)));
-    }
-    if (r.t < REVEAL_FRAMES) {
-      ctx.save(); ctx.globalAlpha = 0.5; ctx.fillStyle = S.gentle ? RAINBOW[Math.floor(r.t / 6) % 6] : '#fff3b0';
-      ctx.beginPath(); ctx.arc(x, y, size * 0.72, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-      if (S.gentle && r.t % 4 < 1) burst(x, y, '#fff');
-    }
-    drawSprite(ctx, r.key, (r.t / FPS) * SPIN_FPS, x, y, size);
-    if (r.t < REVEAL_FRAMES + 6) {
-      const name = (r.ally ? (fr ? 'ALLIÉ : ' : 'ALLY: ') : '') + itemName(r.key, fr);
-      const fs = Math.round(Math.max(22, Math.min(44, env.width * 0.075)));
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, r.t / 8, (REVEAL_FRAMES + 6 - r.t) / 10);
-      ctx.font = `700 ${fs}px 'Pixelify Sans','Arial Rounded MT Bold',sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(5, fs * 0.22);
-      ctx.strokeStyle = '#5a2a00';
-      const ty = cy - big * 0.62 - 8;
-      const label = fr ? `${name} !` : `${name}!`;
-      ctx.strokeText(label, cx, ty);
-      ctx.fillStyle = S.gentle ? RAINBOW[Math.floor(r.t / 5) % 6] : '#ffe14d';
-      ctx.fillText(label, cx, ty);
-      ctx.restore();
-    }
-  }
 }
+
+// ── The item's card (JexonGo UI: the yellow card with the orange border) ───
+// The item turns in its own picture strip (CSS steps), its name and what it
+// does; then the card slides to the items on the left of the screen.
+function showBanner(key, ally) {
+  const host = typeof document !== 'undefined' ? document.getElementById('s-game') : null;
+  if (!host) return;
+  hideBanner();
+  const fr = S.lang === 'fr', it = ITEMS[key];
+  const el = document.createElement('div');
+  el.id = 'mystery-banner';
+  el.className = `mystery-banner${S.gentle ? ' is-gentle' : ''}`;
+  const name = (ally ? (fr ? 'ALLIÉ : ' : 'ALLY: ') : '') + itemName(key, fr);
+  el.innerHTML = `<span class="mystery-banner-icon" style="background-image:url('/assets/mystery/${key}.png')"></span>`
+    + `<span class="mystery-banner-text"><b></b><small></small></span>`;
+  el.querySelector('b').textContent = name;
+  el.querySelector('small').textContent = fr ? it.dFr : it.dEn;
+  host.appendChild(el);
+}
+function leaveBanner() { document.getElementById('mystery-banner')?.classList.add('is-leaving'); }
+function hideBanner() { document.getElementById('mystery-banner')?.remove(); }
 
 // ── HUD: the items in use, their icon and the time left ────────────────────
 function buildHud() {
@@ -536,7 +523,7 @@ function refreshHud() {
   if (!el) return;
   const list = ITEM_KEYS.filter(itemActive).map(k => {
     const a = S.active[k];
-    const val = a.count ? (k === 'xp2' ? `×${a.count}` : String(a.count)) : `${Math.ceil(a.left / FPS)} s`;
+    const val = a.count ? (k === 'second' ? '1' : `×${a.count}`) : `${Math.ceil(a.left / FPS)} s`;
     return `${k}|${val}`;
   });
   const sig = list.join(',');
@@ -553,6 +540,7 @@ export function clearMysteryHud() {
 }
 export function stopMystery() {
   endJam();
+  hideBanner();
   clearMysteryHud();
   S = null;
 }

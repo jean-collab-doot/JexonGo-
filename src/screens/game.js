@@ -68,9 +68,9 @@ import {
   rollAirdropForLevel, hitAirdrop, airdropOnScreen,
 } from '../game/airdrop.js';
 import {
-  resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy, mysteryBoxTarget,
+  resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy,
   hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryShieldBlock, mysteryUseSecondChance,
-  mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS,
+  mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS, itemActive as mysteryItemActive,
 } from '../game/mystery.js';
 import { trackMission } from '../systems/daily.js';
 import { getPilotGrade } from '../data/pilots.js';
@@ -3686,7 +3686,7 @@ function frame(ts = 0) {
   // Level-based missile guidance strength and homing probability
   // ── Enemies ────────────────────────────────────────────────────────────
   if (tankerHold() || mysteryJamActive()) calmKamikazes(G.enemies);   // refuelling / radar jamming: no kamikaze charges the player
-  updateEnemies(G.enemies.filter(e => !e.turncoat), canvas.width, canvas.height, _frameStep,
+  updateEnemies(G.enemies.filter(e => !e.turncoat && !e.mysJam), canvas.width, canvas.height, _frameStep,   // jammed: moved by game/mystery.js
     activeAircraftAbility().jam ? enemySpeedMultFor : null,
     _stealthActive || G.lives <= 0 || mysteryJamActive() ? null : G.player);
   // Draw regular enemies first and bosses last. Keep G.enemies untouched so
@@ -4017,8 +4017,6 @@ function frame(ts = 0) {
   // ── Enemy missiles (with level-based guidance) ─────────────────────────
   updatePlayerAutoFire(ts || performance.now());
   updateMissiles(G.missiles, missile => {
-    // Mystery box: the box missile (game/mystery.js) only looks for the box.
-    if (missile.toBox) return hitMysteryBox(missile, mysteryRoll);
     for (const enemy of G.enemies) {
       if (!enemy.active || enemy.turncoat) continue;
       const enemyDrawSize = getEnemyDrawSize(enemy);
@@ -4060,9 +4058,9 @@ function frame(ts = 0) {
     }
     if (hitMysteryBox(missile, mysteryRoll)) return true;
     return hitAirdrop(missile);
-  }, _frameStep, withBoxTarget((activeAircraftAbility().homing || homingUpgradeOwned() || coopBotAbility()?.homing)
+  }, _frameStep, (activeAircraftAbility().homing || homingUpgradeOwned() || coopBotAbility()?.homing)
     ? m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : nearestEnemyAheadOf(m))
-    : m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : null)),
+    : m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : null),
   // A homing missile with no aircraft left to chase blows itself up.
   m => spawnMissileExplosion(G.particles, m.x, m.y, m.type || 'default', 10));
   drawMissiles(ctx, G.missiles, false);
@@ -4105,6 +4103,12 @@ function frame(ts = 0) {
     }
     if (m.y > canvas.height + 40 || m.y < -80 || m.x < -60 || m.x > canvas.width + 60) {
       G.enemyMissiles.splice(i, 1); continue;
+    }
+    // Mystery box flares: a shot close to the plane is caught by a decoy.
+    if (mysteryFlaresActive() && dx * dx + dy * dy < (getPlayerSize() * 1.4) ** 2) {
+      spawnExplosion(G.particles, m.x, m.y, '#ffb13b', 8);
+      G.enemyMissiles.splice(i, 1);
+      continue;
     }
     if (m.type === 'enemy-homing') steerHomingMissile(m);
     m.x += m.vx * _frameStep;
@@ -5386,6 +5390,7 @@ function mysteryEnv() {
     },
   };
 }
+const mysteryFlaresActive = () => _mysteryOn && mysteryItemActive('flares');
 function mysteryRoll() {
   return rollItem({
     livesFull: (G.lives || 0) >= _maxLives || _godMode || (G.practiceMode && !G.practiceHearts),
@@ -5403,28 +5408,17 @@ function maybeSpawnMystery() {
   const lastQuestion = !levelCfg?.isBossLevel && !_endless && !G.practiceMode && idx >= (levelCfg?.questionCount || 10) - 1;
   if (_mysteryOwed <= 0 || lastQuestion || mysteryBusy() || tankerOnScreen() || airdropOnScreen()) return;
   const sky = mysterySky();
-  if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom)) _mysteryOwed--;
+  if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize())) _mysteryOwed--;
 }
 // Test version only: key B.
 function forceMysteryBox() {
   if (!_mysteryOn || mysteryBusy()) return;
   const sky = mysterySky();
-  spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom);
+  spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize());
 }
-// "The box first": after a correct answer, one missile flies to the box.
-function launchBoxMissile() {
-  const t = _mysteryOn ? mysteryBoxTarget() : null;
-  if (!t) return;
-  const m = createMissile(G.player.x, G.player.y - getPlayerSize() * 0.4, t.x, t.y, 9 * MISSILE_SPEED_SCALE, null, '#ffd84d', 1, true);
-  m.toBox = true;
-  m.fromPlayer = true;
-  m.type = 'default';
-  G.missiles.push(m);
-  SFX.missile?.('missile');
-}
-// Homing: the box missile follows the box, the others keep their target.
-function withBoxTarget(find) {
-  return m => (m.toBox ? mysteryBoxTarget() : find(m));
+// The size of a map coin (32 / 48: whole pixel steps of the 32 px picture).
+function mysteryBoxSize() {
+  return isTouchMobile() ? 32 : 48;
 }
 
 function launchNuke({ spareBosses = false } = {}) {
@@ -6624,7 +6618,6 @@ function handleAnswer(choice, btn) {
       _shootingWindowUntil = now + GOOD_ANSWER_SHOOTING_WINDOW_MS;
       startAimLesson(now);   // tutorial: first 2 shots teach how to aim
       firePlayerShootingPlan();
-      launchBoxMissile();   // mystery box on screen: the first missile goes to it
       if (_mysteryOn) mysteryOnCorrect(mysteryEnv());   // laser item
       _nextPlayerShotAt = now + cadenceMs;
     }

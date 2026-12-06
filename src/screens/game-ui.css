@@ -514,19 +514,61 @@ html body #s-game .typed-keypad.has-minus { grid-template-columns: repeat(7, 1fr
 html body #s-game .typed-keypad.has-minus .typed-ok { grid-column: span 2; }
 html body #s-game .typed-key.typed-neg { font-family: 'Arial Rounded MT Bold', 'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif !important; font-weight: 900; font-size: clamp(30px, 8.5vw, 40px) !important; line-height: 1; }
 
-/* Mystery box items in use (game/mystery.js): icon and time left, top left. */
+/* Mystery box items in use (game/mystery.js): JexonGo HUD pills (dark with
+   the yellow border, like the target meter), icon and time left, top left. */
 html body #s-game .mystery-hud {
   position: absolute; z-index: 12; pointer-events: none;
-  top: calc(env(safe-area-inset-top, 0px) + 128px); left: 12px;
+  top: calc(env(safe-area-inset-top, 0px) + 128px); left: 10px;
   display: flex; flex-direction: column; gap: 6px;
 }
 html body #s-game .mystery-hud-item {
-  display: flex; align-items: center; gap: 4px; padding: 3px 7px 3px 3px;
-  background: rgba(16, 24, 47, .82); border: 2px solid var(--jx-orange, #F08A12); border-radius: 10px;
-  color: #fff; font: 800 13px/1 'Arial Rounded MT Bold', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 4px;
+  background: #10182F; border: 3px solid var(--jx-yellow, #FFC21A); border-radius: 14px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+  color: #fff; font: 700 15px/1 var(--jx-font, 'Pixelify Sans', monospace);
+  text-shadow: 2px 2px 0 var(--jx-ink, #5a2a00);
   animation: mysteryIn .35s ease-out;
 }
-html body #s-game .mystery-hud-item.is-gentle { border-color: #ff8ad8; box-shadow: 0 0 10px rgba(255, 138, 216, .55); }
+html body #s-game .mystery-hud-item.is-gentle { border-color: #ff8ad8; }
 html body #s-game .mystery-hud-item img { width: 28px; height: 28px; image-rendering: pixelated; }
+
+/* The item just won: the yellow JexonGo card with the orange border (like
+   the question panel), the item turning in its picture strip, its name and
+   what it does; then it slides to the items on the left. */
+html body #s-game .mystery-banner {
+  position: absolute; z-index: 30; pointer-events: none;
+  left: 50%; top: calc(env(safe-area-inset-top, 0px) + 22%);
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px;
+  width: min(88vw, 400px); padding: 12px 18px 12px 12px;
+  background: var(--jx-yellow, #FFC21A); color: var(--jx-ink, #5a2a00);
+  border: 6px solid var(--jx-orange, #F08A12); border-radius: 22px;
+  box-shadow: 0 6px 0 var(--jx-orange-dk, #B85A00), 0 12px 24px rgba(0, 0, 0, .3);
+  animation: mysteryCardIn .45s cubic-bezier(.2, 1.4, .4, 1);
+}
+html body #s-game .mystery-banner.is-gentle { border-color: #ff8ad8; box-shadow: 0 6px 0 #c0569f, 0 0 22px rgba(255, 138, 216, .6); }
+html body #s-game .mystery-banner-icon {
+  flex: 0 0 64px; width: 64px; height: 64px;
+  background-repeat: no-repeat; background-size: 640px 64px; background-position: 0 0;
+  image-rendering: pixelated;
+  animation: mysterySpin .83s steps(10) infinite;
+}
+html body #s-game .mystery-banner-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html body #s-game .mystery-banner-text b {
+  font: 700 clamp(20px, 6vw, 28px)/1.05 var(--jx-font, 'Pixelify Sans', monospace);
+  color: #fff; text-shadow: 3px 3px 0 var(--jx-ink, #5a2a00); letter-spacing: 1px;
+}
+html body #s-game .mystery-banner-text small {
+  font: 800 clamp(13px, 3.6vw, 16px)/1.25 'Arial Rounded MT Bold', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  color: var(--jx-ink, #5a2a00);
+}
+html body #s-game .mystery-banner.is-leaving {
+  transition: transform .42s ease-in, opacity .42s ease-in;
+  transform: translate(calc(-50% - 38vw), -14vh) scale(.25); opacity: 0;
+}
+@keyframes mysterySpin { to { background-position: -640px 0; } }
+@keyframes mysteryCardIn { from { transform: translateX(-50%) scale(.4); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
 @keyframes mysteryIn { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { html body #s-game .mystery-hud-item { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html body #s-game .mystery-hud-item, html body #s-game .mystery-banner, html body #s-game .mystery-banner-icon { animation: none; }
+}
