@@ -513,3 +513,20 @@ html body #s-game .ctl-ghost-mouse::after { content: "▶"; left: calc(100% + 6p
 html body #s-game .typed-keypad.has-minus { grid-template-columns: repeat(7, 1fr); }
 html body #s-game .typed-keypad.has-minus .typed-ok { grid-column: span 2; }
 html body #s-game .typed-key.typed-neg { font-family: 'Arial Rounded MT Bold', 'Trebuchet MS', 'Segoe UI', system-ui, -apple-system, sans-serif !important; font-weight: 900; font-size: clamp(30px, 8.5vw, 40px) !important; line-height: 1; }
+
+/* Mystery box items in use (game/mystery.js): icon and time left, top left. */
+html body #s-game .mystery-hud {
+  position: absolute; z-index: 12; pointer-events: none;
+  top: calc(env(safe-area-inset-top, 0px) + 128px); left: 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+html body #s-game .mystery-hud-item {
+  display: flex; align-items: center; gap: 4px; padding: 3px 7px 3px 3px;
+  background: rgba(16, 24, 47, .82); border: 2px solid var(--jx-orange, #F08A12); border-radius: 10px;
+  color: #fff; font: 800 13px/1 'Arial Rounded MT Bold', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  animation: mysteryIn .35s ease-out;
+}
+html body #s-game .mystery-hud-item.is-gentle { border-color: #ff8ad8; box-shadow: 0 0 10px rgba(255, 138, 216, .55); }
+html body #s-game .mystery-hud-item img { width: 28px; height: 28px; image-rendering: pixelated; }
+@keyframes mysteryIn { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { html body #s-game .mystery-hud-item { animation: none; } }

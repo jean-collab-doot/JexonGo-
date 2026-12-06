@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync } from 'fs';
 const ASSET_DIRS = [
   'skins', 'music', 'ships', 'enemies', 'fx',
   'chest', 'hangar', 'menu', 'planes', 'pilots', 'Maps',
-  'Badges', 'levels', 'Image intro',
+  'Badges', 'levels', 'Image intro', 'mystery',
 ];
 
 const copyGameAssets = {

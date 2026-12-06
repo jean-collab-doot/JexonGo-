@@ -65,8 +65,13 @@ import { initWeatherFx, drawWeatherFx, windForce, windForceY, windIntensity } fr
 import { WEATHER_TYPES } from '../data/weather.js';
 import {
   initAirdrop, updateAirdrop, drawAirdrop, drawAirdropCarrier, handleAirdropPointer,
-  rollAirdropForLevel, hitAirdrop,
+  rollAirdropForLevel, hitAirdrop, airdropOnScreen,
 } from '../game/airdrop.js';
+import {
+  resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy, mysteryBoxTarget,
+  hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryShieldBlock, mysteryUseSecondChance,
+  mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS,
+} from '../game/mystery.js';
 import { trackMission } from '../systems/daily.js';
 import { getPilotGrade } from '../data/pilots.js';
 import { accent, accentRgba } from '../utils/accent.js';
@@ -2770,6 +2775,8 @@ function onKeyDown(e) {
   if (!FULL_UNLOCK) return;
   _gameCT.set(k, Date.now());
   if (_gameCheatHeld(['y', 'u']))             _toggleGodMode();
+  // Test version only (not jexongo.app): B brings a mystery box now.
+  if (k === 'b' && !/(^|\.)jexongo\.app$/.test(location.hostname)) forceMysteryBox();
   // Test version only (not jexongo.app): R + V brings the tanker now.
   if (_gameCheatHeld(['r', 'v']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
     _gameCT.delete('r'); _gameCT.delete('v');
@@ -3574,7 +3581,7 @@ function frame(ts = 0) {
   );
   // The first boss shot's grace: no new enemies.
   // Tutorial flying lesson: no enemy plane yet.
-  const spawnPaused = bossFirstShotGraceActive || introNoEnemies();
+  const spawnPaused = bossFirstShotGraceActive || introNoEnemies() || mysteryNoSpawn();   // lightning: 5 s with no enemy
   if (!spawnPaused) {
     spawnTimer -= _frameStep;
     // Keep planes coming one after another: an empty sky brings the next wave
@@ -3678,10 +3685,10 @@ function frame(ts = 0) {
 
   // Level-based missile guidance strength and homing probability
   // ── Enemies ────────────────────────────────────────────────────────────
-  if (tankerHold()) calmKamikazes(G.enemies);   // refuelling: no kamikaze charges the player
+  if (tankerHold() || mysteryJamActive()) calmKamikazes(G.enemies);   // refuelling / radar jamming: no kamikaze charges the player
   updateEnemies(G.enemies.filter(e => !e.turncoat), canvas.width, canvas.height, _frameStep,
     activeAircraftAbility().jam ? enemySpeedMultFor : null,
-    _stealthActive || G.lives <= 0 ? null : G.player);
+    _stealthActive || G.lives <= 0 || mysteryJamActive() ? null : G.player);
   // Draw regular enemies first and bosses last. Keep G.enemies untouched so
   // collision, targeting, and spawn logic retain their original data order.
   const layeredEnemies = [
@@ -4010,6 +4017,8 @@ function frame(ts = 0) {
   // ── Enemy missiles (with level-based guidance) ─────────────────────────
   updatePlayerAutoFire(ts || performance.now());
   updateMissiles(G.missiles, missile => {
+    // Mystery box: the box missile (game/mystery.js) only looks for the box.
+    if (missile.toBox) return hitMysteryBox(missile, mysteryRoll);
     for (const enemy of G.enemies) {
       if (!enemy.active || enemy.turncoat) continue;
       const enemyDrawSize = getEnemyDrawSize(enemy);
@@ -4049,10 +4058,11 @@ function frame(ts = 0) {
         return true;
       }
     }
+    if (hitMysteryBox(missile, mysteryRoll)) return true;
     return hitAirdrop(missile);
-  }, _frameStep, (activeAircraftAbility().homing || homingUpgradeOwned() || coopBotAbility()?.homing)
+  }, _frameStep, withBoxTarget((activeAircraftAbility().homing || homingUpgradeOwned() || coopBotAbility()?.homing)
     ? m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : nearestEnemyAheadOf(m))
-    : m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : null),
+    : m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : null)),
   // A homing missile with no aircraft left to chase blows itself up.
   m => spawnMissileExplosion(G.particles, m.x, m.y, m.type || 'default', 10));
   drawMissiles(ctx, G.missiles, false);
@@ -4189,6 +4199,7 @@ function frame(ts = 0) {
     updateLivesHUD();
   }
   drawAirdrop(ctx, canvas.width, canvas.height);
+  if (_mysteryOn) { const menv = mysteryEnv(); updateMystery(_frameStep, menv); drawMystery(ctx, menv); }
   updateAndDrawAirSupport(ts || performance.now());
   updateAndDrawCoop(ts || performance.now());
 
@@ -4750,6 +4761,11 @@ function ensureCoopHandlers() {
     if (_spectating) updateSpectatorBanner(Math.max(0, Math.min(COOP_HEAL_ANSWERS, msg.heal | 0)));
   });
   // The teammate answered 3 times for us: back in the game.
+  wsOn('coop_item', msg => {
+    if (!_coop || _coop.mode !== 'online' || !canvas || !_mysteryOn) return;
+    const sky = mysterySky();
+    allyItem(String(msg.item || ''), canvas.width, sky.skyTop, sky.skyBottom);
+  });
   wsOn('coop_revive', () => {
     if (_spectating) reviveFromSpectator();
   });
@@ -5308,6 +5324,109 @@ let _nukeSparesBosses = false;
 let _nukeMissileAnim = 0;
 let _nukeMissileFrom = { x: 0, y: 0 };
 let _nukePendingSweepMs = 0;
+// ── MYSTERY BOXES (game/mystery.js) ──────────────────────────────────────────
+// Boxes per level: 6 in the ocean, 5 in the desert, 4-5 in the city, 4 in the
+// arctic, 3 in space (+1 on boss levels), never fewer than 3. They come on
+// planned questions; one that cannot come (airdrop or tanker on screen, a box
+// already there) comes at the next question. Endless: per wave of 10
+// answers, 3, 3, 2, 2, then 2 / 1 in turn until wave 9, then 1, at the same
+// questions for everyone (fair leaderboard). Free practice: like the ocean.
+// Never in the tutorials.
+let _mysteryOn = false;
+let _mysteryPlan = new Set();
+let _mysteryOwed = 0;
+let _mysteryBlock = 0;
+const MYSTERY_BLOCK = 10;
+
+function mysteryCountFor(block) {
+  if (_endless) { const w = block + 1; return w <= 2 ? 3 : w <= 4 ? 2 : w <= 9 ? (w % 2 ? 2 : 1) : 1; }
+  if (G.practiceMode) return 6;
+  const n = G.currentLevel || 1, biome = Math.min(4, Math.floor((n - 1) / 10));
+  const c = [6, 5, n % 2 ? 5 : 4, 4, 3][biome] + (levelCfg?.isBossLevel ? 1 : 0);
+  return Math.max(3, c);
+}
+// Questions (counted from 0) where a box comes, in one block of 10.
+function mysteryPlanFor(block) {
+  const c = mysteryCountFor(block), set = new Set(), last = MYSTERY_BLOCK - 2;
+  for (let k = 0; k < c; k++) {
+    let i = Math.floor((k + 0.5) * MYSTERY_BLOCK / c);
+    if (!_endless) i += Math.floor(Math.random() * 3) - 1;   // a little chance (not in Endless)
+    i = Math.max(0, Math.min(last, i));
+    while (set.has(block * MYSTERY_BLOCK + i) && i < last) i++;
+    set.add(block * MYSTERY_BLOCK + i);
+  }
+  return set;
+}
+function setupMystery() {
+  setMysteryTestAllowed(FULL_UNLOCK);
+  resetMystery({ gentle: gentleFx(), lang: getLang() });
+  _mysteryOn = !isTutorialActive() && !_guidedRun;
+  _mysteryBlock = 0;
+  _mysteryPlan = _mysteryOn ? mysteryPlanFor(0) : new Set();
+  _mysteryOwed = 0;
+}
+function mysterySky() {
+  const ps = getPlayerSize();
+  return { skyTop: canvas.height * 0.14, skyBottom: Math.max(canvas.height * 0.32, _playerLowerLimitY() - ps * 0.75) };
+}
+function mysteryEnv() {
+  const ps = getPlayerSize(), sky = mysterySky();
+  const k = canvas.height / Math.max(1, canvas.clientHeight || canvas.height);
+  return {
+    width: canvas.width, ...sky, player: G.player, playerSize: ps,
+    paused: answeringQuestion() || _correctionWaiting,
+    hudX: 34 * k, hudY: 150 * k,
+    kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
+    enemySize: getEnemyDrawSize,
+    addLife: () => { G.lives = Math.min(_maxLives, (G.lives || 0) + 1); updateLivesHUD(); SFX.bonusHeart?.(); },
+    nuke: () => launchNuke(),
+    onActivate: (key, ally) => {
+      // online co-op: an item of the whole screen reaches the teammate too
+      if (!ally && TEAM_ITEMS.includes(key) && _coop?.mode === 'online' && !_coop.left) wsSend({ type: 'coop_item', item: key });
+    },
+  };
+}
+function mysteryRoll() {
+  return rollItem({
+    livesFull: (G.lives || 0) >= _maxLives || _godMode || (G.practiceMode && !G.practiceHearts),
+    nukeBusy: _nukeMissileAnim > 0 || _nukeAnim > 0,
+  });
+}
+function maybeSpawnMystery() {
+  if (!_mysteryOn || _spectating) return;
+  const idx = G.questionsAnswered || 0;
+  const block = Math.floor(idx / MYSTERY_BLOCK);
+  // Boss levels, Endless and practice go on past 10 questions: next block.
+  if (block > _mysteryBlock) { _mysteryBlock = block; for (const i of mysteryPlanFor(block)) _mysteryPlan.add(i); }
+  if (_mysteryPlan.has(idx)) { _mysteryPlan.delete(idx); _mysteryOwed++; }
+  if (mysteryForcedEveryQuestion()) _mysteryOwed = Math.max(_mysteryOwed, 1);
+  const lastQuestion = !levelCfg?.isBossLevel && !_endless && !G.practiceMode && idx >= (levelCfg?.questionCount || 10) - 1;
+  if (_mysteryOwed <= 0 || lastQuestion || mysteryBusy() || tankerOnScreen() || airdropOnScreen()) return;
+  const sky = mysterySky();
+  if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom)) _mysteryOwed--;
+}
+// Test version only: key B.
+function forceMysteryBox() {
+  if (!_mysteryOn || mysteryBusy()) return;
+  const sky = mysterySky();
+  spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom);
+}
+// "The box first": after a correct answer, one missile flies to the box.
+function launchBoxMissile() {
+  const t = _mysteryOn ? mysteryBoxTarget() : null;
+  if (!t) return;
+  const m = createMissile(G.player.x, G.player.y - getPlayerSize() * 0.4, t.x, t.y, 9 * MISSILE_SPEED_SCALE, null, '#ffd84d', 1, true);
+  m.toBox = true;
+  m.fromPlayer = true;
+  m.type = 'default';
+  G.missiles.push(m);
+  SFX.missile?.('missile');
+}
+// Homing: the box missile follows the box, the others keep their target.
+function withBoxTarget(find) {
+  return m => (m.toBox ? mysteryBoxTarget() : find(m));
+}
+
 function launchNuke({ spareBosses = false } = {}) {
   if (_nukeMissileAnim > 0 || _nukeAnim > 0) return;   // one bomb at a time
   _nukeSparesBosses = spareBosses;
@@ -5669,6 +5788,8 @@ function onEnemyMissileHit() {
   if (G.lives <= 0 || _invincible > 0) return;
   if (playerImmune()) return;
   if (airdropShieldActive()) return;
+  // Mystery box shield: blocks this one shot.
+  if (mysteryShieldBlock(G.player.x, G.player.y, getPlayerSize())) { _invincible = Math.max(_invincible, 60); return; }
   G.missileHitsReceived = (G.missileHitsReceived || 0) + 1;
   fuelAlerts(hitFuel());   // a hit also costs fuel (game/fuel.js)
   // A hit that empties the tank: that heart is the engine failure too (no
@@ -5721,6 +5842,12 @@ function onEnemyMissileHit() {
 function onEnemyAircraftCollision(enemy) {
   if (!enemy?.active || G.lives <= 0 || _invincible > 0) return;
   if (playerImmune()) return;   // immune (question / 3 s after answering)
+  // Mystery box shield: blocks this collision, the attacker is destroyed.
+  if (mysteryShieldBlock(G.player.x, G.player.y, getPlayerSize())) {
+    if (enemy.type !== 'boss') { enemy.active = false; spawnExplosion(G.particles, enemy.x, enemy.y, enemy.color || '#38bdf8', 20); SFX.explode(); }
+    _invincible = Math.max(_invincible, 60);
+    return;
+  }
   // Airdrop protective bubble: the attacker is destroyed, the player is safe.
   if (airdropShieldActive()) {
     if (enemy.type !== 'boss') {
@@ -5961,6 +6088,7 @@ function nextQuestion() {
       figEl.classList.toggle('hidden', !G.question.figure);
       // a question with a figure: the box grows so the figure can be big
       document.getElementById('question-box')?.classList.toggle('has-figure', !!G.question.figure);
+      maybeSpawnMystery();
     }
     // Negative answers can be typed too (minus key). Decimal answers are
     // choices, except the decimal-number topic (game/decimals.js): its
@@ -6496,6 +6624,8 @@ function handleAnswer(choice, btn) {
       _shootingWindowUntil = now + GOOD_ANSWER_SHOOTING_WINDOW_MS;
       startAimLesson(now);   // tutorial: first 2 shots teach how to aim
       firePlayerShootingPlan();
+      launchBoxMissile();   // mystery box on screen: the first missile goes to it
+      if (_mysteryOn) mysteryOnCorrect(mysteryEnv());   // laser item
       _nextPlayerShotAt = now + cadenceMs;
     }
     G.correctAnswers++;
@@ -6514,7 +6644,8 @@ function handleAnswer(choice, btn) {
     G.questionsAnswered++;
     recordTutorialAnswer(G.question.op, true);
     showTutorialFeedback(true);
-    const answerXp = calcSpeedXP(G.timeLeft, _timerTotal) + (G.likesMath ? 1 : 0);
+    let answerXp = calcSpeedXP(G.timeLeft, _timerTotal) + (G.likesMath ? 1 : 0);
+    if (mysteryTakeDoubleXp()) answerXp *= 2;   // mystery box: XP ×2
     const xpBefore = gameXpBreakdown().total;   // for the callout's "+N EXP"
     G.sessionXP += answerXp;
     G.streak++;
@@ -7073,6 +7204,12 @@ function loseLife({ resumeDelayMs = 900, fromEnemyHit = false } = {}) {
     G.streak = 0;
     updateStreakHUD();
     nextQuestionOrEnd(_sessionId, 900);
+    return;
+  }
+  // Mystery box second chance: this mistake costs no heart (the correction was shown).
+  if (!fromEnemyHit && mysteryUseSecondChance()) {
+    showTutorialNotice(getLang() === 'fr' ? 'SECONDE CHANCE : aucune vie perdue !' : 'SECOND CHANCE: no life lost!', true, 2000);
+    nextQuestionOrEnd(_sessionId, Math.min(resumeDelayMs, 900));
     return;
   }
   if (G.lives <= 0) return;
@@ -8294,6 +8431,7 @@ export function initGame(levelNum, onComplete) {
       initClouds(levelCfg.biome, canvas.width, canvas.height, levelCfg.weather?.id);
       initWeatherFx(levelCfg.weather, canvas.width, canvas.height);
       initAirdrop(airdropSelected, canvas.width, canvas.height);
+      setupMystery();
       if (airdropSelected) preloadSprite('ship-b2').catch(() => {});
       _qboxH = $('question-box').offsetHeight || 180;
       placePlayer();

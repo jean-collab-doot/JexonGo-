@@ -284,6 +284,11 @@ export function handleAirdropPointer(x, y) {
   return false;
 }
 
+// The crate (or its plane) is on screen: no mystery box meanwhile.
+export function airdropOnScreen() {
+  return !!drop && ![AIRDROP_STATE.IDLE, AIRDROP_STATE.DONE].includes(drop.state);
+}
+
 export function hitAirdrop(missile) {
   if (!drop || ![AIRDROP_STATE.DESCEND, AIRDROP_STATE.LANDED].includes(drop.state)) return false;
   const dx = missile.x - drop.x;

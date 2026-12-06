@@ -25,7 +25,7 @@ const JOIN_MAX_MS = 90000;
 // A teammate who leaves the room (phone locked, other app) has this long to
 // come back before "… left the game".
 const PARTNER_GRACE_MS = 12000;
-const RELAYED = new Set(['coop_state', 'coop_shot', 'coop_done', 'coop_revive']);
+const RELAYED = new Set(['coop_state', 'coop_shot', 'coop_done', 'coop_revive', 'coop_item']);
 // Both teammates must run the same version of the game (an old cached copy
 // does not send hearts / spectator state, so the other screen shows them wrong).
 /* global __BUILD_ID__ */
