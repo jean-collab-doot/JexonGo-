@@ -263,6 +263,7 @@ function fizzle(m) {
   spawnExplosion(G.particles, m.x, m.y, '#9fd8ff', 4);
 }
 function burst(x, y, color) {
+  if (S.gentle) spawnExplosion(G.particles, x, y, color, 10);   // JexonGo's kid burst (glitter)
   for (let i = 0; i < 14; i++) {
     const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 2.5;
     S.sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: 30 + Math.random() * 20, c: S.gentle ? RAINBOW[i % 6] : color });
@@ -453,7 +454,22 @@ export function updateMystery(step, env) {
 }
 
 // ── Drawing ────────────────────────────────────────────────────────────────
-function px(ctx, x, y, s, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s); }
+function rect(ctx, x, y, s, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s); }
+// Effect dots. Youngest players (rainbow mode): JexonGo's glitter instead
+// of squares (they looked like an explosion of cubes): a four-pointed
+// sparkle with a white heart, like the kid explosions (glitter.js).
+function px(ctx, x, y, s, c) {
+  if (!S?.gentle) { rect(ctx, x, y, s, c); return; }
+  const r = s * 0.9, inner = r * 0.3;
+  ctx.fillStyle = c;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const rr = i % 2 ? inner : r, a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+  if (s >= 5) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, Math.max(1, s * 0.16), 0, Math.PI * 2); ctx.fill(); }
+}
 function drawBolt(ctx, x0, y0, x1, y1, seed, t) {
   const n = 9, pts = [];
   let s = seed;
@@ -533,7 +549,7 @@ export function drawMystery(ctx, env) {
     ctx.strokeStyle = S.gentle ? RAINBOW[Math.floor(t / 200) % 6] : '#7fe3ff';
     ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    px(ctx, p.x - r * 0.45, p.y - r * 0.5, 6, '#ffffff'); px(ctx, p.x - r * 0.3, p.y - r * 0.62, 4, '#ffffff');
+    rect(ctx, p.x - r * 0.45, p.y - r * 0.5, 6, '#ffffff'); rect(ctx, p.x - r * 0.3, p.y - r * 0.62, 4, '#ffffff');
     ctx.restore();
   }
   for (const o of S.pops) {
@@ -553,7 +569,7 @@ export function drawMystery(ctx, env) {
   for (const o of S.bolts) drawBolt(ctx, o.x + Math.sin(o.seed) * 40, -10, o.x, o.y, o.seed, o.t);
   if (S.bolts.length) { ctx.save(); ctx.globalAlpha = 0.08; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, env.width, env.skyBottom + 400); ctx.restore(); }
   // sparks
-  for (const s of S.sparks) { ctx.globalAlpha = 1 - s.t / s.life; px(ctx, s.x, s.y, 4, s.c); }
+  for (const s of S.sparks) { ctx.globalAlpha = 1 - s.t / s.life; px(ctx, s.x, s.y, S.gentle ? 8 : 4, s.c); }
   ctx.globalAlpha = 1;
   // the box
   const b = S.box;
