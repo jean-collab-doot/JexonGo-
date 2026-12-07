@@ -7534,7 +7534,7 @@ function updateAndDrawFuelCans(frameMs) {
   if (!fuelOn()) return;
   const picked = updateAndDrawCans(ctx, {
     now: performance.now(), ms: frameMs, step: _frameStep, height: canvas.height,
-    player: G.player, playerRadius: Math.max(20, getPlayerSize() * 0.34), playerSize: getPlayerSize(),
+    player: G.player, playerRadius: Math.max(24, getPlayerSize() * 0.38), size: mysteryBoxSize(),
     frozen: !planeFlying(), noPickup: !!_fuelCrash || _playerDestroyed,
   });
   if (!picked) return;

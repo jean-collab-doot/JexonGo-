@@ -3,9 +3,10 @@
 // plane really flies: never while a question or the correction is on screen,
 // in pause or during cutscenes), an enemy missile costs a share of the tank,
 // and some destroyed enemies drop a fuel can that refills part of it.
-// The can is drawn from assets/fx/Fuel/bidon.png (32 x 32), about two thirds
-// of the plane, without smoothing; it stays until picked up or out of the
-// screen; only its body can be picked up, not the spout.
+// The can on the map turns on itself like a map coin (assets/fx/Fuel/
+// bidon-spin.png: 10 pictures of 32 x 32), the size of the coins and the
+// mystery boxes, drawn without smoothing; it comes down with the scenery
+// and stays until picked up or out of the screen.
 // The gauge on screen is screens/fuel-gauge.js; the empty tank (engine stop,
 // crash, a heart lost) is handled by game.js.
 import {
@@ -13,14 +14,11 @@ import {
   RESPAWN_FUEL, HALF_ALERT, LOW_ALERT, CRITICAL_ALERT, GENTLE, LEAK_MS, LEAK_BURN,
 } from '../data/fuel.js';
 
-const CAN_SRC = '/assets/fx/Fuel/bidon.png';
+const CAN_SRC = '/assets/fx/Fuel/bidon-spin.png';
 const CAN_PX = 32;
-// Body of the can in the 32 x 32 picture (the spout is above, on the right).
-const BODY = { x0: 8, y0: 10, x1: 24, y1: 26 };
-const CAN_FALL = 0.75;          // px per 60 fps frame (slow float down)
-const CAN_BOB_MS = 320;         // up / down by one picture pixel
-const CAN_PULSE = 0.09;         // grows and shrinks by 9 % (like the EXP / coin pickups)
-const CAN_PULSE_MS = 1300;      // one grow + shrink
+const CAN_FRAMES = 10;          // pictures in the strip, side by side
+const CAN_FRAME_MS = 80;        // one turn in 0.8 s (the coins: 70 ms a picture)
+const CAN_FALL = 1.05;          // px per 60 fps frame: the scenery's speed, like the map coins
 const MAX_CANS = 3;             // on screen at once
 
 let _img = null;
@@ -134,59 +132,40 @@ export function enemyDestroyed(x, y, { boss = false } = {}) {
   return true;
 }
 
-// Picture scale: about two thirds of the player's plane (a little bigger
-// than before, to be seen well), at least the picture's own size; drawn
-// without smoothing so the pixels stay sharp.
-const CAN_SIZE_SHARE = 0.68;
-export function canScale(playerSize) {
-  return Math.max(1, (playerSize * CAN_SIZE_SHARE) / CAN_PX);
-}
 
 // Moves the cans, picks up the one the plane touches, draws them. A can stays
 // on screen until it is picked up or has floated down out of the screen (no
 // time limit); it falls only while the plane flies (still during a question),
 // and none is picked up while `noPickup` (the plane crashing).
 // Returns { gained, x, y } for a can picked up this frame, else null.
-export function updateAndDrawCans(ctx, { now, ms, step, height, player, playerRadius, playerSize, frozen = false, noPickup = false }) {
+// size: the map coins' size (game.js: 32 px on phones, 48 on computers).
+export function updateAndDrawCans(ctx, { now, ms, step, height, player, playerRadius, size = 32, frozen = false, noPickup = false }) {
   if (!S.on || !S.cans.length) return null;
-  const k = canScale(playerSize);
-  const size = Math.round(CAN_PX * k);
   const img = canImage();
   let picked = null;
   for (let i = S.cans.length - 1; i >= 0; i--) {
     const c = S.cans[i];
+    if (c.spin == null) c.spin = Math.floor(Math.random() * CAN_FRAMES);
     if (!frozen) c.y += CAN_FALL * step;
     if (c.y - size > height) { S.cans.splice(i, 1); continue; }
-    // Floats: up and down by one picture pixel, and grows / shrinks a little
-    // like the EXP and coin pickups (drawn without smoothing).
-    const bob = Math.floor(now / CAN_BOB_MS) % 2 ? -Math.round(k) : 0;
-    const left = Math.round(c.x - size / 2);
-    const top = Math.round(c.y - size / 2 + bob);
-    const pulse = 1 + Math.sin((now / CAN_PULSE_MS) * Math.PI * 2) * CAN_PULSE;
-    const drawSize = Math.round(size * pulse);
-    const drawLeft = Math.round(c.x - drawSize / 2);
-    const drawTop = Math.round(c.y - drawSize / 2 + bob);
-    {
-      if (img.complete && img.naturalWidth) {
-        ctx.save();
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(img, drawLeft, drawTop, drawSize, drawSize);
-        ctx.restore();
-      }
+    // turns on itself like a map coin
+    if (img.complete && img.naturalWidth) {
+      const f = (Math.floor(now / CAN_FRAME_MS) + c.spin) % CAN_FRAMES;
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, f * CAN_PX, 0, CAN_PX, CAN_PX, Math.round(c.x - size / 2), Math.round(c.y - size / 2), size, size);
+      ctx.restore();
     }
     if (noPickup || picked) continue;
-    // Pick-up: the plane's circle against the can's body only.
-    const bx0 = left + BODY.x0 * k, bx1 = left + BODY.x1 * k;
-    const by0 = top + BODY.y0 * k, by1 = top + BODY.y1 * k;
-    const nx = Math.max(bx0, Math.min(player.x, bx1));
-    const ny = Math.max(by0, Math.min(player.y, by1));
-    if ((player.x - nx) ** 2 + (player.y - ny) ** 2 <= playerRadius * playerRadius) {
+    // Pick-up: like a map coin (the plane's circle against the can's).
+    const dx = c.x - player.x, dy = c.y - player.y;
+    if (dx * dx + dy * dy <= (playerRadius + size * 0.34) ** 2) {
       S.cans.splice(i, 1);
       const before = S.fuel;
       S.fuel = Math.min(S.tank, S.fuel + S.tank * CAN_REFILL);
       S.leakLeft = 0;          // a can also repairs a leak
       checkAlerts();
-      picked = { gained: (S.fuel - before) / S.tank, x: (bx0 + bx1) / 2, y: (by0 + by1) / 2 };
+      picked = { gained: (S.fuel - before) / S.tank, x: c.x, y: c.y };
     }
   }
   return picked;
