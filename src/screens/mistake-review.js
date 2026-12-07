@@ -7,7 +7,7 @@ import { uiIcon } from '../utils/icons.js';
 import { SFX } from '../audio/sound.js';
 import { fmt } from '../game/negatives.js';
 import { tipFor, tipLines } from '../game/tips.js';
-import { sessionReport, mistakesToReplay, markReplayed, REPLAY_COUNT } from '../systems/session-report.js';
+import { sessionReport, mistakesToReplay, markReplayed } from '../systems/session-report.js';
 
 const isFr = () => getLang() === 'fr';
 // Numbers as in the game: real minus sign, decimal comma in French.
@@ -29,7 +29,7 @@ export function reportTiles(report = sessionReport()) {
   ];
 }
 
-// Best theme / theme to work on again, and the replay button.
+// Best theme / theme to work on again (no replay button: menu only).
 export function reportDetailsHTML(report = sessionReport()) {
   const fr = isFr();
   const theme = t => `<b>${esc(tOp(t.op))}</b> <span>(${t.correct}/${t.total})</span>`;
@@ -37,11 +37,9 @@ export function reportDetailsHTML(report = sessionReport()) {
   if (report.best) lines.push(`<div class="jx-report-line is-best">${uiIcon('star')}<span>${fr ? 'Meilleur thème :' : 'Best topic:'} ${theme(report.best)}</span></div>`);
   if (report.rework) lines.push(`<div class="jx-report-line is-rework">${uiIcon('target')}<span>${fr ? 'À retravailler :' : 'To work on:'} ${theme(report.rework)}</span></div>`);
   else if (report.total) lines.push(`<div class="jx-report-line is-best">${uiIcon('check')}<span>${fr ? 'Aucune erreur, bravo !' : 'No mistakes, well done!'}</span></div>`);
-  const replay = Math.min(REPLAY_COUNT, report.mistakes);
-  const button = replay
-    ? `<button type="button" class="jx-report-replay">${uiIcon('rotate')}<span>${fr ? 'REVOIR MES ERREURS' : 'REVIEW MY MISTAKES'} (${replay})</span></button>`
-    : '';
-  return lines.join('') + button;
+  // No REVOIR MES ERREURS button at the end of a game (user's choice): the
+  // mistakes are replayed only from the ERREURS button of the menu.
+  return lines.join('');
 }
 
 // Fills `el` with the details and wires the replay button; `afterReplay`
@@ -65,13 +63,11 @@ export function workedOnHTML(report = sessionReport()) {
   const mistakesLine = missed
     ? (fr ? `${missed} erreur${missed > 1 ? 's' : ''} à revoir` : `${missed} mistake${missed > 1 ? 's' : ''} to review`)
     : (report.total ? (fr ? 'Aucune erreur, bravo !' : 'No mistakes, well done!') : '');
-  const replay = Math.min(REPLAY_COUNT, report.mistakes);
   return `
     <div class="jx-worked">
       <div class="jx-worked-title">${fr ? 'CE QUE TU AS TRAVAILLÉ' : 'WHAT YOU PRACTISED'}</div>
       ${ops ? `<div class="jx-worked-ops">${ops}</div>` : ''}
       ${mistakesLine ? `<div class="jx-worked-mistakes">${mistakesLine}</div>` : ''}
-      ${replay ? `<button type="button" class="jx-report-replay">${uiIcon('rotate')}<span>${fr ? 'REVOIR MES ERREURS' : 'REVIEW MY MISTAKES'} (${replay})</span></button>` : ''}
     </div>`;
 }
 

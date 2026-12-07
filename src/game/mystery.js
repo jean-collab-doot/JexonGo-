@@ -26,9 +26,9 @@ const RAINBOW = ['#ff5fa2', '#ffb13b', '#ffe14d', '#5ee87a', '#4cc9ff', '#9b7bff
 export const ITEMS = {
   shield:    { fr: 'BOUCLIER', en: 'SHIELD', w: 14, frames: 25 * FPS, dFr: 'Bloque le prochain tir', dEn: 'Blocks the next hit' },
   xp2:       { fr: 'XP ×2', en: 'DOUBLE XP', w: 7, count: 8, dFr: '8 bonnes réponses à XP ×2', dEn: '8 correct answers at double XP' },
-  laser:     { fr: 'TIRS LASER', en: 'LASER SHOTS', w: 12, count: 6, dFr: '6 bonnes réponses : un rayon laser', dEn: '6 correct answers: a laser beam' },
+  laser:     { fr: 'LASER', en: 'LASER', w: 12, frames: 12 * FPS, dFr: 'Un rayon laser que tu vises', dEn: 'A laser beam you aim' },
   jam:       { fr: 'BROUILLAGE RADAR', en: 'RADAR JAMMING', w: 11, frames: 18 * FPS, dFr: 'Les ennemis ne te trouvent plus', dEn: 'The enemies lose track of you' },
-  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 11, frames: 15 * FPS, dFr: 'Un jet de flammes droit devant', dEn: 'A jet of flames straight ahead' },
+  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 11, frames: 15 * FPS, dFr: 'Un jet de flammes que tu vises', dEn: 'A jet of flames you aim' },
   flares:    { fr: 'LEURRES', en: 'FLARES', w: 11, frames: 18 * FPS, dFr: 'Les missiles ennemis sont trompés', dEn: 'Enemy missiles are fooled' },
   second:    { fr: 'SECONDE CHANCE', en: 'SECOND CHANCE', w: 10, count: 1, dFr: 'Ta prochaine erreur est pardonnée', dEn: 'Your next mistake is forgiven' },
   life:      { fr: 'VIE SUPPLÉMENTAIRE', en: 'EXTRA LIFE', w: 9, dFr: '+1 cœur', dEn: '+1 heart' },
@@ -219,17 +219,24 @@ export function mysteryTakeDoubleXp() {
 
 // A correct answer: with the laser, a beam goes up through every enemy in
 // its line.
-export function mysteryOnCorrect(env) {
-  if (!S || !itemActive('laser')) return;
-  S.active.laser.count--;
-  const p = env.player, half = Math.max(40, env.playerSize * 0.6);
-  for (const e of G.enemies) {
-    if (!e.active || e.turncoat || e.y > p.y) continue;
-    const reach = half + env.enemySize(e) * 0.35;
-    if (Math.abs(e.x - p.x) <= reach) env.kill(e, e.type === 'boss' ? 2 : 99, 'ray');
-  }
-  S.beams.push({ x: p.x, y: p.y - env.playerSize * 0.45, t: 0 });
-  SFX.missile?.('laser');
+// The laser no longer fires on correct answers: it shines all the time
+// while it lasts (laserStep). Kept so game.js can still call it.
+export function mysteryOnCorrect() {}
+
+// The aimed ray of the blowtorch and the laser: from the plane's nose in
+// the player's aim (env.aimAngle: 0 = straight up, + = to the right, the
+// same aim as the shots), to the edge of the screen.
+function aimRay(env) {
+  const a = env.aimAngle || 0, p = env.player;
+  const dx = Math.sin(a), dy = -Math.cos(a);
+  const ox = p.x + dx * env.playerSize * 0.5, oy = p.y + dy * env.playerSize * 0.5;
+  return { ox, oy, dx, dy, len: Math.hypot(env.width, env.height || env.skyBottom + 400) };
+}
+// Distance from an enemy to the ray (Infinity behind the plane).
+function rayDist(r, e) {
+  const t = (e.x - r.ox) * r.dx + (e.y - r.oy) * r.dy;
+  if (t < 0 || t > r.len) return Infinity;
+  return Math.abs((e.x - r.ox) * r.dy - (e.y - r.oy) * r.dx);
 }
 
 function fizzle(m) {
@@ -281,19 +288,38 @@ function endJam() {
   }
 }
 
-// Blowtorch: a jet of flames straight up from the plane, in a line, all the
-// time (no ring around the plane); the enemies it touches burn, then explode.
+// Blowtorch: a jet of flames from the plane, in a line, where the player
+// aims (like the shots); the enemies it touches burn, then explode. It does
+// not burn while a question waits (its time is stopped too).
 function torchStep(step, env) {
-  const p = env.player;
   S.torchT += step;
   S.jetT += step;
-  const jetTop = env.skyTop - 40;   // the jet reaches the top of the sky
+  if (env.paused) return;
+  const r = aimRay(env);
   for (const e of G.enemies) {
     if (!e.active || e.turncoat || e.mysBurn) continue;
-    const inJet = e.y < p.y && e.y > jetTop && Math.abs(e.x - p.x) < env.playerSize * 0.4 + env.enemySize(e) * 0.3;
+    const inJet = rayDist(r, e) < env.playerSize * 0.25 + env.enemySize(e) * 0.3;
     if (inJet) e.mysBurn = e.type === 'boss' ? -1 : 36;
     if (e.mysBurn === -1) { env.kill(e, 1, 'fire'); e.mysBurn = 0; }
   }
+}
+// Laser: a beam where the player aims, all the time while it lasts; an
+// enemy in the beam is destroyed after a short moment (a boss loses one
+// life point every half second).
+function laserStep(step, env) {
+  if (env.paused) return;
+  const r = aimRay(env);
+  for (const e of G.enemies) {
+    if (!e.active || e.turncoat) continue;
+    if (rayDist(r, e) < env.playerSize * 0.18 + env.enemySize(e) * 0.32) {
+      e.mysLaser = (e.mysLaser || 0) + step;
+      if (Math.random() < 0.4 * step) S.sparks.push({ x: e.x + (Math.random() - 0.5) * 24, y: e.y + (Math.random() - 0.5) * 24, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, t: 0, life: 16, c: S.gentle ? RAINBOW[Math.floor(Math.random() * 6)] : '#bff3ff' });
+      if (e.type === 'boss') { if (e.mysLaser >= 30) { e.mysLaser = 0; env.kill(e, 1, 'ray'); } }
+      else if (e.mysLaser >= 8) env.kill(e, 99, 'ray');
+    } else if (e.mysLaser) e.mysLaser = Math.max(0, e.mysLaser - step);
+  }
+  S.laserHum = (S.laserHum || 0) - step;
+  if (S.laserHum <= 0) { S.laserHum = 20; SFX.missile?.('laser'); }
 }
 function burnStep(step, env) {
   for (const e of G.enemies) {
@@ -389,6 +415,7 @@ export function updateMystery(step, env) {
   }
   if (itemActive('jam')) jamStep(step, env);
   if (itemActive('torch')) torchStep(step, env);
+  if (itemActive('laser')) laserStep(step, env);
   burnStep(step, env);
   if (itemActive('flares')) flareStep(step, env);
   for (const f of S.flares) { f.x += f.vx * step; f.y += f.vy * step; f.vx *= 0.985; f.t += step; }
@@ -453,10 +480,28 @@ export function drawMystery(ctx, env) {
     const sz = env.enemySize(e);
     for (let i = 0; i < 5; i++) px(ctx, e.x + (Math.random() - 0.5) * sz * 0.6, e.y + (Math.random() - 0.5) * sz * 0.5, 5, flameColor());
   }
-  // blowtorch: one jet of flames in a line, straight up from the nose
-  if (itemActive('torch')) {
-    const p = env.player, top = env.skyTop - 40, w = env.playerSize * 0.4;
-    for (let y = p.y - env.playerSize * 0.5; y > top; y -= 6) px(ctx, p.x + (Math.random() - 0.5) * w, y, 11, flameColor());
+  // blowtorch: one jet of flames in a line, where the player aims
+  if (itemActive('torch') && !env.paused) {
+    const r = aimRay(env), w = env.playerSize * 0.4;
+    for (let d = 0; d < r.len; d += 6) {
+      const x = r.ox + r.dx * d, y = r.oy + r.dy * d;
+      if (x < -20 || x > env.width + 20 || y < -20) break;
+      const off = (Math.random() - 0.5) * w * Math.min(1, 0.4 + d / 300);
+      px(ctx, x - r.dy * off, y + r.dx * off, 11, flameColor());
+    }
+  }
+  // laser: the beam where the player aims
+  if (itemActive('laser') && !env.paused) {
+    const r = aimRay(env), x1 = r.ox + r.dx * r.len, y1 = r.oy + r.dy * r.len;
+    const flick = 1 + Math.sin(t / 40) * 0.12;
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = S.gentle ? RAINBOW[Math.floor(t / 120) % 6] : '#1EC8FF';
+    ctx.globalAlpha = 0.85; ctx.lineWidth = Math.max(10, env.playerSize * 0.16) * flick;
+    ctx.beginPath(); ctx.moveTo(r.ox, r.oy); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 1; ctx.lineWidth = Math.max(3, env.playerSize * 0.05);
+    ctx.beginPath(); ctx.moveTo(r.ox, r.oy); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.restore();
   }
   // shield bubble
   if (itemActive('shield')) {

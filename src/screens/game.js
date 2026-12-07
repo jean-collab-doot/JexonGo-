@@ -1776,8 +1776,14 @@ function manualAimEnabled() {
 }
 
 function aimVisible(now = performance.now()) {
+  if (mysteryAimItem()) return !_cutsceneActive && !_correctionWaiting;
   return manualAimEnabled() && !_cutsceneActive && !_correctionWaiting
     && (_shootingWindowUntil > now || airdropWeaponActive(now));
+}
+// Mystery box blowtorch / laser: they fire all the time where the player
+// aims (mouse / aim joystick), even with homing weapons.
+function mysteryAimItem() {
+  return _mysteryOn && (mysteryItemActive('torch') || mysteryItemActive('laser'));
 }
 
 // ── TUTORIAL OPENING (beginner practice, _guidedRun) ─────────────────────────
@@ -2660,7 +2666,7 @@ function updateAim() {
   // (pale between shots), so its corner never moves the plane by surprise.
   const pad = document.getElementById('aim-pad');
   if (pad && isTouchMobile()) {
-    const onScreen = manualAimEnabled() && !_cutsceneActive && !_correctionWaiting && !_playerDestroyed
+    const onScreen = (manualAimEnabled() || mysteryAimItem()) && !_cutsceneActive && !_correctionWaiting && !_playerDestroyed
       && _canvasQboxH() === 0;   // never over the answers
     if (pad.classList.contains('hidden') === onScreen) pad.classList.toggle('hidden', !onScreen);
     if (pad.classList.contains('is-idle') === show) pad.classList.toggle('is-idle', !show);
@@ -2686,7 +2692,7 @@ function aimOffset() {
 }
 
 function drawAimLine(fromX, fromY) {
-  if (!aimVisible()) return;
+  if (!aimVisible() || mysteryAimItem()) return;   // the flames / the beam show the aim
   const len = Math.min(canvas.height * 0.5, 460);
   const dx = Math.sin(_aimAngle), dy = -Math.cos(_aimAngle);
   const x0 = fromX + dx * getPlayerSize() * 0.55, y0 = fromY + dy * getPlayerSize() * 0.55;
@@ -5364,7 +5370,9 @@ function mysteryPlanFor(block) {
 function setupMystery() {
   setMysteryTestAllowed(FULL_UNLOCK);
   resetMystery({ gentle: gentleFx(), lang: getLang() });
-  _mysteryOn = !isTutorialActive() && !_guidedRun;
+  // also in the new players' first practice game (user's choice), once its
+  // flying and aiming lessons are over (maybeSpawnMystery)
+  _mysteryOn = !isTutorialActive();
   _mysteryBlock = 0;
   _mysteryPlan = _mysteryOn ? mysteryPlanFor(0) : new Set();
   _mysteryOwed = 0;
@@ -5377,7 +5385,7 @@ function mysteryEnv() {
   const ps = getPlayerSize(), sky = mysterySky();
   const k = canvas.height / Math.max(1, canvas.clientHeight || canvas.height);
   return {
-    width: canvas.width, height: canvas.height, ...sky, player: G.player, playerSize: ps,
+    width: canvas.width, height: canvas.height, ...sky, player: G.player, playerSize: ps, aimAngle: _aimAngle,
     paused: answeringQuestion() || _correctionWaiting,
     hudX: 34 * k, hudY: 150 * k,
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
@@ -5406,7 +5414,8 @@ function maybeSpawnMystery() {
   if (_mysteryPlan.has(idx)) { _mysteryPlan.delete(idx); _mysteryOwed++; }
   if (mysteryForcedEveryQuestion()) _mysteryOwed = Math.max(_mysteryOwed, 1);
   const lastQuestion = !levelCfg?.isBossLevel && !_endless && !G.practiceMode && idx >= (levelCfg?.questionCount || 10) - 1;
-  if (_mysteryOwed <= 0 || lastQuestion || mysteryBusy() || tankerOnScreen() || airdropOnScreen()) return;
+  const lesson = _introFly || _aimLesson || _ctl || (_guidedRun && _aimLessonShots < 2 && manualAimEnabled());
+  if (_mysteryOwed <= 0 || lastQuestion || lesson || mysteryBusy() || tankerOnScreen() || airdropOnScreen()) return;
   const sky = mysterySky();
   if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize())) _mysteryOwed--;
 }

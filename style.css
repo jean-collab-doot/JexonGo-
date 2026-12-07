@@ -8132,6 +8132,14 @@ html.np-boot .np-intro.np-static { display: block; }
   filter: drop-shadow(0 6px 4px rgba(120,60,0,.35));
 }
 .ht-bounce { animation: htBounce 1.3s ease-in-out calc(var(--i) * .18s) infinite; }
+/* How to play, mystery boxes: the box and two items turning (10 pictures of
+   32 px side by side in each strip, drawn without smoothing). */
+.ht-mystery-art .ht-mys { display: block; width: 64px; height: 64px; background-size: 640px 64px; background-repeat: no-repeat; image-rendering: pixelated; filter: drop-shadow(0 6px 4px rgba(120,60,0,.35)); }
+.ht-mystery-art .ht-mys { animation: htBounce 1.3s ease-in-out calc(var(--i) * .18s) infinite, htMysSpin .83s steps(10) infinite; }
+.ht-mystery-art .ht-mys.is-box { width: 96px; height: 96px; background-size: 960px 96px; animation-name: htBounce, htMysSpinBig; }
+@keyframes htMysSpin { to { background-position: -640px 0; } }
+@keyframes htMysSpinBig { to { background-position: -960px 0; } }
+@media (prefers-reduced-motion: reduce) { .ht-mystery-art .ht-mys { animation: none; } }
 .ht-title {
   margin: clamp(12px, 2.4vh, 18px) 16px 6px;
   font-size: clamp(14px, 4.4vw, 20px);

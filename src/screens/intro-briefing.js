@@ -14,6 +14,9 @@ const IMG = {
   coin: '/assets/fx/Caisse/JexonGo_Coin_frame_01.png',
   crate: '/assets/fx/Parachut%20anime/JexonGo_Parachute_Crate_12_Frames/frames/plan_01.png',
   fuel: '/assets/fx/Fuel/bidon.png',
+  box: '/assets/mystery/box.png',
+  shield: '/assets/mystery/shield.png',
+  laser: '/assets/mystery/laser.png',
 };
 
 /** Downloads the how-to-play pictures in advance (main.js), so they show at once. */
@@ -111,6 +114,20 @@ function pages(fr) {
       ],
     },
     {
+      // Mystery boxes (game/mystery.js): shoot the box, pick up the item.
+      art: 'mystery',
+      title: fr ? 'BOÎTES MYSTÈRES' : 'MYSTERY BOXES',
+      tips: fr ? [
+        ['crate', 'Une boîte mystère descend parfois du ciel : vise-la et tire dessus!'],
+        ['plane', 'Un objet en sort : vole dessus pour le ramasser.'],
+        ['sparkle', 'Bouclier, laser, éclair, lance-flammes... Chaque objet t’aide un moment.'],
+      ] : [
+        ['crate', 'A mystery box sometimes comes down from the sky: aim and shoot it!'],
+        ['plane', 'An item comes out: fly into it to pick it up.'],
+        ['sparkle', 'Shield, laser, lightning, blowtorch... Each item helps you for a while.'],
+      ],
+    },
+    {
       art: 'stars',
       title: fr ? 'LES ÉTOILES' : 'STARS',
       tips: fr ? [
@@ -176,6 +193,8 @@ function artHtml(kind) {
       </div>`;
     case 'lives':
       return `<div class="ht-art-row">${[0, 1, 2].map(i => `<img class="ht-bounce" style="--i:${i}" src="${IMG.heart}" alt="">`).join('')}</div>`;
+    case 'mystery':
+      return `<div class="ht-art-row ht-mystery-art">${['shield', 'box', 'laser'].map((k, i) => `<span class="ht-bounce ht-mys${k === 'box' ? ' is-box' : ''}" style="--i:${i};background-image:url('${IMG[k]}')"></span>`).join('')}</div>`;
     case 'fuel':
       // The gauge emptying then refilling, and the can bouncing beside it.
       return `<div class="ht-art-row ht-fuel-art"><img class="ht-bounce ht-fuel-can" style="--i:0" src="${IMG.fuel}" alt=""><span class="ht-fuel-bar"><i></i></span></div>`;
