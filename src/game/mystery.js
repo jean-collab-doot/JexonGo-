@@ -28,7 +28,7 @@ export const ITEMS = {
   xp2:       { fr: 'XP ×2', en: 'DOUBLE XP', w: 7, count: 8, dFr: '8 bonnes réponses à XP ×2', dEn: '8 correct answers at double XP' },
   laser:     { fr: 'TIRS LASER', en: 'LASER SHOTS', w: 12, count: 6, dFr: '6 bonnes réponses : un rayon laser', dEn: '6 correct answers: a laser beam' },
   jam:       { fr: 'BROUILLAGE RADAR', en: 'RADAR JAMMING', w: 11, frames: 18 * FPS, dFr: 'Les ennemis ne te trouvent plus', dEn: 'The enemies lose track of you' },
-  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 11, frames: 15 * FPS, dFr: 'Les ennemis proches brûlent', dEn: 'Nearby enemies burn' },
+  torch:     { fr: 'CHALUMEAU', en: 'BLOWTORCH', w: 11, frames: 15 * FPS, dFr: 'Un jet de flammes droit devant', dEn: 'A jet of flames straight ahead' },
   flares:    { fr: 'LEURRES', en: 'FLARES', w: 11, frames: 18 * FPS, dFr: 'Les missiles ennemis sont trompés', dEn: 'Enemy missiles are fooled' },
   second:    { fr: 'SECONDE CHANCE', en: 'SECOND CHANCE', w: 10, count: 1, dFr: 'Ta prochaine erreur est pardonnée', dEn: 'Your next mistake is forgiven' },
   life:      { fr: 'VIE SUPPLÉMENTAIRE', en: 'EXTRA LIFE', w: 9, dFr: '+1 cœur', dEn: '+1 heart' },
@@ -281,20 +281,17 @@ function endJam() {
   }
 }
 
-// Blowtorch: a ring of flames around the plane and a jet upward every 1.5 s;
-// the enemies they touch burn for 1 s, then explode.
+// Blowtorch: a jet of flames straight up from the plane, in a line, all the
+// time (no ring around the plane); the enemies it touches burn, then explode.
 function torchStep(step, env) {
-  const p = env.player, ring = env.playerSize * 1.7;
+  const p = env.player;
   S.torchT += step;
   S.jetT += step;
-  const jetOn = (S.jetT % 60) < 30;
   const jetTop = env.skyTop - 40;   // the jet reaches the top of the sky
   for (const e of G.enemies) {
     if (!e.active || e.turncoat || e.mysBurn) continue;
-    const d = Math.hypot(e.x - p.x, e.y - p.y);
-    const inRing = d < ring + env.enemySize(e) * 0.3;
-    const inJet = jetOn && e.y < p.y && e.y > jetTop && Math.abs(e.x - p.x) < env.playerSize * 0.4 + env.enemySize(e) * 0.3;
-    if (inRing || inJet) e.mysBurn = e.type === 'boss' ? -1 : 36;
+    const inJet = e.y < p.y && e.y > jetTop && Math.abs(e.x - p.x) < env.playerSize * 0.4 + env.enemySize(e) * 0.3;
+    if (inJet) e.mysBurn = e.type === 'boss' ? -1 : 36;
     if (e.mysBurn === -1) { env.kill(e, 1, 'fire'); e.mysBurn = 0; }
   }
 }
@@ -456,17 +453,10 @@ export function drawMystery(ctx, env) {
     const sz = env.enemySize(e);
     for (let i = 0; i < 5; i++) px(ctx, e.x + (Math.random() - 0.5) * sz * 0.6, e.y + (Math.random() - 0.5) * sz * 0.5, 5, flameColor());
   }
-  // blowtorch ring and jet
+  // blowtorch: one jet of flames in a line, straight up from the nose
   if (itemActive('torch')) {
-    const p = env.player, ring = env.playerSize * 1.7;
-    for (let i = 0; i < 34; i++) {
-      const a = (i / 34) * Math.PI * 2 + S.torchT * 0.05, rr = ring * (0.88 + Math.random() * 0.2);
-      px(ctx, p.x + Math.cos(a) * rr, p.y + Math.sin(a) * rr, 9 + (i % 3) * 3, flameColor());
-    }
-    if ((S.jetT % 60) < 30) {
-      const top = env.skyTop - 40;
-      for (let y = p.y - env.playerSize * 0.5; y > top; y -= 6) px(ctx, p.x + (Math.random() - 0.5) * env.playerSize * 0.5, y, 11, flameColor());
-    }
+    const p = env.player, top = env.skyTop - 40, w = env.playerSize * 0.4;
+    for (let y = p.y - env.playerSize * 0.5; y > top; y -= 6) px(ctx, p.x + (Math.random() - 0.5) * w, y, 11, flameColor());
   }
   // shield bubble
   if (itemActive('shield')) {
