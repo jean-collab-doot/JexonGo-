@@ -50,6 +50,8 @@ function sheet(key) {
 }
 export const iconUrl = key => `/assets/mystery/${key}-icon.png`;
 export function preloadMystery() { ['box', ...ITEM_KEYS].forEach(sheet); }
+// An item turning in its strip (the airdrop crate's heart uses it too).
+export function drawMysteryItem(ctx, key, frame, x, y, size) { drawSprite(ctx, key, frame, x, y, size); }
 function drawSprite(ctx, key, frame, x, y, size) {
   const im = sheet(key);
   if (!im.complete || !im.naturalWidth) return;
@@ -184,6 +186,9 @@ function activate(key, env) {
   if (key === 'bomb') { env.nuke(); return; }
   if (key === 'lightning') {
     S.lightningQueue = G.enemies.filter(e => e.active && !e.turncoat).sort((a, b) => a.x - b.x);
+    // a bolt also strikes the crate and a mystery box on screen
+    for (const o of [S.box, env.crateTarget?.()]) if (o) S.bolts.push({ x: o.x, y: o.y, t: 0, seed: Math.random() * 1000 });
+    weaponOpen(env, () => true);
     S.lightningGap = 0;
     S.noSpawn = 8 * FPS;
     SFX.thunder?.();
@@ -231,6 +236,21 @@ function aimRay(env) {
   const dx = Math.sin(a), dy = -Math.cos(a);
   const ox = p.x + dx * env.playerSize * 0.5, oy = p.y + dy * env.playerSize * 0.5;
   return { ox, oy, dx, dy, len: Math.hypot(env.width, env.height || env.skyBottom + 400) };
+}
+// The weapon items (laser, blowtorch, lightning, nuke) also open the airdrop
+// crate and a mystery box on screen. true = something was opened.
+function weaponOpen(env, hits) {
+  let opened = false;
+  const b = S.box;
+  if (b && hits(b, b.size * 0.6)) { openBox((env.roll || rollItem)()); opened = true; }
+  const c = env.crateTarget?.();
+  if (c && hits(c, 50) && env.openCrate?.()) opened = true;
+  return opened;
+}
+// A box or the crate on screen is opened at once (the nuke).
+export function mysteryWeaponOpenAll(env) {
+  if (!S) return;
+  weaponOpen(env, () => true);
 }
 // Distance from an enemy to the ray (Infinity behind the plane).
 function rayDist(r, e) {
@@ -296,6 +316,7 @@ function torchStep(step, env) {
   S.jetT += step;
   if (env.paused) return;
   const r = aimRay(env);
+  weaponOpen(env, (o, rad) => rayDist(r, o) < env.playerSize * 0.25 + rad);
   for (const e of G.enemies) {
     if (!e.active || e.turncoat || e.mysBurn) continue;
     const inJet = rayDist(r, e) < env.playerSize * 0.25 + env.enemySize(e) * 0.3;
@@ -309,6 +330,7 @@ function torchStep(step, env) {
 function laserStep(step, env) {
   if (env.paused) return;
   const r = aimRay(env);
+  weaponOpen(env, (o, rad) => rayDist(r, o) < env.playerSize * 0.18 + rad);
   for (const e of G.enemies) {
     if (!e.active || e.turncoat) continue;
     if (rayDist(r, e) < env.playerSize * 0.18 + env.enemySize(e) * 0.32) {

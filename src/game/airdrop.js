@@ -1,6 +1,7 @@
 import { G, addSessionCoins, addSessionXp } from '../state.js';
 import { FULL_UNLOCK } from '../utils/test-mode.js';
 import { drawFrame } from './sprites.js';
+import { drawMysteryItem } from './mystery.js';
 import { SFX } from '../audio/sound.js';
 import { airdropChanceMult, airdropItemDurationMs } from '../data/upgrades.js';
 
@@ -290,10 +291,21 @@ export function airdropOnScreen() {
 }
 
 export function hitAirdrop(missile) {
-  if (!drop || ![AIRDROP_STATE.DESCEND, AIRDROP_STATE.LANDED].includes(drop.state)) return false;
+  if (!airdropTarget()) return false;
   const dx = missile.x - drop.x;
   const dy = missile.y - drop.y;
   if ((dx * dx) / (58 * 58) + (dy * dy) / (66 * 66) > 1) return false;
+  openAirdrop();
+  return true;
+}
+// The crate can be shot open: where it is (the mystery box weapons, the
+// nuke and the lightning open it too), else null.
+export function airdropTarget() {
+  if (!drop || ![AIRDROP_STATE.DESCEND, AIRDROP_STATE.LANDED].includes(drop.state)) return null;
+  return { x: drop.x, y: drop.y };
+}
+export function openAirdrop() {
+  if (!airdropTarget()) return false;
   drop.state = AIRDROP_STATE.OPEN;
   drop.timer = 0;
   SFX.airdropBreak();
@@ -403,7 +415,10 @@ export function drawAirdrop(ctx, cw, ch) {
       support: [96, 96],
     }[drop.reward?.type] || [65, 65];
     const smoothPulse = (isExp || isHeart || isCoin) ? 1 + Math.sin(drop.timer * 0.08) * 0.045 : 1;
-    if (drop.reward?.type === 'machinegun' || drop.reward?.type === 'shield') {
+    if (isHeart) {
+      // the same turning heart as the mystery box's extra life
+      drawMysteryItem(ctx, 'life', drop.timer / 5, drop.x, drop.y, Math.round(64 * scale));
+    } else if (drop.reward?.type === 'machinegun' || drop.reward?.type === 'shield') {
       drawTimedPickup(ctx, drop.reward.type, drop.x, drop.y, scale, drop.timer);
     } else {
       drawFrame(

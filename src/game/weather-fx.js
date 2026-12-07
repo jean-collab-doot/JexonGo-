@@ -148,7 +148,7 @@ function makeBolt(w, h, target = null) {
     if (target) x += (target.x - x) * Math.min(1, y / bottom) * 0.5;
   }
   points.push([target ? target.x : x, bottom]);
-  return { points, life: 8 };
+  return { points, life: 14 };   // as long as the mystery box's lightning
 }
 
 function strikeBolt(bolt, events) {
@@ -212,15 +212,17 @@ function updateLightning(ctx, step, player, events) {
     }
   }
   if (fx.bolt) {
+    // The same bolt as the mystery box's lightning (game/mystery.js): a wide
+    // pale blue stroke with a white core, sharp corners, fading out.
     ctx.save();
-    ctx.strokeStyle = '#f5f7ff';
-    ctx.shadowColor = '#a5b4fc';
-    ctx.shadowBlur = 18;
-    ctx.lineWidth = 3;
-    ctx.globalAlpha = Math.min(1, fx.bolt.life / 4);
-    ctx.beginPath();
-    fx.bolt.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.stroke();
+    ctx.globalAlpha = Math.max(0, Math.min(1, fx.bolt.life / 14));
+    ctx.lineJoin = 'miter';
+    for (const [lw, c] of [[9, '#7fd8ff'], [3, '#ffffff']]) {
+      ctx.strokeStyle = c; ctx.lineWidth = lw;
+      ctx.beginPath();
+      fx.bolt.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    }
     ctx.restore();
     fx.bolt.life -= step;
     if (fx.bolt.life <= 0) fx.bolt = null;

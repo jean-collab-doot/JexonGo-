@@ -65,11 +65,11 @@ import { initWeatherFx, drawWeatherFx, windForce, windForceY, windIntensity } fr
 import { WEATHER_TYPES } from '../data/weather.js';
 import {
   initAirdrop, updateAirdrop, drawAirdrop, drawAirdropCarrier, handleAirdropPointer,
-  rollAirdropForLevel, hitAirdrop, airdropOnScreen,
+  rollAirdropForLevel, hitAirdrop, airdropOnScreen, airdropTarget, openAirdrop,
 } from '../game/airdrop.js';
 import {
   resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy,
-  hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryShieldBlock, mysteryUseSecondChance,
+  hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryWeaponOpenAll, mysteryShieldBlock, mysteryUseSecondChance,
   mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS, itemActive as mysteryItemActive,
 } from '../game/mystery.js';
 import { trackMission } from '../systems/daily.js';
@@ -4357,7 +4357,9 @@ function frame(ts = 0) {
 
   // ── Nuke animation overlay ─────────────────────────────────────────────
   if (_nukeAnim > 0) {
-    if (_nukeAnim === 55 && !_nukeApplied) { _nukeApplied = true; applyNuke(); shakeGamePage(); onNukeExploded(); }
+    if (_nukeAnim === 55 && !_nukeApplied) { _nukeApplied = true; applyNuke(); shakeGamePage(); onNukeExploded();
+      // the blast also opens the airdrop crate and a mystery box on screen
+      if (_mysteryOn) mysteryWeaponOpenAll(mysteryEnv()); else openAirdrop(); }
     const t  = 1 - _nukeAnim / 90;          // 0 → 1 over the animation
     // The blast (and its shockwave) starts where the nuke missile landed.
     const { x: cx, y: cy } = nukeBlastPoint();
@@ -5390,6 +5392,7 @@ function mysteryEnv() {
     hudX: 34 * k, hudY: 150 * k,
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
     enemySize: getEnemyDrawSize,
+    roll: mysteryRoll, crateTarget: airdropTarget, openCrate: openAirdrop,
     addLife: () => { G.lives = Math.min(_maxLives, (G.lives || 0) + 1); updateLivesHUD(); SFX.bonusHeart?.(); },
     nuke: () => launchNuke(),
     onActivate: (key, ally) => {
