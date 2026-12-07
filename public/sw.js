@@ -4,7 +4,7 @@
 //   FETCH    — cache-first for all assets; network-first for HTML/JS
 //   ACTIVATE — delete old caches so stale files never linger
 
-const CACHE_VERSION = 'jexongo-v266';
+const CACHE_VERSION = 'jexongo-v267';
 
 // Critical assets cached immediately on first visit
 const PRECACHE = [

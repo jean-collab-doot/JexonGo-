@@ -398,23 +398,24 @@ export function drawAirdrop(ctx, cw, ch) {
     );
   } else if (drop.state === AIRDROP_STATE.PICKUP) {
     const rewardKey = {
-      coins: 'airdrop-coin', xp: 'airdrop-exp', life: 'airdrop-heart', xray: 'airdrop-xray',
+      coins: 'airdrop-coin', xp: 'exp-spin', life: 'airdrop-heart', xray: 'airdrop-xray',
       nuke: 'nuke-pivot', support: 'ship-b2',
     }[drop.reward?.type] || 'airdrop-coin';
     const isExp = drop.reward?.type === 'xp';
     const isHeart = drop.reward?.type === 'life';
     const isCoin = drop.reward?.type === 'coins';
-    const frame = (isExp || isHeart || isCoin) ? 0 : Math.floor(drop.timer / 6) % 12;
+    // the EXP turns on itself (its 10-picture strip), the rest as before
+    const frame = isExp ? Math.floor(drop.timer / 5) % 10 : (isHeart || isCoin) ? 0 : Math.floor(drop.timer / 6) % 12;
     const scale = Math.min(460, cw * 1.08) / 460;
     const pickupSize = {
       coins: [52, 52],
-      xp: [73, 73],
+      xp: [72, 73],
       life: [72, 72],
       xray: [53, 27],
       nuke: [86, 86],
       support: [96, 96],
     }[drop.reward?.type] || [65, 65];
-    const smoothPulse = (isExp || isHeart || isCoin) ? 1 + Math.sin(drop.timer * 0.08) * 0.045 : 1;
+    const smoothPulse = (isHeart || isCoin) ? 1 + Math.sin(drop.timer * 0.08) * 0.045 : 1;
     if (isHeart) {
       // the same turning heart as the mystery box's extra life
       drawMysteryItem(ctx, 'life', drop.timer / 5, drop.x, drop.y, Math.round(64 * scale));

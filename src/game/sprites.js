@@ -138,6 +138,8 @@ export const SPRITE_DEFS = {
   // frames sit at uneven spots, which made the spin jump). In-game map coins.
   'map-coin-spin': { path: '/assets/fx/Caisse/JexonGo_Coin_spin_aligned.png', frames: 12, frameCols: 4, frameRows: 3 },
   'airdrop-exp': { path: '/assets/fx/Caisse/JexonGo_EXP_spritesheet_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },
+  // EXP turning on itself like a coin (10 pictures of 64 x 65 side by side)
+  'exp-spin': { path: '/assets/fx/Caisse/JexonGo_EXP_spin.png', frames: 10, frameCols: 10, frameRows: 1 },
   'airdrop-heart': { path: '/assets/fx/Caisse/JexonGo_Heart_spritesheet_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },
   'airdrop-xray': { path: '/assets/fx/Caisse/JexonGo_single_red_laser.png', frames: 1 },
   // Pack biome — single top-down illustrations per biome
@@ -274,7 +276,7 @@ const SHIP_KEYS   = ['ship-t6','ship-pc21','ship-c130','ship-a10','ship-f16','sh
 const ENEMY_KEYS  = ['enemy-basic-new','enemy-fast-new','enemy-tank-new','enemy-apache-new','enemy-mirage-new','enemy-f14-deploy','enemy-f14-normal','enemy-fast-bank','enemy-turner-bank','enemy-boss-new','boss-a330','boss-b52','boss-b52-left','boss-b52-left-return','boss-b52-right-return','boss-kawasaki-c2','boss-kawasaki-c2-left','boss-kawasaki-c2-left-return','boss-kawasaki-c2-right-return','boss-c5-galaxy','boss-space-shuttle','boss-space-shuttle-left','enemy-death'];
 const FX_KEYS     = ['bolt','missile-fire','missile-ice','missile-nuke','nuke-pivot','missile-ray','explosion-fire','explosion-ice','explosion-nuke','explosion-ray','spark','fire-ball'];
 const CLOUD_KEYS = Array.from({ length: 12 }, (_, i) => `cloud-${i + 1}`);
-const AIRDROP_KEYS = ['airdrop-plane', 'airdrop-plane-exit', 'airdrop-crate', 'airdrop-parachute-final', 'airdrop-open', 'airdrop-plan-icon', 'airdrop-coin', 'map-coin-spin', 'airdrop-exp', 'airdrop-heart', 'airdrop-xray'];
+const AIRDROP_KEYS = ['airdrop-plane', 'airdrop-plane-exit', 'airdrop-crate', 'airdrop-parachute-final', 'airdrop-open', 'airdrop-plan-icon', 'airdrop-coin', 'map-coin-spin', 'airdrop-exp', 'exp-spin', 'airdrop-heart', 'airdrop-xray'];
 
 export const BIOME_SPRITES = {
   ocean:  [...SHIP_KEYS, ...ENEMY_KEYS, ...FX_KEYS, ...CLOUD_KEYS, ...AIRDROP_KEYS, 'ocean-bg'],
