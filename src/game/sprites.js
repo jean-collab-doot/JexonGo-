@@ -137,7 +137,8 @@ export const SPRITE_DEFS = {
   // Same coin, every frame re-centred in an even 4x3 grid (the source sheet's
   // frames sit at uneven spots, which made the spin jump). In-game map coins.
   'map-coin-spin': { path: '/assets/fx/Caisse/JexonGo_Coin_spin_aligned.png', frames: 12, frameCols: 4, frameRows: 3 },
-  'airdrop-exp': { path: '/assets/fx/Caisse/JexonGo_EXP_spritesheet_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },
+  // the file now holds the new 10-picture EXP strip (64 x 65 each, in a row)
+  'airdrop-exp': { path: '/assets/fx/Caisse/JexonGo_EXP_spritesheet_12_frames.png', frames: 10, frameCols: 10, frameRows: 1 },
   // EXP turning on itself like a coin (10 pictures of 64 x 65 side by side)
   'exp-spin': { path: '/assets/fx/Caisse/JexonGo_EXP_spin.png', frames: 10, frameCols: 10, frameRows: 1 },
   'airdrop-heart': { path: '/assets/fx/Caisse/JexonGo_Heart_spritesheet_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },
