@@ -1724,6 +1724,8 @@ const keys = {
   ArrowLeft: false, ArrowRight: false, ArrowUp: false, ArrowDown: false,
   a: false, d: false, w: false, s: false,
 };
+// French keyboards (AZERTY): Z Q S D sit where W A S D are on the others.
+const ZQSD = { z: 'w', q: 'a' };
 let pointerTarget  = null;   // desktop mouse follow
 let _jsOrigin      = null;   // virtual joystick: touch-start position
 let _jsCurrent     = null;   // virtual joystick: current touch position
@@ -1788,7 +1790,7 @@ function mysteryAimItem() {
 
 // ── TUTORIAL OPENING (beginner practice, _guidedRun) ─────────────────────────
 // 1) FLY, without a question or enemy plane: right, left, up, down, one at
-//    a time. A card shows the key (computer: arrow / W A S D) or the finger
+//    a time. A card shows the key (computer: arrow / W A S D / Z Q S D) or the finger
 //    slide (phone, tablet) and an arrow points from the plane. Each direction
 //    stays until the player has done it.
 // 2) The first question shows its answer: tapping it fires a missile.
@@ -2218,7 +2220,7 @@ function ctlThumbsHtml(mini = false) {
     return `<div class="ctl-desk${mini ? ' is-mini' : ''}" aria-hidden="true">
       <div class="ctl-desk-hand"><small>${fr ? 'MAIN GAUCHE' : 'LEFT HAND'}</small>
         <div class="ctl-desk-keys"><span class="ctl-key">▲</span><span class="ctl-key">◀</span><span class="ctl-key">▼</span><span class="ctl-key">▶</span></div>
-        <em>${fr ? 'ou W A S D' : 'or W A S D'}</em><b class="ctl-tag ctl-tag-move">${fr ? 'BOUGER' : 'MOVE'}</b></div>
+        <em>${fr ? 'ou W A S D / Z Q S D' : 'or W A S D / Z Q S D'}</em><b class="ctl-tag ctl-tag-move">${fr ? 'BOUGER' : 'MOVE'}</b></div>
       <div class="ctl-desk-hand"><small>${fr ? 'MAIN DROITE' : 'RIGHT HAND'}</small>
         <span class="ctl-desk-mouse"><i></i></span>
         <em>${kid ? '&nbsp;' : (fr ? 'sans cliquer' : 'no click')}</em><b class="ctl-tag ctl-tag-aim">${fr ? 'VISER' : 'AIM'}</b></div>
@@ -2291,7 +2293,7 @@ function ctlStepText(phase) {
   if (phase === 'move') {
     return kid ? { t: fr ? 'BOUGE !' : 'MOVE!', p: fr ? 'Va dans le cercle.' : 'Go to the circle.' }
       : { t: fr ? '1/3 · BOUGE' : '1/3 · MOVE', p: touch ? (fr ? 'Pouce gauche : glisse pour amener l’avion dans le cercle.' : 'Left thumb: slide to fly the plane into the circle.')
-        : (fr ? 'Flèches ou W A S D : amène l’avion dans le cercle.' : 'Arrows or W A S D: fly the plane into the circle.') };
+        : (fr ? 'Flèches, W A S D ou Z Q S D : amène l’avion dans le cercle.' : 'Arrows, W A S D or Z Q S D: fly the plane into the circle.') };
   }
   if (phase === 'aim') {
     return kid ? { t: fr ? 'VISE !' : 'AIM!', p: touch ? (fr ? 'Pousse VISER vers l’avion.' : 'Push AIM toward the plane.') : (fr ? 'La souris vers l’avion.' : 'Mouse toward the plane.') }
@@ -2555,7 +2557,7 @@ function handBubble(kind) {
   const touch = isTouchMobile();
   const text = kind === 'aim'
     ? (touch ? (fr ? 'Utilise ton pouce droit pour viser' : 'Use your right thumb to aim') : (fr ? 'Bouge la souris pour viser' : 'Move the mouse to aim'))
-    : (touch ? (fr ? 'Utilise ton pouce gauche pour bouger' : 'Use your left thumb to move') : (fr ? 'Flèches ou W A S D pour bouger' : 'Arrows or W A S D to move'));
+    : (touch ? (fr ? 'Utilise ton pouce gauche pour bouger' : 'Use your left thumb to move') : (fr ? 'Flèches, W A S D ou Z Q S D pour bouger' : 'Arrows, W A S D or Z Q S D to move'));
   const icon = kind === 'aim' ? uiIcon('target') : uiIcon('plane');
   const side = kind === 'aim' ? (ctlPadLeft() ? 'is-left' : 'is-right') : (ctlPadLeft() ? 'is-right' : 'is-left');
   return _ctlHintEl(`ctl-bubble ctl-bubble-${kind} ${touch ? side : 'is-desk'}`, `${icon}<span>${text}</span>`);
@@ -2775,7 +2777,8 @@ function onKeyDown(e) {
   if (typedAnswerKey(e)) return;
   const k = normaliseKey(e.key);
   if (!k) return;
-  if (k in keys) { keys[k] = true; pointerTarget = null; e.preventDefault(); }
+  const mk = ZQSD[k] || k;   // French keyboards (AZERTY): Z Q S D like W A S D
+  if (mk in keys) { keys[mk] = true; pointerTarget = null; e.preventDefault(); }
   // Test shortcuts, local dev server only (never in the published game):
   // Y+U god mode · Q+W+E kill the boss · R+M+H+U / T win the level.
   if (!FULL_UNLOCK) return;
@@ -2823,7 +2826,8 @@ function onKeyDown(e) {
 function onKeyUp(e) {
   const k = normaliseKey(e.key);
   if (!k) return;
-  if (k in keys) keys[k] = false;
+  const mk = ZQSD[k] || k;
+  if (mk in keys) keys[mk] = false;
 }
 function _toggleGodMode() {
   _gameCT.delete('y'); _gameCT.delete('u');
@@ -5401,7 +5405,7 @@ function mysteryEnv() {
     },
   };
 }
-const mysteryFlaresActive = () => _mysteryOn && mysteryItemActive('flares');
+const mysteryFlaresActive = () => _mysteryOn && mysteryItemActive('flares') && !answeringQuestion() && !_correctionWaiting;
 function mysteryRoll() {
   return rollItem({
     livesFull: (G.lives || 0) >= _maxLives || _godMode || (G.practiceMode && !G.practiceHearts),

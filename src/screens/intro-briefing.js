@@ -46,11 +46,11 @@ function pages(fr) {
       art: 'controls',
       title: fr ? 'DÉPLACEMENT' : 'MOVING',
       tips: fr ? [
-        ['keyboard', 'Ordinateur : flèches du clavier ou W A S D.'],
+        ['keyboard', 'Ordinateur : flèches du clavier, W A S D ou Z Q S D (clavier français).'],
         ['touch', 'Téléphone : glisse ton doigt sur l’écran.'],
         ['move', 'Bouge pour éviter les tirs ennemis.'],
       ] : [
-        ['keyboard', 'Computer: arrow keys or W A S D.'],
+        ['keyboard', 'Computer: arrow keys, W A S D or Z Q S D (French keyboard).'],
         ['touch', 'Phone: slide your finger on the screen.'],
         ['move', 'Move to dodge enemy fire.'],
       ],
@@ -163,7 +163,7 @@ function artHtml(kind) {
             <span class="ht-key ht-key-up">▲</span>
             <span class="ht-key ht-key-left">◀︎</span><span class="ht-key">▼</span><span class="ht-key ht-key-right">▶︎</span>
           </div>
-          <div class="ht-keys-alt">W A S D</div>
+          <div class="ht-keys-alt">W A S D · Z Q S D</div>
         </div>
         <div class="ht-phone">
           <div class="ht-phone-screen">

@@ -530,6 +530,8 @@ html body #s-game .mystery-hud-item {
   animation: mysteryIn .35s ease-out;
 }
 html body #s-game .mystery-hud-item.is-gentle { border-color: #ff8ad8; }
+/* a question is waiting: the items are paused (game/mystery.js) */
+html body #s-game .mystery-hud.is-paused .mystery-hud-item { opacity: .55; filter: grayscale(.6); }
 html body #s-game .mystery-hud-item img { width: 28px; height: 28px; image-rendering: pixelated; }
 
 /* The item just won: the yellow JexonGo card with the orange border (like

@@ -178,7 +178,8 @@ export function allyItem(key, cw, skyTop, skyBottom) {
 // ── Items in use ───────────────────────────────────────────────────────────
 export const itemActive = key => !!(S?.active[key] && (S.active[key].left > 0 || S.active[key].count > 0));
 export const mysteryNoSpawn = () => !!(S && (S.noSpawn > 0 || S.lightningQueue.length));
-export const mysteryJamActive = () => itemActive('jam');
+// (not while a question waits: the jamming is paused then)
+export const mysteryJamActive = () => itemActive('jam') && !S.hudPaused;
 
 function activate(key, env) {
   const it = ITEMS[key];
@@ -404,7 +405,9 @@ export function updateMystery(step, env) {
   }
   const r = S.reveal;
   if (r) {
-    r.t += step;
+    // A question is waiting: the item's card stays on screen and the item
+    // starts only once the question is answered.
+    if (!(env.paused && r.t >= REVEAL_FRAMES - 1)) r.t += step;
     if (r.t >= REVEAL_FRAMES && !r.leaving) { r.leaving = true; leaveBanner(); }
     if (r.t >= REVEAL_FRAMES + FLY_FRAMES) {
       hideBanner();
@@ -421,9 +424,15 @@ export function updateMystery(step, env) {
       if (a.left <= 0 && key === 'jam') endJam();
     }
   }
-  if (S.noSpawn > 0) S.noSpawn -= step;
+  // While a question waits for its answer, every effect stops (the items'
+  // time too) and starts again once it is answered.
+  if (env.paused) {
+    endJam();   // the jammed planes fly normally meanwhile, jammed again after
+    S.hudPaused = true;
+  } else S.hudPaused = false;
+  if (S.noSpawn > 0 && !env.paused) S.noSpawn -= step;
   // lightning: one strike after another
-  if (S.lightningQueue.length) {
+  if (S.lightningQueue.length && !env.paused) {
     S.lightningGap -= step;
     if (S.lightningGap <= 0) {
       let e = S.lightningQueue.shift();
@@ -436,11 +445,13 @@ export function updateMystery(step, env) {
       S.lightningGap = 9;
     }
   }
-  if (itemActive('jam')) jamStep(step, env);
-  if (itemActive('torch')) torchStep(step, env);
-  if (itemActive('laser')) laserStep(step, env);
-  burnStep(step, env);
-  if (itemActive('flares')) flareStep(step, env);
+  if (!env.paused) {
+    if (itemActive('jam')) jamStep(step, env);
+    if (itemActive('torch')) torchStep(step, env);
+    if (itemActive('laser')) laserStep(step, env);
+    burnStep(step, env);
+    if (itemActive('flares')) flareStep(step, env);
+  }
   for (const f of S.flares) { f.x += f.vx * step; f.y += f.vy * step; f.vx *= 0.985; f.t += step; }
   S.flares = S.flares.filter(f => f.t < f.life);
   for (const s of S.sparks) { s.x += s.vx * step; s.y += s.vy * step; s.t += step; }
@@ -625,7 +636,8 @@ function refreshHud() {
     const val = a.count ? (k === 'second' ? '1' : `×${a.count}`) : `${Math.ceil(a.left / FPS)} s`;
     return `${k}|${val}`;
   });
-  const sig = list.join(',');
+  const sig = list.join(',') + (S.hudPaused ? '|p' : '');
+  el.classList.toggle('is-paused', !!S.hudPaused);
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.innerHTML = list.map(s => {
