@@ -87,6 +87,7 @@ export function getEnemyDrawSize(enemy) {
     const h = _spriteCanvasH || window.innerHeight;
     return Math.round(Math.min(size, h * 0.34, w * 0.9));
   }
+  if (enemy?.type === 'soldier') return isTouchMobile() ? getTouchEnemySize() * 0.86 : enemy.size * getEnemyScale();
   return isTouchMobile() ? getTouchEnemySize() : enemy.size * getEnemyScale();
 }
 
@@ -116,6 +117,28 @@ export function drawAircraftSpriteSized(ctx, aircraftId, cx, cy, size, frame, al
 // Width / height of one frame of the STS engine sheet (176 x 250).
 const STS_FRAME_RATIO = 176 / 250;
 
+// The new F-14 / F-15 / Typhoon sheets: 0-9 bank left, 10-19 bank right,
+// 20-29 afterburner (the last two loop), F-14: 30-39 wings folding.
+// The plane fills more of its picture than in the older sheets.
+const SHEET_SCALE = 0.8;
+function sheetFrame(e) {
+  if (e.pathType === 'interceptor' && !e.entryAnimationComplete) return 30 + Math.min(9, Math.floor(e.entryAnimationProgress || 0));
+  const signal = e.bankVis || 0;
+  const bank = Math.min(9, Math.round(Math.abs(signal) * 6));
+  if (bank > 0) return (signal > 0 ? 0 : 10) + bank;   // drawn upside down: screen right = the plane's left
+  const f = Math.floor((e.burnT || 0) / 7);
+  return 20 + (f < 10 ? f : 8 + f % 2);
+}
+
+// A paratrooper: upright, swinging under its canopy; it grows from the small
+// canopy seen behind the C-17. Pictures 4-5: its gun fires.
+function drawSoldier(ctx, e, size) {
+  const t = e.dropT || 0;
+  const k = 0.45 + 0.55 * Math.min(1, t / 50);
+  const frame = e.muzzleT > 0 ? 4 + Math.floor(e.muzzleT / 3) % 2 : Math.floor(t / 14) % 4;
+  drawFrame(ctx, 'enemy-soldier', frame, e.x, e.y, size * k * 40 / 48, size * k, { rotate: e.headingAngle || 0 });
+}
+
 export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
   const size = getEnemyDrawSize(enemy);
   const rotation = Number.isFinite(enemy.headingAngle) ? enemy.headingAngle : bankAngle;
@@ -123,6 +146,16 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
   if (spawnAlpha < 1) {
     ctx.save();
     ctx.globalAlpha *= spawnAlpha;
+  }
+  if (enemy.type === 'soldier' || enemy.sheetKey) {
+    if (enemy.type === 'soldier') drawSoldier(ctx, enemy, size);
+    else {
+      const s = size * SHEET_SCALE;
+      drawFrame(ctx, enemy.sheetKey, sheetFrame(enemy), enemy.x, enemy.y, s, s,
+        { rotate: Math.PI + (Number.isFinite(enemy.headingAngle) ? enemy.headingAngle : 0) });
+    }
+    if (spawnAlpha < 1) ctx.restore();
+    return;
   }
   // Banking enemies (fast / turner): when moving sideways hard enough, swap the
   // level-flight sheet for a dedicated bank pose. Sheet row 0 = bank right,

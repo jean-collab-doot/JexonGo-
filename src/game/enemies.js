@@ -4,6 +4,10 @@ import { SFX } from '../audio/sound.js';
 
 let _eid = 0;
 
+const MODEL_SHEETS = { f15: 'enemy-f15-v1', typhoon: 'enemy-typhoon-v1' };
+export const F14_SWEEP_FRAMES = 10;
+const F14_TURN_FRAMES = 80;
+
 const ENEMY_ANIM_FRAMES = 12;
 // The supplied exhaust cycles read cleanly at 8 FPS. At 12 FPS their large
 // flame changes looked like dropped/glitching frames, especially on phones.
@@ -16,6 +20,7 @@ const MOVE_PROFILE = {
   tank:  { amp: 0.55, freqMin: 0.006, freqMax: 0.010 },
   turner: { amp: 2.4, freqMin: 0.008, freqMax: 0.020 },
   interceptor: { amp: 0, freqMin: 0, freqMax: 0 },
+  soldier: { amp: 0, freqMin: 0.02, freqMax: 0.03 },
   boss:  { amp: 2.2,  freqMin: 0.014, freqMax: 0.022 },
 };
 
@@ -107,14 +112,44 @@ export function spawnEnemy(canvasW, type, options = {}) {
     enemy.headingAngle = 0;
   }
 
+  // The new F-15 and Typhoon (options.model): one sheet with the banked turns
+  // and the afterburner (see sheetFrame in aircraft-draw.js). Both glide
+  // sideways and bank, like the 'turner'.
+  if (options.model && MODEL_SHEETS[options.model]) {
+    enemy.model = options.model;
+    enemy.sheetKey = MODEL_SHEETS[options.model];
+    enemy.burnT = 0;
+    enemy.pathType = 'random-turn';
+    enemy.turning = false;
+    enemy.turnTimer = randFloat(40, 160);
+    enemy.headingAngle = 0;
+  }
+
+  // A paratrooper of the C-17: glides from the plane's ramp (options.x, y) to
+  // its own column (options.lane), comes down slowly and fires short bursts
+  // (game.js). It stays in the air while a question waits.
+  if (type === 'soldier') {
+    enemy.pathType = 'paratrooper';
+    enemy.wave = true;
+    enemy.x = enemy.dropX = options.x;
+    enemy.y = options.y;
+    enemy.laneX = options.lane;
+    enemy.dropT = 0;
+    enemy.gunCooldown = options.gunDelay || 90;
+    enemy.gunBurst = 0;
+    enemy.muzzleT = 0;
+  }
+
   if (type === 'interceptor') {
+    // F-14: comes in with its wings open, folds them (10 pictures), then
+    // lights its afterburner; a lone one makes one banked turn on the way.
+    enemy.sheetKey = 'enemy-f14-v4';
+    enemy.burnT = 0;
     enemy.pathType = 'interceptor';
     enemy.entryAnimationStarted = false;
     enemy.entryAnimationComplete = false;
     enemy.entryAnimationProgress = 0;
-    enemy.entryAnimationRate = 6 / 60;
-    enemy.interpolateFrames = true;
-    enemy.normalSpriteKey = 'enemy-f14-normal';
+    enemy.entryAnimationRate = 9 / 60;
     enemy.laserCooldown = 12;
     enemy.animFrame = 0;
   }
@@ -219,19 +254,38 @@ export function updateEnemies(enemies, canvasW = 400, canvasH = 800, baseStep = 
     } else if (e.pathType === 'interceptor') {
       e.vx = 0;
       e.y += e.speed * step;
+      if (e.entryAnimationComplete && !e.wave) {
+        if (e.f14TurnT == null) {
+          e.f14TurnT = 0;
+          e.f14FromX = e.x;
+          const edge = e.size * 2.2;
+          const to = e.x + (e.x < canvasW / 2 ? 1 : -1) * randFloat(0.12, 0.26) * canvasW;
+          e.f14ToX = Math.max(edge, Math.min(canvasW - edge, to));
+        }
+        if (e.f14TurnT < F14_TURN_FRAMES) {
+          const previousX = e.x;
+          e.f14TurnT = Math.min(F14_TURN_FRAMES, e.f14TurnT + step);
+          e.x = e.f14FromX + (e.f14ToX - e.f14FromX) * smoothStep(e.f14TurnT / F14_TURN_FRAMES);
+          e.vx = step ? (e.x - previousX) / step : 0;
+        }
+        e.headingAngle = 0;
+      }
+      e.bankVis = (e.bankVis || 0) + (e.vx - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
       if (!e.entryAnimationStarted && e.y >= 0) e.entryAnimationStarted = true;
       if (!e.entryAnimationComplete) {
         if (e.entryAnimationStarted) e.entryAnimationProgress += e.entryAnimationRate * step;
-        e.animFrame = Math.min(11, e.entryAnimationProgress);
-        if (e.entryAnimationProgress >= ENEMY_ANIM_FRAMES) {
-          e.entryAnimationComplete = true;
-          e.spriteKey = e.normalSpriteKey;
-          e.animFrame = 0;
-          e.interpolateFrames = false;
-        }
-      } else {
-        e.animFrame = (e.animFrame + e.animRate * step) % ENEMY_ANIM_FRAMES;
+        if (e.entryAnimationProgress >= F14_SWEEP_FRAMES) e.entryAnimationComplete = true;
       }
+    } else if (e.pathType === 'paratrooper') {
+      e.dropT += step;
+      e.muzzleT = Math.max(0, e.muzzleT - step);
+      const p = smoothStep(e.dropT / 90);
+      const swing = Math.sin(e.sinPhase + e.dropT * 0.028);
+      e.vx = 0;
+      e.x = e.dropX + (e.laneX - e.dropX) * p + swing * canvasW * 0.018 * p;
+      e.headingAngle = -swing * 0.09 * p;
+      // About 14 s from the ramp to the bottom, whatever the screen's height.
+      if (!e.held) e.y += canvasH * 0.00085 * step;
     } else {
       // F-15: choose a random horizontal entry point, then fly perfectly
       // straight down without the old side-to-side sine movement.
@@ -239,6 +293,7 @@ export function updateEnemies(enemies, canvasW = 400, canvasH = 800, baseStep = 
       e.y += e.speed * step;
     }
 
+    if (e.sheetKey) e.burnT = Math.abs(e.bankVis || 0) > 0.08 ? 0 : (e.burnT || 0) + step;   // no flame while turning
     if (e.shakeTick > 0) e.shakeTick -= step;
     if (e.pathType !== 'interceptor') {
       e.animFrame = (e.animFrame + e.animRate * step) % e.animFrames;

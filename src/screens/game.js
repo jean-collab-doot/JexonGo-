@@ -20,6 +20,10 @@ import {
   startRefuel, leaveTanker, holdPointFor, basketTouched, drawTanker, scheduleTanker,
 } from '../game/tanker.js';
 import { setTankerBanner } from './tanker-ui.js';
+import {
+  resetC17, scheduleC17, scheduleFirstC17, hurryC17, c17OnScreen, callC17Now, updateC17, drawC17,
+  C17_NEXT_MIN_MS, C17_NEXT_MAX_MS,
+} from '../game/c17.js';
 import { coopRole } from '../online/coop-realtime.js';
 import { $, showScreen } from '../utils/dom.js';
 import { newQuestion, withChoices } from '../game/math-engine.js';
@@ -65,7 +69,7 @@ import { initWeatherFx, drawWeatherFx, windForce, windForceY, windIntensity } fr
 import { WEATHER_TYPES } from '../data/weather.js';
 import {
   initAirdrop, updateAirdrop, drawAirdrop, drawAirdropCarrier, handleAirdropPointer,
-  rollAirdropForLevel, hitAirdrop, airdropOnScreen, airdropTarget, openAirdrop,
+  rollAirdropForLevel, airdropCanWait, airdropBusy, hitAirdrop, airdropOnScreen, airdropTarget, openAirdrop,
 } from '../game/airdrop.js';
 import {
   resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy,
@@ -338,7 +342,7 @@ function maybeTurnEnemies() {
   const every = AIRCRAFT[G.activeAircraft]?.ability?.turncoatEveryCorrect;
   if (!every || isTutorialActive() || !G.correctAnswers || G.correctAnswers % every !== 0) return;
   const candidates = G.enemies
-    .filter(e => e.active && !e.turncoat && e.type !== 'boss' && !e.holdEntry
+    .filter(e => e.active && !e.turncoat && e.type !== 'boss' && e.type !== 'soldier' && !e.holdEntry
       && e.y > 0 && e.y < canvas.height && e.x > 0 && e.x < canvas.width)
     .sort((a, b) => ((a.x - G.player.x) ** 2 + (a.y - G.player.y) ** 2)
       - ((b.x - G.player.x) ** 2 + (b.y - G.player.y) ** 2))
@@ -411,9 +415,7 @@ function updateAndDrawTurncoat(e, frameMs) {
   // Same animation frames as before (the path code no longer runs for it).
   if (e.pathType === 'interceptor' && !e.entryAnimationComplete) {
     e.entryAnimationComplete = true;
-    e.spriteKey = e.normalSpriteKey || e.spriteKey;
     e.animFrame = 0;
-    e.interpolateFrames = false;
   }
   // Fire its own weapon at the nearest real enemy (after the turn, not
   // during equations).
@@ -2791,6 +2793,11 @@ function onKeyDown(e) {
     _gameCT.delete('r'); _gameCT.delete('v');
     if (fuelOn() && !tankerOnScreen() && !tankerIsGuest()) tankerArrived(true);
   }
+  // Test version only (not jexongo.app): C + X brings the C-17 now.
+  if (_gameCheatHeld(['c', 'x']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
+    _gameCT.delete('c'); _gameCT.delete('x');
+    if (_c17On && !c17OnScreen()) { callC17Now(c17Drops()); c17Arrived(); }
+  }
   // Test version only (not jexongo.app): E + S empties the fuel tank (3 %).
   if (_gameCheatHeld(['e', 's']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
     _gameCT.delete('e'); _gameCT.delete('s');
@@ -3591,7 +3598,8 @@ function frame(ts = 0) {
   );
   // The first boss shot's grace: no new enemies.
   // Tutorial flying lesson: no enemy plane yet.
-  const spawnPaused = bossFirstShotGraceActive || introNoEnemies() || mysteryNoSpawn();   // lightning: 5 s with no enemy
+  // The C-17 in front of the player: it has the sky for itself.
+  const spawnPaused = bossFirstShotGraceActive || introNoEnemies() || c17OnScreen() || mysteryNoSpawn();   // lightning: 5 s with no enemy
   if (!spawnPaused) {
     spawnTimer -= _frameStep;
     // Keep planes coming one after another: an empty sky brings the next wave
@@ -3665,7 +3673,10 @@ function frame(ts = 0) {
       // together while there is room: they are shot down faster.
       const together = firepowerExtraEnemies() >= 2 ? 2 : 1;
       for (let i = 0; i < together && activeCount + i < normalCap; i++) {
-        const e = spawnEnemy(canvas.width, type);
+        // Half of the F-15s and Typhoons are the new models (banked turns and
+        // afterburner, game/enemies.js).
+        const model = Math.random() < 0.5 ? { basic: 'f15', turner: 'typhoon' }[type] : undefined;
+        const e = spawnEnemy(canvas.width, type, { model });
         // Some F-15s carry a homing missile (see HOMING F-15 below).
         if (type === 'basic' && Math.random() < HOMING_F15_CHANCE) e.homingShooter = true;
         spawned.push(e);
@@ -3692,6 +3703,7 @@ function frame(ts = 0) {
     spawnTimer = spawned.length ? adaptiveSpawnRate() : 45;
   }
   pruneEnemies(canvas.height + 80);
+  updateAndDrawC17(frameMs);
 
   // Level-based missile guidance strength and homing probability
   // ── Enemies ────────────────────────────────────────────────────────────
@@ -3881,6 +3893,8 @@ function frame(ts = 0) {
       if (guidedBreakActive() || aimLessonHoldsFire() || _levelEnding || tankerHold()) {
         // Beginner practice break after question 5, the two aiming lessons
         // and the end of the game (MISSION COMPLETE): enemies fly, none fires.
+      } else if (e.type === 'soldier') {
+        fireSoldierGun(e);
       } else if (e.type === 'interceptor') {
         // F-14 exclusive weapon: one straight red laser every 0.2 seconds
         // (12 simulation frames), in 3 s volleys separated by 3 s pauses
@@ -4191,7 +4205,7 @@ function frame(ts = 0) {
 
   // Render the parachute crate and its destruction effect behind the
   // player's aircraft (the A400M carrier is drawn last, above everything).
-  updateAirdrop(_frameStep, canvas.width, canvas.height,
+  updateAirdrop(c17OnScreen() && airdropCanWait() ? 0 : _frameStep, canvas.width, canvas.height,
     activeAircraftAbility().magnet ? C130_MAGNET_RADIUS : 0);
   // Airdrop crate held the (extremely rare) nuke: launch the nuclear strike.
   if (G.airdropNukePending) {
@@ -5422,7 +5436,7 @@ function maybeSpawnMystery() {
   if (mysteryForcedEveryQuestion()) _mysteryOwed = Math.max(_mysteryOwed, 1);
   const lastQuestion = !levelCfg?.isBossLevel && !_endless && !G.practiceMode && idx >= (levelCfg?.questionCount || 10) - 1;
   const lesson = _introFly || _aimLesson || _ctl || (_guidedRun && _aimLessonShots < 2 && manualAimEnabled());
-  if (_mysteryOwed <= 0 || lastQuestion || lesson || mysteryBusy() || tankerOnScreen() || airdropOnScreen()) return;
+  if (_mysteryOwed <= 0 || lastQuestion || lesson || mysteryBusy() || tankerOnScreen() || c17OnScreen() || airdropOnScreen()) return;
   const sky = mysterySky();
   if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize())) _mysteryOwed--;
 }
@@ -7580,6 +7594,73 @@ function startFuelCrash() {
   }, FUEL_CRASH_MS);
 }
 
+// ── C-17 AND ITS PARATROOPERS (plane: game/c17.js) ──────────────────────────
+// At least once per game, and again every 20-35 s of flight; never with a
+// boss, the tanker or the airdrop plane, nor during the placement test and
+// the new players' first lessons. No other enemy comes while it is there.
+let _c17On = false;
+function setupC17(bossLevel) {
+  resetC17();
+  _c17On = !bossLevel && !isTutorialActive() && !_guidedRun;
+  if (_c17On) scheduleFirstC17();
+}
+// Jumps per visit: 1, 2 from level 15 (the youngest players: always 1).
+function c17Drops() {
+  if (gentleFx()) return 1;
+  return (_endless ? _endless.wave >= 3 : !G.practiceMode && G.currentLevel >= 15) ? 2 : 1;
+}
+function c17Arrived() {
+  SFX.tankerArrive();
+  if (calloutsOn()) callout({ title: getLang() === 'fr' ? 'C-17 ! VISE LES SOLDATS' : 'C-17! SHOOT THE SOLDIERS', priority: 2 });
+}
+function updateAndDrawC17(frameMs) {
+  if (!_c17On) return;
+  const waiting = answeringQuestion() || _correctionWaiting;
+  // A short game: it comes at 40 % of the questions at the latest.
+  if (!_endless && (G.questionsAnswered || 0) >= Math.floor((levelCfg?.questionCount || 10) * 0.4)) hurryC17();
+  const ev = updateC17(_frameStep, frameMs, {
+    width: canvas.width, height: canvas.height, playerSize: getPlayerSize(),
+    flying: planeFlying() && !_fuelCrash, paused: waiting, drops: c17Drops(),
+    clear: !tankerOnScreen() && !tankerHold() && !airdropBusy() && !mysteryBusy() && !mysteryJamActive() && !mysteryNoSpawn(),
+    release: dropSoldier,
+  });
+  if (ev === 'arrive') c17Arrived();
+  if (ev === 'gone') scheduleC17(C17_NEXT_MIN_MS + Math.random() * (C17_NEXT_MAX_MS - C17_NEXT_MIN_MS));
+  // The soldiers hang in the air while a question waits.
+  for (const e of G.enemies) if (e.type === 'soldier') e.held = waiting;
+  drawC17(ctx);
+}
+// Soldier i (right, middle, left) leaves the ramp for its own column.
+function dropSoldier(x, y, i) {
+  if (i === 0) SFX.airdropRelease();
+  const spread = Math.min(canvas.width * 0.31, 330);
+  G.enemies.push(spawnEnemy(canvas.width, 'soldier', {
+    x, y, lane: canvas.width / 2 + (1 - i) * spread + (Math.random() - 0.5) * spread * 0.3,
+    gunDelay: 80 + i * 55,   // one after the other, never all at once
+  }));
+}
+// Short machine-gun bursts at the player, slow enough to be dodged.
+function fireSoldierGun(e) {
+  if (answeringQuestion() || _correctionWaiting || _stealthActive || e.mysJam) return;
+  e.gunCooldown -= _frameStep;
+  if (e.gunCooldown > 0) return;
+  if (e.y > G.player.y - 80 || e.dropT < 60) { e.gunCooldown = 12; return; }
+  if (e.gunBurst <= 0) {
+    e.gunBurst = gentleFx() ? 2 : 4;
+    const aim = enemyAimTarget(e);
+    e.gunAimX = aim.x; e.gunAimY = aim.y;   // the whole burst goes where the player was
+  }
+  const s = getEnemyDrawSize(e);
+  const bullet = createMissile(e.x, e.y + s * 0.46, e.gunAimX + (Math.random() - 0.5) * 30, e.gunAimY,
+    (isTouchMobile() ? 5.6 : 5) * MISSILE_SPEED_SCALE, e.id, '#ffd34d');
+  bullet.type = 'enemy-machine-gun';
+  G.enemyMissiles.push(bullet);
+  e.muzzleT = 5;
+  SFX.missile('gun');
+  e.gunBurst--;
+  e.gunCooldown = e.gunBurst > 0 ? 8 : e.fireRate + Math.random() * 50;
+}
+
 // ── TANKER (plane: game/tanker.js, banner: screens/tanker-ui.js) ───────────
 // It flies in, holds in formation; the player has 10 s to put the plane's
 // nose in a basket; then the plane is held there while the tank fills up
@@ -7677,7 +7758,7 @@ function updateAndDrawTanker(_frameMs, now) {
   const ps = getPlayerSize();
   const qOpen = tankerQuestionOpen();
   const ev = updateTanker(frameMs, {
-    flying: planeFlying() && !_fuelCrash, width: canvas.width, height: canvas.height, playerSize: ps, now,
+    flying: planeFlying() && !_fuelCrash && !c17OnScreen(), width: canvas.width, height: canvas.height, playerSize: ps, now,
     paused: qOpen,
   });
   if (ev === 'arrive') tankerArrived(true);
@@ -8441,6 +8522,7 @@ export function initGame(levelNum, onComplete) {
       initWeatherFx(levelCfg.weather, canvas.width, canvas.height);
       initAirdrop(airdropSelected, canvas.width, canvas.height);
       setupMystery();
+      setupC17(!!levelCfg?.isBossLevel);
       if (airdropSelected) preloadSprite('ship-b2').catch(() => {});
       _qboxH = $('question-box').offsetHeight || 180;
       placePlayer();

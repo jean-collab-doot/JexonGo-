@@ -78,8 +78,15 @@ export const SPRITE_DEFS = {
   'enemy-tank-new':  { path: '/assets/enemies/planes/enemy-tank-normalized.png',  frames: 12, frameCols: 4, frameRows: 3 },
   'enemy-apache-new': { path: '/assets/enemies/planes/enemy-helicopter-clean-24-v4.png', frames: 24, frameCols: 4, frameRows: 6 },
   'enemy-mirage-new': { path: '/assets/enemies/planes/enemy-mirage-runtime-v2.png', frames: 12, frameCols: 4, frameRows: 3 },
-  'enemy-f14-deploy': { path: '/assets/enemies/planes/enemy-f14-deploy-runtime-v3.png', frames: 12, frameCols: 4, frameRows: 3 },
-  'enemy-f14-normal': { path: '/assets/enemies/planes/enemy-f14-normal-runtime-v3.png', frames: 12, frameCols: 4, frameRows: 3 },
+  // Rows of 10 pictures: bank left, bank right, afterburner (F-14: + wings
+  // folding from 20 to 68 degrees).
+  'enemy-f14-v4':     { path: '/assets/enemies/planes/enemy-f14-v4.png',     frames: 40, frameCols: 5, frameRows: 8 },
+  'enemy-f15-v1':     { path: '/assets/enemies/planes/enemy-f15-v1.png',     frames: 30, frameCols: 5, frameRows: 6 },
+  'enemy-typhoon-v1': { path: '/assets/enemies/planes/enemy-typhoon-v1.png', frames: 30, frameCols: 5, frameRows: 6 },
+  // C-17 and its paratroopers (game/c17.js).
+  'c17-fly':       { path: '/assets/enemies/planes/c17-fly-v1.png',       frames: 30, frameCols: 5, frameRows: 6 },
+  'c17-drop':      { path: '/assets/enemies/planes/c17-drop-v1.png',      frames: 40, frameCols: 5, frameRows: 8 },
+  'enemy-soldier': { path: '/assets/enemies/planes/enemy-soldier-v1.png', frames: 6,  frameCols: 6, frameRows: 1 },
   // Enemy banking poses. Row 0 = level -> hard bank RIGHT (5 steps), row 1 = the
   // mirrored bank LEFT. Picked by |vx| when the enemy is crossing sideways.
   'enemy-fast-bank':   { path: '/assets/enemies/planes/enemy-fast-bank.png',   frames: 10, frameCols: 5, frameRows: 2 },
@@ -268,13 +275,14 @@ export const ENEMY_SPRITE = {
   fast:  'enemy-fast-new',
   tank:  'enemy-apache-new',
   turner: 'enemy-mirage-new',
-  interceptor: 'enemy-f14-deploy',
+  interceptor: 'enemy-f14-v4',
+  soldier: 'enemy-soldier',
   boss:  'enemy-boss-new',
 };
 
 // Biome → sprite keys required before gameplay starts
 const SHIP_KEYS   = ['ship-t6','ship-pc21','ship-c130','ship-a10','ship-f16','ship-f18','ship-f22','ship-f35','ship-b2','ship-sr71','ship-f117'];
-const ENEMY_KEYS  = ['enemy-basic-new','enemy-fast-new','enemy-tank-new','enemy-apache-new','enemy-mirage-new','enemy-f14-deploy','enemy-f14-normal','enemy-fast-bank','enemy-turner-bank','enemy-boss-new','boss-a330','boss-b52','boss-b52-left','boss-b52-left-return','boss-b52-right-return','boss-kawasaki-c2','boss-kawasaki-c2-left','boss-kawasaki-c2-left-return','boss-kawasaki-c2-right-return','boss-c5-galaxy','boss-space-shuttle','boss-space-shuttle-left','enemy-death'];
+const ENEMY_KEYS  = ['enemy-basic-new','enemy-fast-new','enemy-tank-new','enemy-apache-new','enemy-mirage-new','enemy-f14-v4','enemy-f15-v1','enemy-typhoon-v1','c17-fly','c17-drop','enemy-soldier','enemy-fast-bank','enemy-turner-bank','enemy-boss-new','boss-a330','boss-b52','boss-b52-left','boss-b52-left-return','boss-b52-right-return','boss-kawasaki-c2','boss-kawasaki-c2-left','boss-kawasaki-c2-left-return','boss-kawasaki-c2-right-return','boss-c5-galaxy','boss-space-shuttle','boss-space-shuttle-left','enemy-death'];
 const FX_KEYS     = ['bolt','missile-fire','missile-ice','missile-nuke','nuke-pivot','missile-ray','explosion-fire','explosion-ice','explosion-nuke','explosion-ray','spark','fire-ball'];
 const CLOUD_KEYS = Array.from({ length: 12 }, (_, i) => `cloud-${i + 1}`);
 const AIRDROP_KEYS = ['airdrop-plane', 'airdrop-plane-exit', 'airdrop-crate', 'airdrop-parachute-final', 'airdrop-open', 'airdrop-plan-icon', 'airdrop-coin', 'map-coin-spin', 'airdrop-exp', 'exp-spin', 'airdrop-heart', 'airdrop-xray'];
@@ -314,7 +322,10 @@ export async function preloadBiome(biome, options = {}) {
   const enemyTypes = options.enemyTypes?.length ? options.enemyTypes : ['basic', 'fast', 'tank'];
   const mobileEnemyKeys = [...new Set(enemyTypes.map(type => ENEMY_SPRITE[type] ?? 'enemy-basic-new'))];
   const chainedEnemyKeys = [
-    ...(enemyTypes.includes('interceptor') ? ['enemy-f14-normal'] : []),
+    ...(enemyTypes.includes('basic') ? ['enemy-f15-v1'] : []),
+    ...(enemyTypes.includes('turner') ? ['enemy-typhoon-v1'] : []),
+    // The C-17 comes on every level without a boss.
+    ...(enemyTypes.includes('boss') ? [] : ['c17-fly', 'c17-drop', 'enemy-soldier']),
     ...(enemyTypes.includes('fast') ? ['enemy-fast-bank'] : []),
     ...(enemyTypes.includes('turner') ? ['enemy-turner-bank'] : []),
     // Only this level's boss (its turret sheets are big: loading all of

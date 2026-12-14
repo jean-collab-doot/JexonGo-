@@ -290,6 +290,15 @@ export function airdropOnScreen() {
   return !!drop && ![AIRDROP_STATE.IDLE, AIRDROP_STATE.DONE].includes(drop.state);
 }
 
+// Not come yet, and its engines not heard yet: it can still wait (C-17).
+export function airdropCanWait() {
+  return drop?.state === AIRDROP_STATE.IDLE && !drop.planeSoundStarted;
+}
+// The carrier or the crate is there (or about to appear).
+export function airdropBusy() {
+  return airdropOnScreen() || !!drop?.planeActive || (drop?.state === AIRDROP_STATE.IDLE && drop.planeSoundStarted);
+}
+
 export function hitAirdrop(missile) {
   if (!airdropTarget()) return false;
   const dx = missile.x - drop.x;
