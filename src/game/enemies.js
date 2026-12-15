@@ -182,7 +182,7 @@ function flyHeading(e, step) {
   const h = e.headingAngle || 0;
   e.vx = -Math.sin(h) * e.speed;
   e.x += e.vx * step;
-  e.y += Math.cos(h) * e.speed * step;
+  e.y += e.speed * step;   // the same speed down the screen as before, even on a slant
   const prev = e._lastH ?? h;
   const rate = step ? (h - prev) / step : 0;
   e._lastH = h;

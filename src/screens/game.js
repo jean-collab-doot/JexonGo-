@@ -3876,19 +3876,13 @@ function frame(ts = 0) {
   if (Math.abs(_questionFocusBlend - questionFocusTarget) < 0.001) {
     _questionFocusBlend = questionFocusTarget;
   }
-  // Mobile and tablet gameplay stays fast while the question is displayed.
-  const focusSlowdown = isTouchMobile() ? 0.42 : 0.92;
-  const questionSpeedScale = 1 - _questionFocusBlend * focusSlowdown;
   const resumeScale = resumeSpeedScale(ts || performance.now());
-  if (_free) {
-    // Free flight: FREE_QUESTION_SPEED (30 %) while a question waits, back
-    // to full speed quickly once it is answered.
-    _freeBase = _freeBase * 0.65 + targetStep * 0.35;
-    _freeQ += (questionFocusTarget - _freeQ) * (1 - Math.exp(-frameMs / (questionFocusTarget ? 380 : 150)));
-    _frameStep = _freeBase * resumeScale * (1 - _freeQ * (1 - FREE_QUESTION_SPEED)) * introSlowScale(frameMs);
-  } else {
-    _frameStep = (_frameStep * 0.65 + targetStep * 0.35) * resumeScale * questionSpeedScale * introSlowScale(frameMs);
-  }
+  // Both flight modes: FREE_QUESTION_SPEED (30 %) while a question waits,
+  // back to full speed quickly once it is answered. (Straight mode used to
+  // slow to about 3 % on computers: the enemies looked frozen.)
+  _freeBase = _freeBase * 0.65 + targetStep * 0.35;
+  _freeQ += (questionFocusTarget - _freeQ) * (1 - Math.exp(-frameMs / (questionFocusTarget ? 380 : 150)));
+  _frameStep = _freeBase * resumeScale * (1 - _freeQ * (1 - FREE_QUESTION_SPEED)) * introSlowScale(frameMs);
   _lastFrameTs = ts;
   tuneAdaptivePerformance(ts);
 
