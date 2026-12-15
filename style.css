@@ -8395,6 +8395,54 @@ html.np-boot .np-intro.np-static { display: block; }
   45%, 71% { background: #ff9d00; transform: translateY(2px); border-bottom-width: 2px; }
 }
 
+/* How to play in free flight, "PILOTAGE" (intro-briefing.js): the plane
+   turns left while ◀ is held, then back while ▶ is held (same 3.2 s as the
+   keys). Phone: the two orange buttons in the bottom corners. */
+.ht-art.ht-art-steer { padding: 10px 12px; }
+.ht-steer .ht-mini-t6.ht-turn { left: 50%; bottom: 22%; transform: none; translate: -50% 0; animation: npProp .35s steps(5) infinite, htTurn 3.2s ease-in-out infinite; }
+.ht-steer .ht-phone-screen .ht-mini-t6.ht-turn { bottom: 38%; }
+@keyframes htTurn {
+  0%, 10% { rotate: 0deg; }
+  36%, 45% { rotate: -90deg; }
+  71%, 100% { rotate: 0deg; }
+}
+.ht-keys.ht-keys-free { grid-template-columns: repeat(2, auto); }
+.ht-turn-btn {
+  position: absolute; bottom: 6%; width: 26%; aspect-ratio: 1; border-radius: 22%;
+  display: grid; place-items: center; font-size: clamp(8px, 2.4vw, 11px); color: #FFD84D;
+  background: linear-gradient(180deg, #ffab3d, #F5931E 55%, #E67612); box-shadow: 0 2px 0 #A24F00;
+}
+.ht-turn-btn-l { left: 6%; animation: htBtnL 3.2s infinite; }
+.ht-turn-btn-r { right: 6%; animation: htBtnR 3.2s infinite; }
+@keyframes htBtnL { 0%, 9%, 37%, 100% { filter: none; transform: none; } 10%, 36% { filter: brightness(1.4); transform: translateY(2px); box-shadow: 0 0 0 3px rgba(255,255,255,.8); } }
+@keyframes htBtnR { 0%, 44%, 72%, 100% { filter: none; transform: none; } 45%, 71% { filter: brightness(1.4); transform: translateY(2px); box-shadow: 0 0 0 3px rgba(255,255,255,.8); } }
+
+/* "TIR AUTOMATIQUE": the plane turned toward an enemy in its cone; the
+   missile leaves by itself and hits it. */
+.ht-autoaim .ht-cone {
+  position: absolute; left: 50%; bottom: 20%; width: 64%; height: 82%;
+  transform-origin: 50% 100%; transform: translateX(-50%) rotate(-25deg);
+  clip-path: polygon(50% 100%, 0 0, 100% 0);
+  background: linear-gradient(to top, rgba(255,216,77,.55), rgba(255,216,77,0));
+}
+.ht-autoaim .ht-aa-t6 { left: 50%; bottom: 6%; height: 34%; transform: translateX(-50%) rotate(-25deg); animation: npProp .35s steps(5) infinite; }
+.ht-autoaim .ht-aa-enemy { left: 37%; top: 4%; height: 32%; }
+.ht-autoaim .ht-aa-ring {
+  position: absolute; left: 37%; top: 4%; height: 32%; aspect-ratio: 1; transform: translateX(-50%);
+  border: 3px solid #ff3b30; border-radius: 50%; animation: htRing .8s ease-in-out infinite alternate;
+}
+@keyframes htRing { to { scale: 1.15; opacity: .55; } }
+.ht-autoaim .ht-aa-rocket { bottom: 26%; animation: htAARocket 1.6s cubic-bezier(.45,0,.9,.7) infinite; }
+@keyframes htAARocket {
+  0%   { opacity: 0; transform: translateX(-50%) rotate(-25deg) translateY(0); }
+  8%   { opacity: 1; }
+  52%  { opacity: 1; transform: translateX(-50%) rotate(-25deg) translateY(-260%); }
+  54%, 100% { opacity: 0; transform: translateX(-50%) rotate(-25deg) translateY(-260%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ht-steer *, .ht-autoaim * { animation: none !important; }
+}
+
 /* DÉCOLLER: cards fade, the yellow stays until the countdown starts. */
 #brief-overlay.ht.ht-leaving-cards .ht-head,
 #brief-overlay.ht.ht-leaving-cards .ht-stage,

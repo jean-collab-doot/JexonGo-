@@ -26,6 +26,12 @@ const F = {
 };
 
 export const freeOn = () => F.on;
+// The setting RÉGLAGE > CONTRÔLES > PILOTAGE: free flight (default) or not.
+// Co-op games still fly straight (game.js).
+export function freeFlightChosen() {
+  try { return (JSON.parse(localStorage.getItem('jexongo_settings') || '{}') || {}).flightMode !== 'straight'; }
+  catch (_) { return true; }
+}
 export const freeHeading = () => F.heading;
 export const freeTurn = () => F.turn;
 export const freeShift = () => ({ x: F.sx, y: F.sy });

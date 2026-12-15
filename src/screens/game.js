@@ -1854,8 +1854,11 @@ function freeFlightStep() {
   shiftAll(G.missiles);
   shiftAll(G.enemyMissiles);
   shiftAll(_leakDrops);
-  // First games: how to turn.
-  if (!_freeTipShown && calloutsOn()) {
+  shiftAll(_wingWind.l);
+  if (_ctl?.zone) { _ctl.zone.x += s.x; _ctl.zone.y += s.y; }   // the lesson's circle stays in the sky
+  shiftAll(_wingWind.r);
+  // First games: how to turn (the first practice has its own lessons).
+  if (!_freeTipShown && !_guidedRun && calloutsOn()) {
     _freeTipShown = true;
     const seen = Number(load('freeFlightTipGames', 0)) || 0;
     if (seen < 3) {
@@ -1946,6 +1949,57 @@ function placeFreeButtons() {
       host.style.setProperty(side === 'left' ? '--free-l-bottom' : '--free-r-bottom', `${next}px`);
     }
   }
+}
+
+// Wind threads off both wing tips while the plane turns: they stay in the
+// air (the world moves them) so they stream behind the plane, longer and
+// brighter in a hard turn.
+const WING_WIND_LIFE = 30;   // steps a point lasts
+const _wingWind = { l: [], r: [], acc: 0 };
+function drawWingWind(px, py) {
+  const step = _frameStep || 1;
+  const turn = Math.abs(freeTurn());
+  const power = Math.max(0, Math.min(1, (turn - 0.1) / 0.6));
+  for (const side of [_wingWind.l, _wingWind.r]) {
+    for (const p of side) p.life -= step / WING_WIND_LIFE;
+    while (side.length && side[0].life <= 0) side.shift();
+  }
+  if (power > 0 && !_cutsceneActive) {
+    const sz = getPlayerSize(), h = freeHeading();
+    const rx = Math.cos(h), ry = Math.sin(h);      // toward the right wing
+    const fx = Math.sin(h), fy = -Math.cos(h);     // forward
+    const span = sz * 0.46, back = sz * 0.06;
+    _wingWind.l.push({ x: px - rx * span - fx * back, y: py - ry * span - fy * back, life: 1, p: power });
+    _wingWind.r.push({ x: px + rx * span - fx * back, y: py + ry * span - fy * back, life: 1, p: power });
+    for (const side of [_wingWind.l, _wingWind.r]) if (side.length > 50) side.shift();
+  }
+  if (_wingWind.l.length < 2) return;
+  const unit = Math.max(1, canvas.width / (canvas.clientWidth || canvas.width));
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const side of [_wingWind.l, _wingWind.r]) {
+    // Two threads per wing: a bright one and a thin one just inside it.
+    for (const [w, a, off] of [[2.6, 0.75, 0], [1.3, 0.45, 3.5]]) {
+      for (let i = 1; i < side.length; i++) {
+        const p0 = side[i - 1], p1 = side[i];
+        const k = p1.life * p1.p;
+        if (k <= 0.02) continue;
+        const ox = off ? (p1.y - p0.y) : 0, oy = off ? (p0.x - p1.x) : 0;
+        const len = Math.hypot(ox, oy) || 1;
+        const sx = ox / len * off * unit * (side === _wingWind.l ? -1 : 1);
+        const sy = oy / len * off * unit * (side === _wingWind.l ? -1 : 1);
+        ctx.globalAlpha = a * k;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = w * unit * (0.4 + p1.life * 0.6);
+        ctx.beginPath();
+        ctx.moveTo(p0.x + (off ? sx : 0), p0.y + (off ? sy : 0));
+        ctx.lineTo(p1.x + (off ? sx : 0), p1.y + (off ? sy : 0));
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
 }
 
 // Little arrows on the screen edge: the box, the crate, the cans, and the
@@ -2173,7 +2227,9 @@ function markIntroAnswer(btns) {
   _introAnswerEl = _ctlHintEl('ctl-move ctl-answer',
     `<p><strong class="ctl-title">${fr ? 'TIRE UN MISSILE!' : 'FIRE A MISSILE!'}</strong></p>
      <p>${fr ? `La bonne réponse est <b>${shown}</b>. ${isTouchMobile() ? 'Touche-la' : 'Clique dessus'} pour tirer!`
-             : `The right answer is <b>${shown}</b>. ${isTouchMobile() ? 'Tap it' : 'Click it'} to fire!`}</p>`);
+             : `The right answer is <b>${shown}</b>. ${isTouchMobile() ? 'Tap it' : 'Click it'} to fire!`}</p>${_free
+      ? `<p>${fr ? 'Ton missile vise tout seul l’ennemi devant toi. Pendant la question, le jeu ralentit.'
+                 : 'Your missile aims by itself at the enemy in front of you. During the question, the game slows down.'}</p>` : ''}`);
 }
 
 // ---- 3) and 4) Aiming lessons on the first two shots ----
@@ -2435,6 +2491,7 @@ function ctlPadLeft() {
 // orange cursor: VISER; swapped when the cursor is on the left), or the two
 // hands' controls on a computer.
 function ctlThumbsHtml(mini = false) {
+  if (_free) return freeThumbsHtml(mini);
   const fr = _ctlFr();
   const kid = gentleFx();
   if (!isTouchMobile()) {
@@ -2508,6 +2565,7 @@ const CTL_HAND_SVG = (() => {
 })();
 
 function ctlStepText(phase) {
+  if (_free) return freeStepText(phase);
   const fr = _ctlFr();
   const kid = gentleFx();
   const touch = isTouchMobile();
@@ -2539,16 +2597,20 @@ function startCtlTutorial() {
   _ctl = { sid: _sessionId, phase: 'thumbs', el: card, help: null, helpUntil: 0, start: performance.now(),
     stepStart: 0, lastProgressAt: 0, bravoUntil: 0, next: '', zone: null, target: null, obstacles: [],
     nextObstacleAt: 0, bothMs: 0, lastTs: 0, flash: '' };
-  card.innerHTML = `<p><strong class="ctl-title">${isTouchMobile() ? (fr ? 'JOUE AVEC TES 2 POUCES !' : 'PLAY WITH BOTH THUMBS!')
-    : (fr ? 'JOUE AVEC TES 2 MAINS !' : 'PLAY WITH BOTH HANDS!')}</strong></p>${ctlThumbsHtml()}
+  const title = _free ? (fr ? 'TON AVION AVANCE TOUT SEUL !' : 'YOUR PLANE FLIES BY ITSELF!')
+    : isTouchMobile() ? (fr ? 'JOUE AVEC TES 2 POUCES !' : 'PLAY WITH BOTH THUMBS!')
+    : (fr ? 'JOUE AVEC TES 2 MAINS !' : 'PLAY WITH BOTH HANDS!');
+  const sub = _free ? `<p>${fr ? 'Toi, tu le fais tourner.' : 'You steer it.'}</p>` : '';
+  card.innerHTML = `<p><strong class="ctl-title">${title}</strong></p>${sub}${ctlThumbsHtml()}
     <div class="ctl-row"><button class="ctl-go" type="button" data-ctl-go>${fr ? 'C’EST PARTI !' : 'LET’S GO!'}</button>${ctlSkipButton()}</div>`;
   ctlBindButtons(card);
+  if (_free) return;
   const pad = document.getElementById('aim-pad');
   if (pad) { pad.dataset.label = fr ? 'VISER' : 'AIM'; pad.classList.add('ctl-viser'); }
 }
 
 function ctlBindButtons(el) {
-  el.querySelector('[data-ctl-go]')?.addEventListener('click', e => { e.stopPropagation(); if (_ctl?.phase === 'thumbs') ctlBeginStep('move'); });
+  el.querySelector('[data-ctl-go]')?.addEventListener('click', e => { e.stopPropagation(); if (_ctl?.phase === 'thumbs') ctlBeginStep(_free ? 'left' : 'move'); });
   el.querySelector('[data-ctl-skip]')?.addEventListener('click', e => { e.stopPropagation(); finishCtlTutorial(); });
   el.querySelectorAll('button').forEach(b => {
     b.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
@@ -2574,7 +2636,16 @@ function ctlBeginStep(phase) {
   c.obstacles = [];
   c.zone = null;
   _shootingWindowUntil = 0;
-  if (phase === 'move') {
+  freePulseButton(phase);
+  if (_free) {
+    c.turned = 0; c.lastH = freeHeading();
+    if (phase === 'ring') {
+      // Behind the plane, on one side: the player has to turn around.
+      const a = freeHeading() + (Math.random() < 0.5 ? -1 : 1) * 2.2;
+      const d = Math.min(canvas.width, canvas.height) * 0.42;
+      c.zone = { x: G.player.x + Math.sin(a) * d, y: G.player.y - Math.cos(a) * d, r: getPlayerSize() * 0.95 };
+    }
+  } else if (phase === 'move') {
     const left = G.player.x > canvas.width / 2;
     c.zone = { x: canvas.width * (left ? 0.24 : 0.76), y: G.player.y, r: getPlayerSize() * 0.75 };
   } else if (phase === 'aim' || phase === 'both') {
@@ -2628,6 +2699,7 @@ function ctlBravo(next) {
   c.el.classList.add('ctl-done');
   c.el.innerHTML = `<p><strong class="ctl-title ctl-bravo">${_ctlFr() ? 'BIEN JOUÉ !' : 'WELL DONE!'}</strong></p>`;
   ctlHideHelp();
+  freePulseButton('');
 }
 
 function ctlShowHelp(now) {
@@ -2651,6 +2723,7 @@ function finishCtlTutorial() {
   _ctl = null;
   _shootingWindowUntil = 0;
   document.getElementById('aim-pad')?.classList.remove('ctl-viser');
+  freePulseButton('');
   _introFlyDone = true;
   _aimLessonShots = 2;   // the old aiming lessons are not needed any more
   setTimeout(() => { if (_sessionId === sid) nextQuestion(); }, 0);
@@ -2663,6 +2736,7 @@ function clearCtlTutorial() {
   _ctl.help?.remove();
   _ctl = null;
   document.getElementById('aim-pad')?.classList.remove('ctl-viser');
+  freePulseButton('');
 }
 
 function updateCtlTutorial(now) {
@@ -2672,7 +2746,7 @@ function updateCtlTutorial(now) {
   c.lastTs = now;
   if (c.help && now > c.helpUntil) ctlHideHelp();
   if (c.phase === 'thumbs') {
-    if (now - c.start > 6000) ctlBeginStep('move');
+    if (now - c.start > 6000) ctlBeginStep(_free ? 'left' : 'move');
     return;
   }
   if (c.bravoUntil) {
@@ -2682,6 +2756,7 @@ function updateCtlTutorial(now) {
     ctlBeginStep(c.next);
     return;
   }
+  if (_free) { updateFreeLesson(c, now); return; }
   const move = ctlMoveInput();
   const aim = ctlAimInput(now);
   if (c.phase === 'move') {
@@ -2726,6 +2801,7 @@ function drawCtlTutorial(fromX, fromY) {
   if (!c || c.bravoUntil) return;
   const unit = Math.max(1, canvas.width / (canvas.clientWidth || canvas.width));
   const pulse = (performance.now() % 900) / 900;
+  if (_free) { drawFreeLesson(c, fromX, fromY, unit, pulse); return; }
   ctx.save();
   if (c.zone) {
     const z = c.zone;
@@ -2750,6 +2826,138 @@ function drawCtlTutorial(fromX, fromY) {
   }
   // Falling missiles: the real enemy missiles of the game (game/missiles.js).
   if (c.obstacles.length) drawMissiles(ctx, c.obstacles, true);
+  ctx.restore();
+}
+
+// ── FREE-FLIGHT LESSONS (beginner practice in free flight) ──────────────────
+// The plane flies forward by itself; the player only steers. After the card
+// "TON AVION AVANCE TOUT SEUL !" (C'EST PARTI / PASSER):
+//   1) TOURNE À GAUCHE: hold left until the plane has turned a quarter turn;
+//   2) TOURNE À DROITE: the same to the right;
+//   3) PASSE DANS LE CERCLE: a circle behind the plane, fly through it.
+// Then the first question (its answer shown): the missile aims by itself.
+const FREE_LESSON_TURN = Math.PI / 2;
+
+// The two turn buttons held by two thumbs (phone, tablet) or the keys
+// (computer).
+function freeThumbsHtml(mini = false) {
+  const fr = _ctlFr();
+  if (!isTouchMobile()) {
+    return `<div class="ctl-desk ctl-desk-free${mini ? ' is-mini' : ''}" aria-hidden="true">
+      <div class="ctl-desk-hand">
+        <div class="ctl-free-keys"><span class="ctl-key">◀</span><span class="ctl-key">▶</span></div>
+        <em>${fr ? 'ou A / D (Q / D sur clavier français)' : 'or A / D'}</em>
+        <b class="ctl-tag ctl-tag-move">${fr ? 'TOURNER' : 'TURN'}</b></div>
+    </div>`;
+  }
+  const plane = aircraftArt(G.activeAircraft || 't6');
+  return `<div class="ctl-phone2 ctl-phone-free${mini ? ' is-mini' : ''}" aria-hidden="true">
+    <div class="ctl-ph-body">
+      <div class="ctl-ph-screen">
+        <span class="ctl-ph-player"><img src="${plane}" alt=""></span>
+        <span class="ctl-ph-btn ctl-ph-btn-l">◀</span><span class="ctl-ph-btn ctl-ph-btn-r">▶</span>
+      </div>
+    </div>
+    <span class="ctl-ph-hand ctl-ph-hand-move">${CTL_HAND_SVG}</span>
+    <span class="ctl-ph-hand ctl-ph-hand-aim">${CTL_HAND_SVG}</span>
+    <b class="ctl-tag ctl-tag-move">${fr ? '◀ GAUCHE' : '◀ LEFT'}</b><b class="ctl-tag ctl-tag-aim">${fr ? 'DROITE ▶' : 'RIGHT ▶'}</b>
+  </div>`;
+}
+
+function freeStepText(phase) {
+  const fr = _ctlFr();
+  const kid = gentleFx();
+  const touch = isTouchMobile();
+  if (phase === 'left' || phase === 'right') {
+    const left = phase === 'left';
+    const n = left ? '1/3' : '2/3';
+    const t = fr ? `TOURNE À ${left ? 'GAUCHE' : 'DROITE'}` : `TURN ${left ? 'LEFT' : 'RIGHT'}`;
+    const p = touch
+      ? (fr ? `Garde le bouton ${left ? '◀ (en bas à gauche)' : '▶ (en bas à droite)'} appuyé.`
+            : `Hold the ${left ? '◀ button (bottom left)' : '▶ button (bottom right)'}.`)
+      : (fr ? `Garde la flèche ${left ? '◀ ou A' : '▶ ou D'} enfoncée.` : `Hold the ${left ? '◀ arrow or A' : '▶ arrow or D'}.`);
+    return { t: kid ? `${t} !` : `${n} · ${t}`, p };
+  }
+  return kid ? { t: fr ? 'VA DANS LE CERCLE !' : 'FLY INTO THE CIRCLE!', p: fr ? 'Tourne vers la flèche.' : 'Turn toward the arrow.' }
+    : { t: fr ? '3/3 · PASSE DANS LE CERCLE' : '3/3 · FLY THROUGH THE CIRCLE',
+      p: fr ? 'Tourne vers la flèche bleue et passe dans le cercle.' : 'Turn toward the blue arrow and fly through the circle.' };
+}
+
+// The button to press glows (phone, tablet).
+function freePulseButton(phase) {
+  document.getElementById('free-left')?.classList.toggle('ctl-pulse', _free && phase === 'left');
+  document.getElementById('free-right')?.classList.toggle('ctl-pulse', _free && phase === 'right');
+}
+
+function updateFreeLesson(c, now) {
+  const input = freeInput();
+  if (c.phase === 'left' || c.phase === 'right') {
+    const want = c.phase === 'left' ? -1 : 1;
+    const h = freeHeading();
+    const d = angDiff(h, c.lastH ?? h) * want;
+    c.lastH = h;
+    if (d > 0) c.turned += d;
+    if (input === want) c.lastProgressAt = now;
+    if (c.turned >= FREE_LESSON_TURN) ctlBravo(c.phase === 'left' ? 'right' : 'ring');
+  } else if (c.phase === 'ring' && c.zone) {
+    if (input) c.lastProgressAt = now;
+    if (Math.hypot(G.player.x - c.zone.x, G.player.y - c.zone.y) < c.zone.r + getPlayerSize() * 0.3) { ctlBravo('done'); return; }
+    // Gone too far (missed it badly): a new circle.
+    if (Math.hypot(G.player.x - c.zone.x, G.player.y - c.zone.y) > Math.max(canvas.width, canvas.height) * 1.6) ctlBeginStep('ring');
+  }
+  if (now - c.lastProgressAt > CTL_HELP_MS) { ctlShowHelp(now); c.lastProgressAt = now; }
+}
+
+// A curved arrow beside the plane showing the turn, or the circle and an
+// arrow from the plane toward it.
+function drawFreeLesson(c, fromX, fromY, unit, pulse) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  if (c.phase === 'left' || c.phase === 'right') {
+    const want = c.phase === 'left' ? -1 : 1;
+    const h = freeHeading();
+    const r = getPlayerSize() * 1.05;
+    const a0 = h - Math.PI / 2;               // canvas angle of the nose
+    const a1 = a0 + want * (0.9 + pulse * 0.35);
+    ctx.lineWidth = 10 * unit; ctx.strokeStyle = 'rgba(122,58,0,.6)';
+    ctx.beginPath(); ctx.arc(fromX, fromY, r, a0, a1, want < 0); ctx.stroke();
+    ctx.lineWidth = 6 * unit; ctx.strokeStyle = '#FFD84D';
+    ctx.beginPath(); ctx.arc(fromX, fromY, r, a0, a1, want < 0); ctx.stroke();
+    const hx = fromX + Math.cos(a1) * r, hy = fromY + Math.sin(a1) * r;
+    const tx = -Math.sin(a1) * want, ty = Math.cos(a1) * want;   // along the turn
+    const nx = Math.cos(a1), ny = Math.sin(a1);
+    const s = 14 * unit;
+    ctx.fillStyle = '#FFD84D'; ctx.strokeStyle = 'rgba(122,58,0,.8)'; ctx.lineWidth = 3 * unit;
+    ctx.beginPath();
+    ctx.moveTo(hx + tx * s * 1.3, hy + ty * s * 1.3);
+    ctx.lineTo(hx + nx * s * 0.85, hy + ny * s * 0.85);
+    ctx.lineTo(hx - nx * s * 0.85, hy - ny * s * 0.85);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (c.zone) {
+    const z = c.zone;
+    ctx.lineWidth = 5 * unit;
+    ctx.strokeStyle = `rgba(30,200,255,${0.95 - pulse * 0.45})`;
+    ctx.fillStyle = 'rgba(30,200,255,.18)';
+    ctx.beginPath(); ctx.arc(z.x, z.y, z.r * (1 + pulse * 0.08), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const dx = z.x - fromX, dy = z.y - fromY, len = Math.hypot(dx, dy) || 1;
+    if (len > getPlayerSize() * 1.6) {
+      const ux = dx / len, uy = dy / len;
+      const x0 = fromX + ux * getPlayerSize() * 0.8, y0 = fromY + uy * getPlayerSize() * 0.8;
+      const l = (34 + pulse * 16) * unit;
+      const x1 = x0 + ux * l, y1 = y0 + uy * l;
+      ctx.strokeStyle = '#1EC8FF'; ctx.lineWidth = 7 * unit;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.fillStyle = '#1EC8FF';
+      ctx.beginPath();
+      ctx.moveTo(x1 + ux * 16 * unit, y1 + uy * 16 * unit);
+      ctx.lineTo(x1 - uy * 12 * unit, y1 + ux * 12 * unit);
+      ctx.lineTo(x1 + uy * 12 * unit, y1 - ux * 12 * unit);
+      ctx.closePath(); ctx.fill();
+    }
+    if (!onScreen(z, canvas.width, canvas.height, -10)) {
+      drawEdgeArrow(ctx, z, G.player, { left: 0, top: canvas.height * 0.08, right: canvas.width, bottom: canvas.height - (_canvasQboxH() || 0) }, '#1EC8FF', performance.now());
+    }
+  }
   ctx.restore();
 }
 
@@ -2880,6 +3088,7 @@ function updateAim() {
     if (pad && !pad.classList.contains('hidden')) pad.classList.add('hidden');
     if (canvas) canvas.classList.remove('aiming');
     updateFreeButtons();
+    if (_ctl) updateCtlTutorial(performance.now());   // the first practice's turning lessons
     return;
   }
   updateFreeButtons();
@@ -4535,6 +4744,7 @@ function frame(ts = 0) {
 
   if (_fuelCrash) drawFuelCrash(ts || performance.now());
   if (!_playerDestroyed && !_fuelCrash) {
+    if (_free) drawWingWind(playerDrawX, playerDrawY);
     // The plane with its shadow below it (game/readability.js).
     withPlaneShadow(ctx, getPlayerSize(), () => {
       if (_free) {
@@ -8868,11 +9078,12 @@ export function initGame(levelNum, onComplete) {
   } else hideEndlessHud();
 
   loadControlSensitivity();
-  _free = _freeWanted && !_tutorialActive && !_guidedRun && !G.coopSession;
+  _free = _freeWanted && !G.coopSession;
   resetFree(_free);
   setBackgroundFree(_free);
   setCloudsFree(_free);
   _freeBase = 1; _freeQ = 0; _freePanelH = 0; _freeTipShown = false;
+  _wingWind.l = []; _wingWind.r = [];
   _freeAirA = Math.random() * Math.PI * 2;
   _freeBtn.left = _freeBtn.right = false;
   _freeBtnBottom.left = _freeBtnBottom.right = 0;

@@ -196,6 +196,12 @@
 
       <button class="jx-pill" type="button" data-jx-sub="drawer-controls" data-i18n="jxControls">CONTRÔLES</button>
       <div id="drawer-controls" class="jx-sub">
+        <div class="sett-row">
+          <div class="sett-row-left">
+            <span class="sett-label" data-i18n="flightMode">PILOTAGE</span>
+          </div>
+          <button id="sett-flight" class="sett-toggle sett-on" type="button">LIBRE</button>
+        </div>
         <div class="sett-row sett-row-volume">
           <div class="sett-row-left">
             <span class="sett-label" data-i18n="aimSensitivity">VISEUR</span>
@@ -213,12 +219,6 @@
             <input type="range" id="sett-move-slider" class="sett-slider" min="1" max="10" value="5">
             <span id="sett-move-val" class="sett-vol-val">5</span>
           </div>
-        </div>
-        <div class="sett-row">
-          <div class="sett-row-left">
-            <span class="sett-label" data-i18n="flightMode">PILOTAGE</span>
-          </div>
-          <button id="sett-flight" class="sett-toggle sett-on" type="button">LIBRE</button>
         </div>
         <!-- Phones and tablets only (hidden on computers by game-ui.css). -->
         <div class="sett-row sett-touch-only">

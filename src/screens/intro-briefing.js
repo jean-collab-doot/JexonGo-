@@ -7,6 +7,7 @@ import { uiIcon } from '../utils/icons.js';
 import { save } from '../utils/storage.js';
 import { getLang } from '../i18n.js';
 import { SFX } from '../audio/sound.js';
+import { freeFlightChosen } from '../game/free-flight.js';
 
 const IMG = {
   heart: '/assets/Image intro/05_Coeur.png',
@@ -24,8 +25,66 @@ export function preloadBriefingImages() {
   Object.values(IMG).forEach(src => { new Image().src = src; });
 }
 
+// Free flight (RÉGLAGE > CONTRÔLES > PILOTAGE: LIBRE, the default): the
+// plane flies forward by itself and the player turns it; the shots aim by
+// themselves. These pages replace MOVING and AIMING.
+function freePages(fr) {
+  return [
+    {
+      art: 'steer',
+      title: fr ? 'PILOTAGE' : 'FLYING',
+      tips: fr ? [
+        ['plane', 'Ton avion avance tout seul, toujours.'],
+        ['keyboard', 'Ordinateur : flèches gauche / droite, ou A / D (Q / D sur clavier français) pour tourner.'],
+        ['touch', 'Téléphone : garde appuyé le bouton ◀ (en bas à gauche) ou ▶ (en bas à droite).'],
+        ['rotate', 'Tu peux faire le tour complet : les ennemis arrivent de tous les côtés (les flèches au bord de l’écran les montrent).'],
+      ] : [
+        ['plane', 'Your plane always flies forward by itself.'],
+        ['keyboard', 'Computer: left / right arrows, or A / D, to turn.'],
+        ['touch', 'Phone: hold the ◀ button (bottom left) or ▶ (bottom right).'],
+        ['rotate', 'You can turn all the way around: enemies come from every side (the arrows on the screen edge show them).'],
+      ],
+    },
+    {
+      art: 'autoaim',
+      title: fr ? 'TIR AUTOMATIQUE' : 'AUTO-AIM',
+      tips: fr ? [
+        ['check', 'Bonne réponse : ton missile part tout seul.'],
+        ['target', 'Il vise l’ennemi devant ton avion (sinon le plus proche).'],
+        ['move', 'Tourne vers un ennemi pour le viser, et évite leurs tirs.'],
+        ['clock', 'Pendant une question, le jeu ralentit : prends le temps de répondre.'],
+        ['gear', 'Ancien mode tout droit : RÉGLAGE > CONTRÔLES > PILOTAGE.'],
+      ] : [
+        ['check', 'Right answer: your missile leaves by itself.'],
+        ['target', 'It aims at the enemy in front of your plane (else the nearest one).'],
+        ['move', 'Turn toward an enemy to aim at it, and dodge their fire.'],
+        ['clock', 'During a question, the game slows down: take your time to answer.'],
+        ['gear', 'Old straight mode: SETTINGS > CONTROLS > FLIGHT.'],
+      ],
+    },
+  ];
+}
+
 // Each page: illustration kind, title, and short tips (icon + text).
 function pages(fr) {
+  const list = basePages(fr);
+  if (!freeFlightChosen()) return list;
+  // Free flight: its two pages instead of MOVING and AIMING; the box opens
+  // when the plane flies into it too.
+  const out = [];
+  for (const page of list) {
+    if (page.art === 'controls') out.push(...freePages(fr));
+    else if (page.art === 'aim') continue;
+    else if (page.art === 'mystery') {
+      out.push({ ...page, tips: page.tips.map((tip, i) => (i === 0 ? [tip[0], fr
+        ? 'Une boîte mystère apparaît parfois : fonce dessus ou tire dessus!'
+        : 'A mystery box sometimes appears: fly into it or shoot it!'] : tip)) });
+    } else out.push(page);
+  }
+  return out;
+}
+
+function basePages(fr) {
   return [
     {
       art: 'mission',
@@ -190,6 +249,33 @@ function artHtml(kind) {
             <div class="ht-aim-pad"><i></i></div>
           </div>
         </div>
+      </div>`;
+    case 'steer':
+      // The plane turns left then back right while the ◀ then ▶ key (computer)
+      // or button (phone) is held.
+      return `<div class="ht-ctrl ht-steer">
+        <div class="ht-pc">
+          <div class="ht-pc-sky"><div class="ht-mini-t6 ht-turn"></div></div>
+          <div class="ht-keys ht-keys-free">
+            <span class="ht-key ht-key-left">◀︎</span><span class="ht-key ht-key-right">▶︎</span>
+          </div>
+          <div class="ht-keys-alt">A / D · Q / D</div>
+        </div>
+        <div class="ht-phone">
+          <div class="ht-phone-screen">
+            <div class="ht-mini-t6 ht-turn"></div>
+            <span class="ht-turn-btn ht-turn-btn-l">◀︎</span><span class="ht-turn-btn ht-turn-btn-r">▶︎</span>
+          </div>
+        </div>
+      </div>`;
+    case 'autoaim':
+      // The plane turned toward an enemy in its cone; the missile flies to it.
+      return `<div class="ht-scene ht-autoaim">
+        <div class="ht-cone"></div>
+        <div class="ht-f15 ht-aa-enemy"></div>
+        <div class="ht-aa-ring"></div>
+        <div class="ht-rocket ht-aa-rocket"></div>
+        <div class="ht-mini-t6 ht-aa-t6"></div>
       </div>`;
     case 'lives':
       return `<div class="ht-art-row">${[0, 1, 2].map(i => `<img class="ht-bounce" style="--i:${i}" src="${IMG.heart}" alt="">`).join('')}</div>`;
