@@ -137,17 +137,14 @@ export function spawnAhead(cw, ch, px, py, margin, side = 0) {
   return { x: px + f.x * r - f.y * side, y: py + f.y * r + f.x * side };
 }
 
-// ── Loot (box, item, can, crate, coins): it stays on the map, comes toward
-// the player, slowly on the screen, faster when it is off the screen, so
-// it never gets lost: the player turns to fly into it.
-export function moveLoot(o, step, cw, ch, player, size = 32, near = 0.3, far = 1.25) {
+// ── Loot (box, item, can, crate, coins): it stays at its own place on the
+// map and never follows the plane. When the plane flies away it leaves the
+// screen; when the plane comes back, it is still there. o.onT counts only
+// the time it was ON the screen (its life: game.js, mystery.js, fuel.js,
+// airdrop.js), so a piece left behind waits for the player.
+export function moveLoot(o, step, cw, ch, player, size = 32) {
   o.x += F.sx; o.y += F.sy;
-  const dx = player.x - o.x, dy = player.y - o.y;
-  const d = Math.hypot(dx, dy) || 1;
-  if (d < size) return;
-  const sp = (onScreen(o, cw, ch, -size * 0.5) ? near : far) * F.v0;
-  o.x += (dx / d) * sp * step;
-  o.y += (dy / d) * sp * step;
+  if (onScreen(o, cw, ch, size * 0.5)) o.onT = (o.onT || 0) + step;
 }
 
 // ── Enemy planes ───────────────────────────────────────────────────────────

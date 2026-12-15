@@ -139,8 +139,8 @@ export function enemyDestroyed(x, y, { boss = false } = {}) {
 // and none is picked up while `noPickup` (the plane crashing).
 // Returns { gained, x, y } for a can picked up this frame, else null.
 // size: the map coins' size (game.js: 32 px on phones, 48 on computers).
-// move(can, step): free flight (game.js), the can stays on the map and comes
-// toward the player; it goes away after CAN_FREE_LIFE steps.
+// move(can, step): free flight (game.js), the can stays at its place on the
+// map; it goes away after CAN_FREE_LIFE steps seen on the screen (c.onT).
 const CAN_FREE_LIFE = 25 * 60;
 export const fuelCans = () => S.cans;
 export function updateAndDrawCans(ctx, { now, ms, step, height, player, playerRadius, size = 32, frozen = false, noPickup = false, move = null }) {
@@ -151,9 +151,8 @@ export function updateAndDrawCans(ctx, { now, ms, step, height, player, playerRa
     const c = S.cans[i];
     if (c.spin == null) c.spin = Math.floor(Math.random() * CAN_FRAMES);
     if (move) {
-      c.age = (c.age || 0) + step;
       move(c, frozen ? 0 : step);
-      if (c.age > CAN_FREE_LIFE) { S.cans.splice(i, 1); continue; }
+      if (c.onT > CAN_FREE_LIFE) { S.cans.splice(i, 1); continue; }
     } else {
       if (!frozen) c.y += CAN_FALL * step;
       if (c.y - size > height) { S.cans.splice(i, 1); continue; }

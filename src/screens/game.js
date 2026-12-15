@@ -1363,9 +1363,8 @@ function updateAndDrawMapCoins(ctx, cw, ch, step, magnetRadius = 0) {
     if (coin.fade >= MAP_COIN_FADE_FRAMES) { _mapCoins.splice(i, 1); continue; }
     coin.phase += 0.035 * step;
     if (_free) {
-      coin.age = (coin.age || 0) + step;
-      freeLoot(coin, step, 30, 0.2, 1.2);
-      if (coin.age > 25 * 60) { _mapCoins.splice(i, 1); continue; }
+      freeLoot(coin, step, 30);
+      if (coin.onT > 25 * 60) { _mapCoins.splice(i, 1); continue; }   // 25 s seen on the screen
     } else coin.y += 1.05 * step;
     if (magnetRadius > 0) {
       const mdx = G.player.x - coin.x, mdy = G.player.y - coin.y;
@@ -1884,9 +1883,9 @@ function freeCountdownStep() {
   shiftClouds(0, v, canvas.width, canvas.height);
 }
 
-// Loot coming toward the player (box, item, coin, can, crate).
-function freeLoot(o, step, size = 32, near = 0.25, far = 1.25) {
-  moveLoot(o, step, canvas.width, canvas.height, G.player, size, near, far);
+// Loot that stays at its place on the map (box, item, coin, can, crate).
+function freeLoot(o, step, size = 32) {
+  moveLoot(o, step, canvas.width, canvas.height, G.player, size);
 }
 
 // The shots go to the nearest enemy in front (60° cone), else the nearest,
@@ -4968,7 +4967,7 @@ function freeAirdropEnv() {
   return {
     H,
     toScreen: (x, y) => toScreen(x, y - H / 2 + canvas.height / 2, canvas.width / 2, canvas.height / 2, _freeAirA),
-    move: (o, step) => freeLoot(o, step, 50, 0.22, 1.2),
+    move: (o, step) => freeLoot(o, step, 50),
   };
 }
 
@@ -5977,7 +5976,7 @@ function forceMysteryBox() {
 }
 // Free flight: a new box appears off the screen, most often ahead.
 function freeLootSpot() {
-  return _free ? spawnAround(canvas.width, canvas.height, G.player.x, G.player.y, mysteryBoxSize() * 1.5, 0.7) : null;
+  return _free ? spawnAround(canvas.width, canvas.height, G.player.x, G.player.y, mysteryBoxSize() * 1.5, 0.9) : null;
 }
 // The size of a map coin (32 / 48: whole pixel steps of the 32 px picture).
 function mysteryBoxSize() {

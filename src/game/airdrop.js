@@ -39,10 +39,12 @@ const FREE_CRATE_LIFE = 32 * 60;
 function updateParachuteMotion(step, cw) {
   drop.fallTimer += step;
   if (_free) {
-    const o = { x: drop.baseX, y: drop.y };
+    // Stays at its place on the map (onT: time seen on the screen).
+    const o = { x: drop.baseX, y: drop.y, onT: drop.onT || 0 };
     _free.move(o, step);
     drop.baseX = o.x;
     drop.y = o.y;
+    drop.onT = o.onT;
   } else drop.y += (0.34 + Math.sin(drop.fallTimer * 0.035) * 0.035) * step;
   // Drift is an offset around baseX so external pulls (C-130 magnet) that
   // move baseX persist instead of being overwritten every frame.
@@ -229,7 +231,7 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
     // Keep falling until the whole crate has left the bottom of the screen;
     // if the player never breaks it, the drop is simply lost.
     const crateHalfHeight = Math.min(460, cw * 1.08) * DROP_HEIGHT_SCALE / 2;
-    if (free ? drop.timer > FREE_CRATE_LIFE : drop.y - crateHalfHeight > screenH) {
+    if (free ? drop.onT > FREE_CRATE_LIFE : drop.y - crateHalfHeight > screenH) {
       drop.state = AIRDROP_STATE.DONE;
       drop.timer = 0;
       return;
@@ -267,7 +269,7 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
     updateParachuteMotion(step, cw);
     // Keep it inside the playable map until the player actually collects it.
     if (!free) drop.y = Math.min(drop.y, ch * 0.72);
-    else if (drop.timer > FREE_CRATE_LIFE) { drop.state = AIRDROP_STATE.DONE; drop.timer = 0; return; }
+    else if (drop.onT > FREE_CRATE_LIFE) { drop.state = AIRDROP_STATE.DONE; drop.timer = 0; return; }
     const player = G.player;
     if (player) {
       let dx = player.x - drop.x;

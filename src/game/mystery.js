@@ -390,9 +390,10 @@ export function updateMystery(step, env) {
   S.updates = (S.updates || 0) + 1;
   S.lastPaused = !!env.paused;
   S.lastStep = step;
-  // Free flight (game.js env.free): the box and the item stay on the map and
-  // come toward the player (env.move); the plane opens the box by flying
-  // into it (it cannot aim at it any more); they go away after a while.
+  // Free flight (game.js env.free): the box and the item stay at their place
+  // on the map (env.move); the plane opens the box by flying into it (it
+  // cannot aim at it any more); they go away after 30 s seen on the screen
+  // (onT), so one left behind is still there when the plane comes back.
   if (env.free) for (const list of [S.flares, S.sparks, S.bolts, S.pops]) env.shiftList(list);
   const b = S.box;
   if (b) {
@@ -400,7 +401,7 @@ export function updateMystery(step, env) {
     if (env.free) {
       env.move(b, step);
       const p = env.player, reach = Math.max(24, env.playerSize * 0.38) + b.size * 0.6;
-      if (b.t > 30 * FPS) S.box = null;
+      if (b.onT > 30 * FPS) S.box = null;
       else if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 <= reach * reach) openBox((env.roll || rollItem)());
     } else {
       b.y += SCROLL * step;   // the scenery's speed (the map coins' speed)
@@ -416,7 +417,7 @@ export function updateMystery(step, env) {
     const reach = Math.max(24, env.playerSize * 0.38) + it.size * 0.6;   // the coins' pick-up reach, a bit wider
     const dx = it.x - p.x, dy = it.y - p.y;
     if (it.t > 12 && dx * dx + dy * dy <= reach * reach) { S.item = null; collectItem(it.key); }
-    else if (env.free ? it.t > 30 * FPS : it.y > env.height + it.size) S.item = null;   // missed: gone off the screen
+    else if (env.free ? it.onT > 30 * FPS : it.y > env.height + it.size) S.item = null;   // missed: gone off the screen
   }
   const r = S.reveal;
   if (r) {
