@@ -45,6 +45,42 @@ html body #btn-lobby-endless { top: 72px; right: 12px; transform-origin: 100% 0;
 }
 #s-menu.is-multi .jx-endless-btn { display: none; }
 
+/* PILOTAGE (settings.js): LIBRE / DROIT, one tap switches. On the right,
+   under ∞ INFINI, level with TOP 20 (same spacing as the left column). */
+.jx-flight-btn {
+  left: auto; right: 12px; top: 142px;
+  background: linear-gradient(180deg, #3fd6c8, #17a99b 55%, #0e7f74);
+  box-shadow: 0 5px 0 #0a5c54, 0 0 18px rgba(63,214,200,.5), inset 0 3px 0 rgba(255,255,255,.4);
+}
+.jx-flight-btn.is-straight {
+  background: linear-gradient(180deg, #ffb347, #ff8a00 55%, #e06a00);
+  box-shadow: 0 5px 0 #9a4a00, 0 0 18px rgba(255,140,0,.55), inset 0 3px 0 rgba(255,255,255,.45);
+}
+.jx-flight-btn:active { box-shadow: 0 2px 0 #0a5c54; }
+.jx-flight-btn.is-straight:active { box-shadow: 0 2px 0 #9a4a00; }
+.jx-flight-ico { display: block; width: 40px; height: 34px; }
+.jx-flight-ico svg { display: block; width: 100%; height: 100%; }
+#jx-flight-label { font-size: 8px; letter-spacing: -.2px; white-space: nowrap; }
+.jx-flight-btn.is-switch .jx-flight-ico { animation: jxFlightSwitch .35s ease-out; }
+@keyframes jxFlightSwitch { 0% { transform: scale(.6) rotate(-40deg); } 70% { transform: scale(1.15); } 100% { transform: none; } }
+html body #btn-lobby-flight { top: 142px; right: 12px; transform-origin: 100% 0; }
+@media (min-width: 700px) { html body #btn-lobby-flight { top: 84px; right: 14px; } }
+@media (max-width: 699.98px) and (max-height: 829.98px) and (orientation: portrait) {
+  html body #btn-lobby-flight { top: 128px; }
+  html body #btn-lobby-flight:active { transform: scale(.86) translateY(3px); }
+}
+@media (max-width: 699.98px) and (max-height: 699.98px) and (orientation: portrait) {
+  html body #btn-lobby-flight { top: 119px; }
+  html body #btn-lobby-flight:active { transform: scale(.74) translateY(3px); }
+}
+@media (min-width: 700px) and (pointer: coarse) { html body #btn-lobby-flight { top: 148px; right: 14px; } }
+@media (min-width: 700px) and (pointer: coarse) and (orientation: landscape) {
+  html body #btn-lobby-flight { top: 126px; transform-origin: 100% 0; }
+}
+/* Co-op flies straight: the button is hidden there. */
+#s-menu.is-multi .jx-flight-btn { display: none; }
+@media (prefers-reduced-motion: reduce) { .jx-flight-btn.is-switch .jx-flight-ico { animation: none; } }
+
 /* Full-screen windows (before / after a game, leaderboard). */
 .endless-overlay {
   position: fixed; inset: 0; z-index: 9000;

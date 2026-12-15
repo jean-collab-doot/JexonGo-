@@ -57,7 +57,7 @@ import {
   drawAircraftCrisp,
 } from '../game/aircraft-draw.js';
 import {
-  FREE_QUESTION_SPEED, FREE_MAP_PARALLAX, freeHeading, freeTurn, freeShift, freeVelocity, freeLag,
+  FREE_QUESTION_SPEED, FREE_MAP_PARALLAX, FREE_ENEMY_MULT, FREE_SPAWN_MULT, freeHeading, freeTurn, freeShift, freeVelocity, freeLag,
   resetFree, steerFree, cameraFree, flyOnlyFree, shiftAll, escortAngle, setEscortAngle, toScreen, toFrame,
   withFrame, onScreen, spawnAround, spawnAhead, moveLoot, placeFreeEnemies, updateFreeEnemies,
   freeCanFire, noseOf, freeTarget, leadAngle, drawEdgeArrow, baseSpeed, angDiff, dirOf,
@@ -1789,40 +1789,41 @@ function _moveSpeed() {
 
 // ── FREE FLIGHT (pilotage libre, game/free-flight.js) ──────────────────────
 // The plane always flies forward and turns left / right (arrows, A / D or
-// Q / D; on phones and tablets the two buttons #free-left / #free-right,
-// held down). The camera follows it. Not in the placement test, the new
-// players' first practice or co-op (shared screen positions): those keep the
-// straight mode, like RÉGLAGE > CONTRÔLES > PILOTAGE : TOUT DROIT.
+// Q / D; on phones and tablets a finger slid on the screen: a stick, the
+// plane turns to fly the way it points). The camera keeps it in the middle
+// of the screen. Chosen with the lobby's LIBRE / DROIT button (and in the
+// new-player intro); co-op always flies straight (shared screen positions).
 let _free = false;          // this game is flown freely
 let _freeWanted = true;     // the setting (read with the control sensitivity)
 let _freeBase = 1;          // frame step before the slow motion
 let _freeQ = 0;             // 0 -> 1 while a question waits (slow motion)
-let _freePanelH = 0;        // tallest question panel seen (the plane's resting spot)
 let _freeTipShown = false;
 let _freeAim = 0;           // direction of the shots being fired
 let _freeShotSpeed = 8;
 let _freeAirA = 0;          // direction the airdrop plane crosses the screen
-let _freeBtnTick = 0;
-const _freeBtn = { left: false, right: false };
+const FREE_STICK_DEAD = 14;  // px the finger must slide before the plane turns
 
 function freeInput() {
   if (_tk.attached >= 0) return 0;   // held on the tanker's basket: straight on
-  const left = keys.ArrowLeft || keys.a || _freeBtn.left;
-  const right = keys.ArrowRight || keys.d || _freeBtn.right;
-  return (right ? 1 : 0) - (left ? 1 : 0);
+  const left = keys.ArrowLeft || keys.a;
+  const right = keys.ArrowRight || keys.d;
+  const k = (right ? 1 : 0) - (left ? 1 : 0);
+  if (k) return k;
+  // Phones / tablets: the finger slid on the screen is a stick: the plane
+  // turns (at its own turn speed) until it flies the way the finger points.
+  if (_jsOrigin && _jsCurrent) {
+    const dx = _jsCurrent.x - _jsOrigin.x, dy = _jsCurrent.y - _jsOrigin.y;
+    if (Math.hypot(dx, dy) > FREE_STICK_DEAD) {
+      return Math.max(-1, Math.min(1, angDiff(Math.atan2(dx, -dy), freeHeading()) / 0.35));
+    }
+  }
+  return 0;
 }
 
-// Where the plane rests on the screen: the middle of the sky above the
-// question panel (the tallest one seen, so it does not bob at every
-// question); lower on boss levels (the boss holds the top).
+// Where the plane rests on the screen: exactly the middle, always (the
+// camera follows it there, game/free-flight.js cameraFree).
 function freeRest() {
-  const ch = canvas.height;
-  if (levelCfg?.isBossLevel) return { x: canvas.width / 2, y: ch * 0.66 };
-  const panel = _canvasQboxH();
-  if (panel > 0) _freePanelH = Math.max(_freePanelH, Math.min(ch * 0.6, panel));
-  const top = ch * 0.1;
-  const bottom = ch - Math.max(_freePanelH, getPlayerSize() * 0.8);
-  return { x: canvas.width / 2, y: Math.max(top + getPlayerSize(), (top + bottom) / 2) };
+  return { x: canvas.width / 2, y: canvas.height / 2 };
 }
 
 function freeSteer(input) {
@@ -1866,7 +1867,7 @@ function freeFlightStep() {
       save('freeFlightTipGames', seen + 1);
       const fr = getLang() === 'fr';
       callout({
-        title: isTouchMobile() ? (fr ? 'GARDE UN BOUTON APPUYÉ POUR TOURNER' : 'HOLD A BUTTON TO TURN')
+        title: isTouchMobile() ? (fr ? 'GLISSE TON DOIGT VERS OÙ TU VEUX ALLER' : 'SLIDE YOUR FINGER THE WAY YOU WANT TO GO')
           : (fr ? 'TOURNE AVEC ← → OU A / D' : 'TURN WITH ← → OR A / D'),
         priority: 2,
       });
@@ -1890,76 +1891,6 @@ function freeLoot(o, step, size = 32, near = 0.25, far = 1.25) {
 // leading its motion. Returns the direction (0 = up) or the heading.
 function freeAimFrom(x, y, speed, target = freeTarget(G.enemies, G.player)) {
   return target ? leadAngle(x, y, target, speed) : freeHeading();
-}
-
-// Phone / tablet buttons ◀ ▶ (held down to turn).
-function bindFreeButton(id, side) {
-  const b = document.getElementById(id);
-  if (!b || b._freeBound) return;
-  b._freeBound = true;
-  const up = () => { _freeBtn[side] = false; b.classList.remove('is-down'); };
-  b.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    _freeBtn[side] = true;
-    b.classList.add('is-down');
-    try { b.setPointerCapture(e.pointerId); } catch (_) {}
-  });
-  b.addEventListener('pointerup', up);
-  b.addEventListener('pointercancel', up);
-  b.addEventListener('lostpointercapture', up);
-  b.addEventListener('contextmenu', e => e.preventDefault());
-}
-
-function updateFreeButtons() {
-  const show = _free && isTouchMobile() && !_cutsceneActive && !_correctionWaiting && !_playerDestroyed && !_levelEnding;
-  for (const [id, side] of [['free-left', 'left'], ['free-right', 'right']]) {
-    const b = document.getElementById(id);
-    if (!b) continue;
-    if (b.classList.contains('hidden') === show) b.classList.toggle('hidden', !show);
-    if (!show && _freeBtn[side]) { _freeBtn[side] = false; b.classList.remove('is-down'); }
-  }
-  if (show && ++_freeBtnTick % 2 === 1) placeFreeButtons();
-}
-
-// Each button sits above the question panel when the panel is under it
-// (they never cover the answers) and go back down once it is gone, but
-// never while held, so a thumb does not lose its button.
-const _freeBtnBottom = { left: 0, right: 0 };
-function placeFreeButtons() {
-  const host = document.getElementById('s-game');
-  const q = document.getElementById('question-box');
-  if (!host) return;
-  const hr = host.getBoundingClientRect();
-  const panelOn = q && !q.classList.contains('question-inactive') && !q.classList.contains('shooting-hidden')
-    && !q.classList.contains('correction-active') && q.style.visibility !== 'hidden';
-  // Where the panel will stand (its layout box: the slide-in animation
-  // does not count, so the buttons are already above it when it arrives).
-  let qr = null;
-  if (panelOn) {
-    const r = q.getBoundingClientRect();
-    const par = q.offsetParent?.getBoundingClientRect();
-    qr = par ? { left: par.left + q.offsetLeft, right: par.left + q.offsetLeft + q.offsetWidth, top: par.top + q.offsetTop, height: q.offsetHeight }
-      : { left: r.left, right: r.right, top: r.top, height: r.height };
-  }
-  for (const [id, side] of [['free-left', 'left'], ['free-right', 'right']]) {
-    const b = document.getElementById(id);
-    if (!b) continue;
-    let need = 0;
-    if (qr && qr.height > 0) {
-      const br = b.getBoundingClientRect();
-      if (br.right > qr.left && br.left < qr.right) need = hr.bottom - qr.top + 12;
-    }
-    // Held: never moves down under the thumb; free: back down at the bottom
-    // once the panel is gone.
-    const keep = b.classList.contains('is-down') ? _freeBtnBottom[side] : 0;
-    const next = Math.round(Math.min(hr.height * 0.62, Math.max(need, keep, 22)));
-    if (next !== _freeBtnBottom[side]) {
-      // Up at once (never over the answers), down with a glide.
-      b.style.transition = next > _freeBtnBottom[side] ? 'none' : '';
-      _freeBtnBottom[side] = next;
-      host.style.setProperty(side === 'left' ? '--free-l-bottom' : '--free-r-bottom', `${next}px`);
-    }
-  }
 }
 
 // Wind threads off both wing tips while the plane turns: they stay in the
@@ -2647,7 +2578,6 @@ function ctlBeginStep(phase) {
   c.obstacles = [];
   c.zone = null;
   _shootingWindowUntil = 0;
-  freePulseButton(phase);
   if (_free) {
     c.turned = 0; c.lastH = freeHeading();
     if (phase === 'ring') {
@@ -2710,7 +2640,6 @@ function ctlBravo(next) {
   c.el.classList.add('ctl-done');
   c.el.innerHTML = `<p><strong class="ctl-title ctl-bravo">${_ctlFr() ? 'BIEN JOUÉ !' : 'WELL DONE!'}</strong></p>`;
   ctlHideHelp();
-  freePulseButton('');
 }
 
 function ctlShowHelp(now) {
@@ -2734,7 +2663,6 @@ function finishCtlTutorial() {
   _ctl = null;
   _shootingWindowUntil = 0;
   document.getElementById('aim-pad')?.classList.remove('ctl-viser');
-  freePulseButton('');
   _introFlyDone = true;
   _aimLessonShots = 2;   // the old aiming lessons are not needed any more
   setTimeout(() => { if (_sessionId === sid) nextQuestion(); }, 0);
@@ -2747,7 +2675,6 @@ function clearCtlTutorial() {
   _ctl.help?.remove();
   _ctl = null;
   document.getElementById('aim-pad')?.classList.remove('ctl-viser');
-  freePulseButton('');
 }
 
 function updateCtlTutorial(now) {
@@ -2849,7 +2776,7 @@ function drawCtlTutorial(fromX, fromY) {
 // Then the first question (its answer shown): the missile aims by itself.
 const FREE_LESSON_TURN = Math.PI / 2;
 
-// The two turn buttons held by two thumbs (phone, tablet) or the keys
+// A thumb sliding on the screen (phone, tablet: the stick) or the keys
 // (computer).
 function freeThumbsHtml(mini = false) {
   const fr = _ctlFr();
@@ -2866,12 +2793,11 @@ function freeThumbsHtml(mini = false) {
     <div class="ctl-ph-body">
       <div class="ctl-ph-screen">
         <span class="ctl-ph-player"><img src="${plane}" alt=""></span>
-        <span class="ctl-ph-btn ctl-ph-btn-l">◀</span><span class="ctl-ph-btn ctl-ph-btn-r">▶</span>
+        <span class="ctl-ph-stick"><i></i></span>
       </div>
     </div>
     <span class="ctl-ph-hand ctl-ph-hand-move">${CTL_HAND_SVG}</span>
-    <span class="ctl-ph-hand ctl-ph-hand-aim">${CTL_HAND_SVG}</span>
-    <b class="ctl-tag ctl-tag-move">${fr ? '◀ GAUCHE' : '◀ LEFT'}</b><b class="ctl-tag ctl-tag-aim">${fr ? 'DROITE ▶' : 'RIGHT ▶'}</b>
+    <b class="ctl-tag ctl-tag-move ctl-tag-stick">${fr ? '◀ GLISSE TON DOIGT ▶' : '◀ SLIDE YOUR FINGER ▶'}</b>
   </div>`;
 }
 
@@ -2884,20 +2810,16 @@ function freeStepText(phase) {
     const n = left ? '1/3' : '2/3';
     const t = fr ? `TOURNE À ${left ? 'GAUCHE' : 'DROITE'}` : `TURN ${left ? 'LEFT' : 'RIGHT'}`;
     const p = touch
-      ? (fr ? `Garde le bouton ${left ? '◀ (en bas à gauche)' : '▶ (en bas à droite)'} appuyé.`
-            : `Hold the ${left ? '◀ button (bottom left)' : '▶ button (bottom right)'}.`)
+      ? (fr ? `Pose ton doigt sur l’écran et glisse-le vers la ${left ? 'gauche ◀' : 'droite ▶'}. Garde-le là.`
+            : `Put your finger on the screen and slide it to the ${left ? 'left ◀' : 'right ▶'}. Keep it there.`)
       : (fr ? `Garde la flèche ${left ? '◀ ou A' : '▶ ou D'} enfoncée.` : `Hold the ${left ? '◀ arrow or A' : '▶ arrow or D'}.`);
     return { t: kid ? `${t} !` : `${n} · ${t}`, p };
   }
-  return kid ? { t: fr ? 'VA DANS LE CERCLE !' : 'FLY INTO THE CIRCLE!', p: fr ? 'Tourne vers la flèche.' : 'Turn toward the arrow.' }
+  return kid ? { t: fr ? 'VA DANS LE CERCLE !' : 'FLY INTO THE CIRCLE!', p: touch ? (fr ? 'Glisse ton doigt vers la flèche.' : 'Slide your finger toward the arrow.') : (fr ? 'Tourne vers la flèche.' : 'Turn toward the arrow.') }
     : { t: fr ? '3/3 · PASSE DANS LE CERCLE' : '3/3 · FLY THROUGH THE CIRCLE',
-      p: fr ? 'Tourne vers la flèche bleue et passe dans le cercle.' : 'Turn toward the blue arrow and fly through the circle.' };
-}
-
-// The button to press glows (phone, tablet).
-function freePulseButton(phase) {
-  document.getElementById('free-left')?.classList.toggle('ctl-pulse', _free && phase === 'left');
-  document.getElementById('free-right')?.classList.toggle('ctl-pulse', _free && phase === 'right');
+      p: touch
+        ? (fr ? 'Glisse ton doigt vers la flèche bleue et passe dans le cercle.' : 'Slide your finger toward the blue arrow and fly through the circle.')
+        : (fr ? 'Tourne vers la flèche bleue et passe dans le cercle.' : 'Turn toward the blue arrow and fly through the circle.') };
 }
 
 function updateFreeLesson(c, now) {
@@ -3098,11 +3020,9 @@ function updateAim() {
     const pad = document.getElementById('aim-pad');
     if (pad && !pad.classList.contains('hidden')) pad.classList.add('hidden');
     if (canvas) canvas.classList.remove('aiming');
-    updateFreeButtons();
     if (_ctl) updateCtlTutorial(performance.now());   // the first practice's turning lessons
     return;
   }
-  updateFreeButtons();
   // Computer: only the mouse steers the shots. Its position across the
   // screen sets the angle (left edge = far left, middle = straight ahead,
   // right edge = far right), so moving the plane with the keys never
@@ -3344,7 +3264,7 @@ function canvasPointer(e) {
     return;
   }
 
-  if (_free) return;   // free flight: the ◀ ▶ buttons steer, not a finger on the map
+  // Free flight: the same stick turns the plane (freeInput).
   if (e.touches) {
     if (e.type === 'touchstart') {
       _jsOrigin  = { x, y };
@@ -8759,13 +8679,15 @@ function firepowerExtraEnemies() {
 }
 
 function adaptiveSpawnRate() {
-  return Math.round(baseSpawnRate * ENEMY_SPAWN_INTERVAL_SCALE
+  return Math.round(baseSpawnRate * ENEMY_SPAWN_INTERVAL_SCALE * (_free ? FREE_SPAWN_MULT : 1)
     * (extraEnemies() ? SPAWN_INTERVAL_MULT : 1)
     * (1 - FIREPOWER_SPAWN_STEP * firepowerExtraEnemies()));
 }
 
 function adaptiveMaxEnemies() {
-  return baseMaxEnemies > 0 ? baseMaxEnemies + firepowerExtraEnemies() : baseMaxEnemies;
+  if (baseMaxEnemies <= 0) return baseMaxEnemies;
+  // Free flight: the planes never follow the player, so more of them.
+  return (_free ? Math.round(baseMaxEnemies * FREE_ENEMY_MULT) : baseMaxEnemies) + firepowerExtraEnemies();
 }
 
 function tuneAdaptivePerformance(ts = 0) {
@@ -9093,13 +9015,9 @@ export function initGame(levelNum, onComplete) {
   resetFree(_free);
   setBackgroundFree(_free);
   setCloudsFree(_free);
-  _freeBase = 1; _freeQ = 0; _freePanelH = 0; _freeTipShown = false;
+  _freeBase = 1; _freeQ = 0; _freeTipShown = false;
   _wingWind.l = []; _wingWind.r = [];
   _freeAirA = Math.random() * Math.PI * 2;
-  _freeBtn.left = _freeBtn.right = false;
-  _freeBtnBottom.left = _freeBtnBottom.right = 0;
-  bindFreeButton('free-left', 'left');
-  bindFreeButton('free-right', 'right');
   document.getElementById('s-game')?.classList.toggle('free-flight', _free && isTouchMobile());
   _aimAngle = _aimTarget = 0;
   _aimCursor = null;

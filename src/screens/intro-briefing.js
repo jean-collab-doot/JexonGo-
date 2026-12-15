@@ -25,7 +25,7 @@ export function preloadBriefingImages() {
   Object.values(IMG).forEach(src => { new Image().src = src; });
 }
 
-// Free flight (RÉGLAGE > CONTRÔLES > PILOTAGE: LIBRE, the default): the
+// Free flight (the lobby's LIBRE / DROIT button: LIBRE, the default): the
 // plane flies forward by itself and the player turns it; the shots aim by
 // themselves. These pages replace MOVING and AIMING.
 function freePages(fr) {
@@ -36,12 +36,12 @@ function freePages(fr) {
       tips: fr ? [
         ['plane', 'Ton avion avance tout seul, toujours.'],
         ['keyboard', 'Ordinateur : flèches gauche / droite, ou A / D (Q / D sur clavier français) pour tourner.'],
-        ['touch', 'Téléphone : garde appuyé le bouton ◀ (en bas à gauche) ou ▶ (en bas à droite).'],
+        ['touch', 'Téléphone : pose ton doigt sur l’écran et glisse-le vers où tu veux aller. L’avion tourne de ce côté.'],
         ['rotate', 'Tu peux faire le tour complet : les ennemis arrivent de tous les côtés (les flèches au bord de l’écran les montrent).'],
       ] : [
         ['plane', 'Your plane always flies forward by itself.'],
         ['keyboard', 'Computer: left / right arrows, or A / D, to turn.'],
-        ['touch', 'Phone: hold the ◀ button (bottom left) or ▶ (bottom right).'],
+        ['touch', 'Phone: put your finger on the screen and slide it the way you want to go. The plane turns that way.'],
         ['rotate', 'You can turn all the way around: enemies come from every side (the arrows on the screen edge show them).'],
       ],
     },
@@ -53,13 +53,13 @@ function freePages(fr) {
         ['target', 'Il vise l’ennemi devant ton avion (sinon le plus proche).'],
         ['move', 'Tourne vers un ennemi pour le viser, et évite leurs tirs.'],
         ['clock', 'Pendant une question, le jeu ralentit : prends le temps de répondre.'],
-        ['gear', 'Ancien mode tout droit : RÉGLAGE > CONTRÔLES > PILOTAGE.'],
+        ['gear', 'Pour voler tout droit : le bouton LIBRE / DROIT du menu, à droite.'],
       ] : [
         ['check', 'Right answer: your missile leaves by itself.'],
         ['target', 'It aims at the enemy in front of your plane (else the nearest one).'],
         ['move', 'Turn toward an enemy to aim at it, and dodge their fire.'],
         ['clock', 'During a question, the game slows down: take your time to answer.'],
-        ['gear', 'Old straight mode: SETTINGS > CONTROLS > FLIGHT.'],
+        ['gear', 'To fly straight: the FREE / STRAIGHT button of the menu, on the right.'],
       ],
     },
   ];
@@ -251,8 +251,8 @@ function artHtml(kind) {
         </div>
       </div>`;
     case 'steer':
-      // The plane turns left then back right while the ◀ then ▶ key (computer)
-      // or button (phone) is held.
+      // The plane turns left then back right while the ◀ then ▶ key is held
+      // (computer) or the finger slides left then right (phone).
       return `<div class="ht-ctrl ht-steer">
         <div class="ht-pc">
           <div class="ht-pc-sky"><div class="ht-mini-t6 ht-turn"></div></div>
@@ -264,7 +264,7 @@ function artHtml(kind) {
         <div class="ht-phone">
           <div class="ht-phone-screen">
             <div class="ht-mini-t6 ht-turn"></div>
-            <span class="ht-turn-btn ht-turn-btn-l">◀︎</span><span class="ht-turn-btn ht-turn-btn-r">▶︎</span>
+            <span class="ht-stick"><i></i></span>
           </div>
         </div>
       </div>`;

@@ -150,32 +150,30 @@ html body #s-game .ctl-bubble.is-right { right: 12px; }
 html body #s-game .ctl-bubble.is-left { left: 12px; }
 html body #s-game .ctl-bubble.is-desk { left: 50%; transform: translateX(-50%); bottom: auto; top: 22%; }
 
-/* Free flight (game.js freeThumbsHtml): the plane turns left then right
-   while the left then the right thumb presses its turn button. */
-html body #s-game .ctl-phone-free .ctl-ph-player { top: 70px; width: 44px; height: 44px; margin-left: -22px; animation: ctl-free-turn 3.2s ease-in-out infinite; }
-@keyframes ctl-free-turn { 0%, 8% { rotate: 0deg; } 38%, 50% { rotate: -100deg; } 88%, 100% { rotate: 0deg; } }
-html body #s-game .ctl-ph-btn {
-  position: absolute; bottom: 10px; width: 30px; height: 30px; border-radius: 9px;
-  display: grid; place-items: center; font-size: 13px; color: var(--jx-yellow, #FFD84D);
-  background: linear-gradient(180deg, #ffab3d, var(--jx-orange, #F5931E) 55%, var(--jx-orange-deep, #E67612));
-  box-shadow: 0 3px 0 var(--jx-orange-dk, #A24F00);
+/* Free flight (game.js freeThumbsHtml): one thumb slides on the screen
+   like a stick (the ring): left, the plane turns left; right, it turns back. */
+html body #s-game .ctl-phone-free .ctl-ph-player { top: 56px; width: 44px; height: 44px; margin-left: -22px; animation: ctl-free-turn 3.2s ease-in-out infinite; }
+@keyframes ctl-free-turn { 0%, 12% { rotate: 0deg; } 42%, 52% { rotate: -100deg; } 86%, 100% { rotate: 0deg; } }
+html body #s-game .ctl-ph-stick {
+  position: absolute; left: 50%; bottom: 14px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.75); background: rgba(255,255,255,.12);
+  display: grid; place-items: center;
 }
-html body #s-game .ctl-ph-btn-l { left: 7px; animation: ctl-free-btn-l 3.2s steps(1) infinite; }
-html body #s-game .ctl-ph-btn-r { right: 7px; animation: ctl-free-btn-r 3.2s steps(1) infinite; }
-@keyframes ctl-free-btn-l { 0%, 8% { filter: none; translate: 0 0; } 9%, 45% { filter: brightness(1.35); translate: 0 2px; } 46%, 100% { filter: none; translate: 0 0; } }
-@keyframes ctl-free-btn-r { 0%, 55% { filter: none; translate: 0 0; } 56%, 92% { filter: brightness(1.35); translate: 0 2px; } 93%, 100% { filter: none; translate: 0 0; } }
-html body #s-game .ctl-phone-free .ctl-ph-hand-move { left: 46px; top: 172px; rotate: 18deg; animation: ctl-free-thumb-l 3.2s ease-in-out infinite; }
-html body #s-game .ctl-phone-free .ctl-ph-hand-aim { left: 170px; top: 172px; transform: scaleX(-1); rotate: -18deg; animation: ctl-free-thumb-r 3.2s ease-in-out infinite; }
-@keyframes ctl-free-thumb-l { 0%, 8%, 46%, 100% { translate: 0 6px; } 12%, 42% { translate: 0 0; } }
-@keyframes ctl-free-thumb-r { 0%, 55%, 93%, 100% { translate: 0 6px; } 60%, 89% { translate: 0 0; } }
+html body #s-game .ctl-ph-stick i {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: rgba(0,212,255,.75); box-shadow: 0 0 0 2px rgba(255,255,255,.8);
+  animation: ctl-free-knob 3.2s ease-in-out infinite;
+}
+@keyframes ctl-free-knob { 0%, 6%, 94%, 100% { translate: 0 0; } 14%, 46% { translate: -18px 0; } 56%, 84% { translate: 18px 0; } }
+html body #s-game .ctl-phone-free .ctl-ph-hand-move { left: 108px; top: 160px; rotate: 0deg; animation: ctl-free-thumb 3.2s ease-in-out infinite; }
+@keyframes ctl-free-thumb { 0%, 6%, 94%, 100% { translate: 0 0; } 14%, 46% { translate: -18px 0; } 56%, 84% { translate: 18px 0; } }
+html body #s-game .ctl-phone2.ctl-phone-free .ctl-tag-stick { left: 50%; translate: -50% 0; }
 html body #s-game .ctl-desk-free { grid-template-columns: 1fr; }
 html body #s-game .ctl-free-keys { display: flex; gap: 8px; }
 html body #s-game .ctl-free-keys .ctl-key { width: 38px; height: 34px; font-size: 15px; }
 html body #s-game .ctl-free-keys .ctl-key:first-child { animation: ctl-press 1.6s ease-in-out infinite; }
 html body #s-game .ctl-free-keys .ctl-key:last-child { animation: ctl-press 1.6s ease-in-out .8s infinite; }
-/* The turn button to press during the lesson glows. */
-html body #s-game .free-turn.ctl-pulse { opacity: 1; animation: ctl-pad-pulse 1.2s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  html body #s-game .ctl-phone2 *, html body #s-game .ctl-desk *, html body #s-game .aim-pad.ctl-viser, html body #s-game .ctl-bravo, html body #s-game .free-turn.ctl-pulse { animation: none !important; }
+  html body #s-game .ctl-phone2 *, html body #s-game .ctl-desk *, html body #s-game .aim-pad.ctl-viser, html body #s-game .ctl-bravo { animation: none !important; }
 }

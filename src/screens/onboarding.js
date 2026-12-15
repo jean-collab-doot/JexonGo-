@@ -6,6 +6,13 @@ import { schoolYearOfLevel as yearOfLevel, topicFromSchoolYear, numberRangeMaxFo
 import { readDirectLink, clearDirectLink } from '../systems/direct-link.js';
 import { showExercisePicker } from './exercise-picker.js';
 import { trackChoices } from '../systems/exercise-choice.js';
+import { setFlightMode } from './settings.js';
+
+// The two ways to fly (the step 'flightMode'): an animated picture each.
+const FLIGHT_ART = {
+  free: `<span class="obf-art obf-free" aria-hidden="true"><span class="obf-map"></span><span class="obf-path"></span><span class="obf-enemy obf-enemy-a"></span><span class="obf-enemy obf-enemy-b"></span><span class="obf-plane"></span></span>`,
+  straight: `<span class="obf-art obf-straight" aria-hidden="true"><span class="obf-map"></span><span class="obf-enemy obf-enemy-c"></span><span class="obf-shot"></span><span class="obf-plane"></span><span class="obf-arrows">◀ ▶</span></span>`,
+};
 
 function introLang() {
   return getLang();
@@ -192,6 +199,25 @@ function buildCopy(lang) {
         onboarding: false,
         question: fr ? 'Tu veux commencer où?' : 'Where do you want to start?',
         choices: fr ? ['LES BASES', 'VOIR MON NIVEAU'] : ['THE BASICS', 'SEE MY LEVEL'],
+      },
+      {
+        // Free flight or the straight mode (also the lobby's LIBRE / DROIT
+        // button). How to play and the first practice follow the choice.
+        key: 'flightMode',
+        question: fr ? 'Comment veux-tu piloter ton avion ?' : 'How do you want to fly your plane?',
+        flight: true,
+        choices: [
+          {
+            label: fr ? 'VOL LIBRE' : 'FREE FLIGHT', art: FLIGHT_ART.free,
+            text: fr ? 'Ton avion avance tout seul. Tu le fais tourner dans toutes les directions. Les ennemis arrivent de partout et tes missiles visent tout seuls.'
+              : 'Your plane flies forward by itself. You turn it in every direction. Enemies come from everywhere and your missiles aim by themselves.',
+          },
+          {
+            label: fr ? 'TOUT DROIT' : 'STRAIGHT', art: FLIGHT_ART.straight,
+            text: fr ? 'Ton avion vole vers le haut. Tu le déplaces sur l’écran pour éviter les tirs et tu vises toi-même. Les ennemis arrivent d’en haut.'
+              : 'Your plane flies up the screen. You move it around to dodge the fire and you aim yourself. Enemies come from the top.',
+          },
+        ],
       },
       {
         key: 'dailyGoal',
@@ -469,6 +495,11 @@ function showQuestionSteps(onComplete, options = {}) {
         btn.classList.add('obn-has-sub');
         btn.innerHTML = `<span class="obn-btn-text">${choiceLabel(choice)}</span><small class="obn-sub">${choice.sub}</small>`;
       }
+      if (typeof choice === 'object' && choice.art) {
+        // A way to fly: its animated picture, its name and what it means.
+        btn.classList.add('obn-flight');
+        btn.innerHTML = `${choice.art}<span class="obf-text"><span class="obn-btn-text">${choiceLabel(choice)}</span><small class="obf-sub">${choice.text}</small></span>`;
+      }
       if (typeof choice === 'object' && choice.flag) {
         // Country: the flag on both sides of the name.
         const flag = `<span class="obn-flag">${FLAG_SVG[choice.flag]}</span>`;
@@ -646,6 +677,7 @@ function saveTrack(answers) {
 }
 
 function applyOnboardingAnswers(answers) {
+  if (answers.flightMode !== undefined) setFlightMode(answers.flightMode === 1 ? 'straight' : 'free');
   if (answers.language !== undefined) {
     setLang(answers.language === 0 ? 'fr' : 'en');
     save('onboardingLanguage', answers.language === 0 ? 'fr' : 'en');

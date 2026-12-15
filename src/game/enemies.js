@@ -6,7 +6,6 @@ let _eid = 0;
 
 const MODEL_SHEETS = { f15: 'enemy-f15-v1', typhoon: 'enemy-typhoon-v1' };
 export const F14_SWEEP_FRAMES = 10;
-const F14_TURN_FRAMES = 80;
 
 const ENEMY_ANIM_FRAMES = 12;
 // The supplied exhaust cycles read cleanly at 8 FPS. At 12 FPS their large
@@ -157,6 +156,39 @@ export function spawnEnemy(canvasW, type, options = {}) {
   return enemy;
 }
 
+// ── Real turns (straight mode) ───────────────────────────────────────────
+// headingAngle: 0 = straight down, positive = toward the screen's left
+// (the kamikaze's convention). Max turn rate in rad / s, at full bank.
+const STRAIGHT_TURN = { turner: 0.75, basic: 0.55, fast: 0.9 };
+const ROLL_RATE = 0.06;   // how fast a plane rolls into / out of its turn
+
+// Turns toward `want`: the turn rate grows (rolls in), then fades as the
+// new heading comes (rolls out). True once there.
+function bankToward(e, want, maxPerSec, step) {
+  const h = e.headingAngle || 0;
+  const left = want - h;
+  const max = maxPerSec / 60;
+  const target = Math.max(-max, Math.min(max, left * 0.05));
+  e.turnRate = (e.turnRate || 0) + (target - (e.turnRate || 0)) * Math.min(1, ROLL_RATE * step);
+  let dh = e.turnRate * step;
+  if (Math.abs(dh) > Math.abs(left)) dh = left;
+  e.headingAngle = h + dh;
+  if (Math.abs(want - e.headingAngle) < 0.004) { e.turnRate = 0; return true; }
+  return false;
+}
+
+// Flies along its heading, and banks with its turn rate (bank sheets).
+function flyHeading(e, step) {
+  const h = e.headingAngle || 0;
+  e.vx = -Math.sin(h) * e.speed;
+  e.x += e.vx * step;
+  e.y += Math.cos(h) * e.speed * step;
+  const prev = e._lastH ?? h;
+  const rate = step ? (h - prev) / step : 0;
+  e._lastH = h;
+  e.bankVis = (e.bankVis || 0) + (-rate * 80 - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
+}
+
 function smoothStep(t) {
   const n = Math.max(0, Math.min(1, t));
   return n * n * (3 - 2 * n);
@@ -191,11 +223,13 @@ export function updateEnemies(enemies, canvasW = 400, canvasH = 800, baseStep = 
       const curvedProgress = progress * progress * progress * (progress * (progress * 6 - 15) + 10);
       e.x = e.crossStartX + (e.crossEndX - e.crossStartX) * curvedProgress;
       e.vx = step ? (e.x - previousX) / step : 0;
-      // Bank enemies show the turn with the dedicated bank sheet, not a yaw
-      // rotation. Keep headingAngle flat and ease a smoothed bank signal so the
-      // pose ramps in and out instead of snapping between levels at turn's end.
-      e.headingAngle = 0;
-      e.bankVis = (e.bankVis || 0) + (e.vx - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
+      // The nose points along the path (it turns like a plane, not slides),
+      // and the plane banks only while the path curves.
+      e.headed = true;
+      const prevH = e.headingAngle || 0;
+      e.headingAngle = prevH + (Math.atan2(-e.vx, e.speed) - prevH) * Math.min(1, 0.2 * step);
+      const rate = step ? (e.headingAngle - prevH) / step : 0;
+      e.bankVis = (e.bankVis || 0) + (-rate * 80 - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
     } else if (e.pathType === 'apache-ambush') {
       e.apacheTimer += step;
       const targetY = canvasH * e.apacheTargetYRatio;
@@ -222,55 +256,48 @@ export function updateEnemies(enemies, canvasW = 400, canvasH = 800, baseStep = 
       }
       e.vx = 0;
     } else if (e.pathType === 'random-turn') {
-      const previousX = e.x;
-      const edge = e.size * 1.6;
+      // Like a real plane: it flies along its heading, rolls into a turn,
+      // turns to a new heading, rolls out and holds it for a while (no more
+      // sliding sideways and snapping back).
+      e.headed = true;
       if (!e.turning) {
         e.turnTimer -= step;
-        if (e.turnTimer <= 0) {
-          // Select one deliberate destination and glide there in a single
-          // smooth arc. There are no repeated steering corrections or shake.
-          const direction = e.x < canvasW * 0.28 ? 1 : e.x > canvasW * 0.72 ? -1 : (Math.random() < 0.5 ? -1 : 1);
-          const distance = randFloat(canvasW * 0.14, canvasW * 0.30) * direction;
-          e.turnStartX = e.x;
-          e.turnTargetX = Math.max(edge, Math.min(canvasW - edge, e.x + distance));
-          e.turnProgress = 0;
-          e.turnDuration = randFloat(100, 190);
-          e.turning = Math.abs(e.turnTargetX - e.turnStartX) > 2;
-          if (!e.turning) e.turnTimer = randFloat(80, 240);
+        const vx = -Math.sin(e.headingAngle || 0);
+        const edge = e.size * 1.6;
+        const leaving = (e.x < edge && vx < -0.05) || (e.x > canvasW - edge && vx > 0.05);
+        if (e.turnTimer <= 0 || leaving) {
+          // +1: toward the screen's right. Away from a near edge, else either way.
+          const dir = e.x < canvasW * 0.3 ? 1 : e.x > canvasW * 0.7 ? -1 : (Math.random() < 0.5 ? -1 : 1);
+          // Sometimes back to straight down, else a new slanted heading.
+          const mag = Math.random() < 0.3 ? 0 : randFloat(0.22, e.type === 'turner' ? 0.6 : 0.45);
+          let want = -dir * mag;
+          if (Math.abs(want - (e.headingAngle || 0)) < 0.08) want = -dir * 0.35;
+          e.turnWant = want;
+          e.turning = true;
         }
-      } else {
-        e.turnProgress = Math.min(1, e.turnProgress + step / e.turnDuration);
-        const blend = smoothStep(e.turnProgress);
-        e.x = e.turnStartX + (e.turnTargetX - e.turnStartX) * blend;
-        if (e.turnProgress >= 1) {
-          e.turning = false;
-          e.turnTimer = randFloat(80, 260);
-        }
+      } else if (bankToward(e, e.turnWant, STRAIGHT_TURN[e.type] || 0.6, step)) {
+        e.turning = false;
+        e.turnTimer = randFloat(90, 260);
       }
-      e.vx = step ? (e.x - previousX) / step : 0;
-      e.headingAngle = 0;
-      e.bankVis = (e.bankVis || 0) + (e.vx - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
-      e.y += e.speed * step;
+      flyHeading(e, step);
+      if (e.x < -e.size * 2 || e.x > canvasW + e.size * 2) e.active = false;
     } else if (e.pathType === 'interceptor') {
       e.vx = 0;
       e.y += e.speed * step;
       if (e.entryAnimationComplete && !e.wave) {
-        if (e.f14TurnT == null) {
-          e.f14TurnT = 0;
-          e.f14FromX = e.x;
-          const edge = e.size * 2.2;
-          const to = e.x + (e.x < canvasW / 2 ? 1 : -1) * randFloat(0.12, 0.26) * canvasW;
-          e.f14ToX = Math.max(edge, Math.min(canvasW - edge, to));
+        // A lone one makes ONE banked turn toward the middle, then holds it.
+        if (e.f14Want == null) {
+          e.headed = true;
+          e.headingAngle = 0;
+          e.f14Want = -(e.x < canvasW / 2 ? 1 : -1) * randFloat(0.25, 0.45);
         }
-        if (e.f14TurnT < F14_TURN_FRAMES) {
-          const previousX = e.x;
-          e.f14TurnT = Math.min(F14_TURN_FRAMES, e.f14TurnT + step);
-          e.x = e.f14FromX + (e.f14ToX - e.f14FromX) * smoothStep(e.f14TurnT / F14_TURN_FRAMES);
-          e.vx = step ? (e.x - previousX) / step : 0;
-        }
-        e.headingAngle = 0;
+        if (!e.f14Done && bankToward(e, e.f14Want, 0.5, step)) e.f14Done = true;
+        e.y -= e.speed * step;   // flyHeading moves it (instead of the line above)
+        flyHeading(e, step);
+        if (e.x < -e.size * 2 || e.x > canvasW + e.size * 2) e.active = false;
+      } else {
+        e.bankVis = (e.bankVis || 0) * (1 - Math.min(1, 0.18 * step));
       }
-      e.bankVis = (e.bankVis || 0) + (e.vx - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
       if (!e.entryAnimationStarted && e.y >= 0) e.entryAnimationStarted = true;
       if (!e.entryAnimationComplete) {
         if (e.entryAnimationStarted) e.entryAnimationProgress += e.entryAnimationRate * step;

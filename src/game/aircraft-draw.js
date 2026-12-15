@@ -178,8 +178,9 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
     const drawWidth = size;
     const drawEnemyFrame = () => drawFrame(
       ctx, enemy.bankSpriteKey, row + bankLevel, enemy.x, enemy.y, drawWidth, size,
-      // Kamikazes bank while pointing their nose at the player.
-      { rotate: Math.PI + (enemy.kamikaze || enemy.fly ? rotation : 0) });
+      // Kamikazes, free-flight planes and planes on a real turn bank while
+      // pointing their nose along their heading.
+      { rotate: Math.PI + (enemy.kamikaze || enemy.fly || enemy.headed ? rotation : 0) });
     if (enemy.spriteFilter) {
       ctx.save();
       ctx.filter = enemy.spriteFilter;

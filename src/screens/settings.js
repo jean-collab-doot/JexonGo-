@@ -27,6 +27,35 @@ export function loadSettings() {
 }
 
 function _save()  { localStorage.setItem(KEY, JSON.stringify(settings)); }
+
+/** Free flight ('free') or the straight mode ('straight'), saved in
+ * jexongo_settings.flightMode (lobby button, new-player intro). */
+export function setFlightMode(mode) {
+  settings.flightMode = mode === 'straight' ? 'straight' : 'free';
+  _save();
+  updateFlightButton();
+}
+
+// Pictures of the two modes: a plane on a looping arrow (free) or on a
+// straight arrow (straight).
+const FLIGHT_ICON = {
+  free: `<svg viewBox="0 0 40 36"><path d="M20 5a13 13 0 1 1-12.4 9" fill="none" stroke="#3a1d00" stroke-width="5" stroke-linecap="round"/><path d="M20 5a13 13 0 1 1-12.4 9" fill="none" stroke="#fff3dc" stroke-width="2.6" stroke-linecap="round"/><path d="M3.5 13.5l4.3 4.6 3.6-5.3z" fill="#fff3dc" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/><path d="M20 9l3 8 7 3-7 2-1 6 2 2h-8l2-2-1-6-7-2 7-3z" fill="#ffd84a" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  straight: `<svg viewBox="0 0 40 36"><path d="M20 33V8" stroke="#3a1d00" stroke-width="5" stroke-linecap="round"/><path d="M20 33V8" stroke="#fff3dc" stroke-width="2.6" stroke-linecap="round"/><path d="M13 10l7-8 7 8z" fill="#fff3dc" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/><path d="M20 13l3 7 7 3-7 2-1 5 2 2h-8l2-2-1-5-7-2 7-3z" fill="#ffd84a" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+};
+
+/** The lobby's PILOTAGE button: the chosen mode's picture and name. */
+export function updateFlightButton() {
+  const free = settings.flightMode !== 'straight';
+  const fr = getLang() === 'fr';
+  const label = document.getElementById('jx-flight-label');
+  if (label) label.textContent = free ? (fr ? 'LIBRE' : 'FREE') : (fr ? 'DROIT' : 'STRAIGHT');
+  const ico = document.getElementById('jx-flight-ico');
+  if (ico && ico.dataset.mode !== (free ? 'free' : 'straight')) {
+    ico.dataset.mode = free ? 'free' : 'straight';
+    ico.innerHTML = FLIGHT_ICON[ico.dataset.mode];
+  }
+  document.getElementById('btn-lobby-flight')?.classList.toggle('is-straight', !free);
+}
 function _apply() {
   SFX.setVolume(settings.effects ? settings.volume / 100 : 0);
   SFX.setMusicVolume(settings.music / 100);
@@ -49,13 +78,7 @@ function _refresh() {
   const musicVal = document.getElementById('sett-music-val');
   if (musicVal) musicVal.textContent = settings.music + '%';
 
-  const flight = document.getElementById('sett-flight');
-  if (flight) {
-    const free = settings.flightMode !== 'straight';
-    flight.textContent = free ? t('flightFree') : t('flightStraight');
-    flight.classList.toggle('sett-on', free);
-    flight.classList.toggle('sett-off', !free);
-  }
+  updateFlightButton();
 
   const side = document.getElementById('sett-aim-side');
   if (side) side.textContent = settings.aimPadSide === 'left' ? t('sideLeft') : t('sideRight');
@@ -181,10 +204,15 @@ export function initSettings() {
     e.target.style.setProperty('--pct', settings.music + '%');
     _save(); _apply();
   });
-  // PILOTAGE: free flight or the old straight mode (from the next game).
-  document.getElementById('sett-flight')?.addEventListener('click', () => {
-    settings.flightMode = settings.flightMode === 'straight' ? 'free' : 'straight';
-    _save(); _refresh();
+  // PILOTAGE (the square button in the lobby, under ∞ INFINI): free flight
+  // or the straight mode, from the next game. One tap switches.
+  document.getElementById('btn-lobby-flight')?.addEventListener('click', e => {
+    SFX.click?.();
+    setFlightMode(settings.flightMode === 'straight' ? 'free' : 'straight');
+    const b = e.currentTarget;
+    b.classList.remove('is-switch');
+    void b.offsetWidth;
+    b.classList.add('is-switch');
   });
   // Aim joystick side (phones / tablets).
   document.getElementById('sett-aim-side')?.addEventListener('click', () => {

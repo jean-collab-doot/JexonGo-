@@ -1,10 +1,16 @@
-// Slices and shore foam of one 256 x 256 chunk of the 2.5D map
-// (game/map25d.js): run in a worker (map25d-worker.js), or on the page if
-// workers are not available. Returns everything stacked in one picture:
-// { width, height, pixels, slices[k] = { sy, x, y, w, h }, foam } (null when
-// the chunk has neither volume nor shore).
-//   foam = { sy, x, y, w, h }: FOAM_FRAMES pictures of the foam, one under the
-//   other (frame f at sy + f * h), at half size (x, y, w, h in half pixels).
+// One 256 x 256 chunk of the 2.5D map (game/map25d.js): its ground, its
+// slices and its shore foam, built only when the chunk comes near the screen
+// (the map is never drawn whole). Run in a worker (map25d-worker.js), or on
+// the page if workers are not available. Returns everything stacked in one
+// picture: { width, height, pixels, land, ground, slices[k] = { sy, x, y, w,
+// h }, foam }.
+//   land   = { sy, w, h }: the ground (+ details + shadows), clear on the water
+//   ground = { sy, w, h }: the same with the water, only if the chunk has water
+//   foam   = { sy, x, y, w, h }: FOAM_FRAMES pictures of the foam, one under
+//            the other (frame f at sy + f * h), at half size (half pixels).
+// src = { w, h, sol (RGBA, ground + details), shadow (RGBA), water (1 = water),
+//         heights (0-15), rivage (shore, 0 off the water) }; flat maps (space)
+//         have no heights / water / rivage.
 export const SLICES = 15;
 export const CHUNK = 256;
 export const FOAM_FRAMES = 8;
@@ -42,10 +48,29 @@ function buildFoam(w, h, rivage, x0, y0, cw, ch) {
   return { r2, fw, x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 };
 }
 
-export function buildChunkData(w, h, solData, heights, cx, cy, rivage = null) {
+export function buildChunkData(src, cx, cy) {
+  const { w, h, sol: solData, shadow, water } = src;
   const x0 = cx * CHUNK, y0 = cy * CHUNK;
   const cw = Math.min(CHUNK, w - x0), ch = Math.min(CHUNK, h - y0);
-  const foam = rivage ? buildFoam(w, h, rivage, x0, y0, cw, ch) : null;
+  // The ground of the chunk: the colours with the shadows over them.
+  const groundPx = new Uint8ClampedArray(cw * ch * 4);
+  let wet = false;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const i = (y0 + y) * w + x0 + x, o = (y * cw + x) * 4;
+      const a = shadow ? shadow[i * 4 + 3] / 255 : 0;
+      groundPx[o] = solData[i * 4] * (1 - a) + (shadow ? shadow[i * 4] * a : 0);
+      groundPx[o + 1] = solData[i * 4 + 1] * (1 - a) + (shadow ? shadow[i * 4 + 1] * a : 0);
+      groundPx[o + 2] = solData[i * 4 + 2] * (1 - a) + (shadow ? shadow[i * 4 + 2] * a : 0);
+      groundPx[o + 3] = 255;
+      if (water && water[i]) wet = true;
+    }
+  }
+  if (!src.heights) {
+    return { width: cw, height: ch, pixels: groundPx, land: { sy: 0, w: cw, h: ch }, ground: null, slices: [], foam: null };
+  }
+  const heights = src.heights;
+  const foam = src.rivage ? buildFoam(w, h, src.rivage, x0, y0, cw, ch) : null;
   // Mean colour of the objects (height > 0) over 7 x 7 pixels, from summed
   // tables over the chunk and a 3-pixel border (wrapping around the map).
   const B = 3, aw = cw + B * 2, ah = ch + B * 2;
@@ -63,7 +88,6 @@ export function buildChunkData(w, h, solData, heights, cx, cy, rivage = null) {
       SR[o] = SR[up] + r; SG[o] = SG[up] + g; SB[o] = SB[up] + b; SN[o] = SN[up] + n;
     }
   }
-  if (!any && !foam) return null;
   // Bounding box of each slice (the pixels at least that high), so the
   // pictures stay small: boxes of each exact height, then merged downward.
   const box = Array.from({ length: SLICES + 2 }, () => [cw, ch, -1, -1]);
@@ -85,11 +109,12 @@ export function buildChunkData(w, h, solData, heights, cx, cy, rivage = null) {
     a[0] = Math.min(a[0], b[0]); a[1] = Math.min(a[1], b[1]);
     a[2] = Math.max(a[2], b[2]); a[3] = Math.max(a[3], b[3]);
   }
-  // All the slices stacked in ONE picture (one canvas per chunk): slice k
-  // at rows top[k]..top[k] + its height; the foam frames below them.
+  // Everything stacked in ONE picture (one canvas per chunk): the land, the
+  // ground with its water (if any), slice k at rows top[k]..top[k] + its
+  // height, then the foam frames.
   const top = [];
-  let atlasW = 1, atlasH = 0;
-  for (let k = 1; k <= SLICES; k++) {
+  let atlasW = cw, atlasH = wet ? ch * 2 : ch;
+  for (let k = 1; k <= SLICES && any; k++) {
     const bx = box[k];
     if (bx[2] < 0) continue;
     top[k] = atlasH;
@@ -98,13 +123,24 @@ export function buildChunkData(w, h, solData, heights, cx, cy, rivage = null) {
   }
   const foamTop = atlasH;
   if (foam) { atlasH += foam.h * FOAM_FRAMES; atlasW = Math.max(atlasW, foam.w); }
-  if (!atlasH) return null;
   const out = new Uint8ClampedArray(atlasW * atlasH * 4);
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const g = (y * cw + x) * 4, o = (y * atlasW + x) * 4;
+      const clear = wet && water[(y0 + y) * w + x0 + x];
+      out[o] = groundPx[g]; out[o + 1] = groundPx[g + 1]; out[o + 2] = groundPx[g + 2];
+      out[o + 3] = clear ? 0 : 255;
+      if (wet) {
+        const o2 = ((y + ch) * atlasW + x) * 4;
+        out[o2] = groundPx[g]; out[o2 + 1] = groundPx[g + 1]; out[o2 + 2] = groundPx[g + 2]; out[o2 + 3] = 255;
+      }
+    }
+  }
   const sum = (T, xa, ya, xb, yb) => T[yb * (aw + 1) + xb] - T[ya * (aw + 1) + xb] - T[yb * (aw + 1) + xa] + T[ya * (aw + 1) + xa];
   for (let y = 0; y < ch; y++) {
     for (let x = 0; x < cw; x++) {
       const i = (y0 + y) * w + x0 + x;
-      const hk = heights[i];
+      const hk = any ? heights[i] : 0;
       if (!hk) continue;
       let wr = 0, wg = 0, wb = 0;
       if (hk > 1) {
@@ -146,5 +182,8 @@ export function buildChunkData(w, h, solData, heights, cx, cy, rivage = null) {
     slices[k] = { sy: top[k], x: bx[0], y: bx[1], w: bx[2] - bx[0] + 1, h: bx[3] - bx[1] + 1 };
   }
   const foamInfo = foam ? { sy: foamTop, x: foam.x, y: foam.y, w: foam.w, h: foam.h } : null;
-  return { width: atlasW, height: atlasH, pixels: out, slices, foam: foamInfo };
+  return {
+    width: atlasW, height: atlasH, pixels: out, slices, foam: foamInfo,
+    land: { sy: 0, w: cw, h: ch }, ground: wet ? { sy: ch, w: cw, h: ch } : null,
+  };
 }

@@ -8397,7 +8397,7 @@ html.np-boot .np-intro.np-static { display: block; }
 
 /* How to play in free flight, "PILOTAGE" (intro-briefing.js): the plane
    turns left while ◀ is held, then back while ▶ is held (same 3.2 s as the
-   keys). Phone: the two orange buttons in the bottom corners. */
+   keys). Phone: a finger slides left then right on the stick ring. */
 .ht-art.ht-art-steer { padding: 10px 12px; }
 .ht-steer .ht-mini-t6.ht-turn { left: 50%; bottom: 22%; transform: none; translate: -50% 0; animation: npProp .35s steps(5) infinite, htTurn 3.2s ease-in-out infinite; }
 .ht-steer .ht-phone-screen .ht-mini-t6.ht-turn { bottom: 38%; }
@@ -8407,15 +8407,15 @@ html.np-boot .np-intro.np-static { display: block; }
   71%, 100% { rotate: 0deg; }
 }
 .ht-keys.ht-keys-free { grid-template-columns: repeat(2, auto); }
-.ht-turn-btn {
-  position: absolute; bottom: 6%; width: 26%; aspect-ratio: 1; border-radius: 22%;
-  display: grid; place-items: center; font-size: clamp(8px, 2.4vw, 11px); color: #FFD84D;
-  background: linear-gradient(180deg, #ffab3d, #F5931E 55%, #E67612); box-shadow: 0 2px 0 #A24F00;
+.ht-stick {
+  position: absolute; left: 50%; bottom: 7%; width: 34%; aspect-ratio: 1; translate: -50% 0; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.8); background: rgba(255,255,255,.15); display: grid; place-items: center;
 }
-.ht-turn-btn-l { left: 6%; animation: htBtnL 3.2s infinite; }
-.ht-turn-btn-r { right: 6%; animation: htBtnR 3.2s infinite; }
-@keyframes htBtnL { 0%, 9%, 37%, 100% { filter: none; transform: none; } 10%, 36% { filter: brightness(1.4); transform: translateY(2px); box-shadow: 0 0 0 3px rgba(255,255,255,.8); } }
-@keyframes htBtnR { 0%, 44%, 72%, 100% { filter: none; transform: none; } 45%, 71% { filter: brightness(1.4); transform: translateY(2px); box-shadow: 0 0 0 3px rgba(255,255,255,.8); } }
+.ht-stick i {
+  width: 46%; aspect-ratio: 1; border-radius: 50%; background: rgba(0,212,255,.8); box-shadow: 0 0 0 2px rgba(255,255,255,.85);
+  animation: htStick 3.2s ease-in-out infinite;
+}
+@keyframes htStick { 0%, 9%, 72%, 100% { translate: 0 0; } 12%, 36% { translate: -70% 0; } 46%, 70% { translate: 70% 0; } }
 
 /* "TIR AUTOMATIQUE": the plane turned toward an enemy in its cone; the
    missile leaves by itself and hits it. */
@@ -9101,3 +9101,73 @@ html:not(.touch-phone):not(.touch-tablet):not(.touch-mobile) #s-briefing .briefi
 html { position: fixed; inset: 0; }
 body { position: fixed; inset: 0; overflow: hidden; }
 #s-game, #s-game canvas, #aim-pad { touch-action: none; overscroll-behavior: none; }
+
+/* New-player intro, "Comment veux-tu piloter ton avion ?" (onboarding.js
+   step flightMode): two cards, an animated picture and what the mode means.
+   Free: the plane turns round and round over the map, enemies come from the
+   sides. Straight: the map scrolls down, the plane slides left / right and
+   fires up at an enemy. */
+.obn-btn.obn-flight {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  padding: 10px 12px; min-height: 0;
+}
+.obf-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.obf-text .obn-btn-text { font-size: clamp(11px, 3.4vw, 16px); }
+.obf-sub {
+  font-family: 'Pixelify Sans', var(--jx-font, monospace); font-size: clamp(13px, 3.6vw, 16px);
+  line-height: 1.25; color: #fff; text-shadow: 1px 1px 0 rgba(160,90,0,.6);
+}
+.obf-art {
+  position: relative; flex: 0 0 auto; width: clamp(112px, 33vw, 150px); aspect-ratio: 1;
+  overflow: hidden; border-radius: 10px; border: 3px solid #fff3c4;
+  box-shadow: 0 3px 0 rgba(160,90,0,.45);
+}
+.obf-map {
+  position: absolute; inset: -40%;
+  background: #1d6fa8 url('/assets/Maps/2_5d/ocean-lv03/sol.webp') 0 0 / 560px auto repeat;
+  image-rendering: pixelated;
+}
+.obf-free .obf-map { animation: obfPan 6s linear infinite; }
+@keyframes obfPan {
+  0%   { transform: translate(0, 0); }
+  25%  { transform: translate(-18%, 8%); }
+  50%  { transform: translate(-6%, 22%); }
+  75%  { transform: translate(12%, 10%); }
+  100% { transform: translate(0, 0); }
+}
+.obf-straight .obf-map { animation: obfScroll 5s linear infinite; }
+@keyframes obfScroll { from { background-position: 0 0; } to { background-position: 0 613px; } }
+.obf-plane {
+  position: absolute; left: 50%; top: 50%; width: 44%; aspect-ratio: 1; translate: -50% -50%;
+  background: url('/assets/hangar/t6.webp') center / contain no-repeat;
+  filter: drop-shadow(0 3px 0 rgba(0,0,0,.35));
+}
+.obf-free .obf-plane { animation: obfSpin 6s linear infinite; }
+@keyframes obfSpin { from { rotate: 0deg; } to { rotate: -360deg; } }
+.obf-path {
+  position: absolute; left: 50%; top: 50%; width: 70%; aspect-ratio: 1; translate: -50% -50%;
+  border: 2px dashed rgba(255,255,255,.85); border-radius: 50%;
+}
+.obf-enemy {
+  position: absolute; width: 30%; aspect-ratio: 1;
+  background: url('/assets/enemies/planes/enemy-basic-normalized-v2.png') 0 0 / 400% 300% no-repeat;
+  rotate: 180deg;
+}
+.obf-enemy-a { animation: obfFromLeft 3s linear infinite; }
+.obf-enemy-b { animation: obfFromRight 3s linear 1.5s infinite; }
+@keyframes obfFromLeft { from { left: -26%; top: 14%; rotate: 100deg; } to { left: 104%; top: 40%; rotate: 100deg; } }
+@keyframes obfFromRight { from { left: 104%; top: 72%; rotate: -80deg; } to { left: -26%; top: 54%; rotate: -80deg; } }
+.obf-straight .obf-plane { top: auto; bottom: 4%; translate: -50% 0; animation: obfSlide 3s ease-in-out infinite; }
+@keyframes obfSlide { 0%, 100% { left: 30%; } 50% { left: 70%; } }
+.obf-enemy-c { left: 50%; translate: -50% 0; animation: obfDown 3s linear infinite; }
+@keyframes obfDown { from { top: -24%; } to { top: 60%; } }
+.obf-shot {
+  position: absolute; left: 50%; width: 4%; height: 14%; border-radius: 2px;
+  background: #ffe066; box-shadow: 0 0 6px #ffb700; animation: obfShot 1s linear infinite;
+}
+@keyframes obfShot { from { bottom: 30%; opacity: 1; } to { bottom: 96%; opacity: .2; } }
+.obf-arrows {
+  position: absolute; left: 0; right: 0; bottom: 1%; text-align: center;
+  font-size: 9px; color: #fff; text-shadow: 1px 1px 0 #3a1d00;
+}
+@media (prefers-reduced-motion: reduce) { .obf-art * { animation: none !important; } }

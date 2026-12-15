@@ -11,16 +11,18 @@
 //   (space maps: only sol and ombres, no volume and no water)
 // and assets/Maps/2_5d/vagues/vagues_00-15.png, 256 x 256 waves shared by
 // every map.
-// Drawing order: ground + details + shadows, animated waves, the land again
-// on top (so the waves only show on the water), the shore foam, then slices
-// 1 to 15. Slice k holds the pixels whose height is at least k: the roof
+// The map is never prepared whole: it is cut in 256 x 256 chunks, and only
+// the chunks around the screen are built (by a worker, which alone keeps the
+// map's source pixels). The chunks that go far off the screen are freed;
+// coming back builds them again. A tiny copy of the whole map (1/8) shows
+// under a chunk for the moment it is not ready yet.
+// Drawing order: the ground of the chunks with water, animated waves, the
+// land of every chunk (clear on the water, so the waves only show there),
+// the shore foam, then slices 1 to 15. Slice k holds the pixels whose height is at least k: the roof
 // colour where height == k, else a wall colour (the object's mean colour over
 // 7 x 7 pixels, darker low down). Slice k is drawn k pixels higher and spread
 // a little from the screen centre (0.004 x k), so towers, trees and rocks
 // have volume and lean as the map moves.
-// The slices and the foam are built in 256 x 256 chunks, only for the chunks
-// seen, in a worker, and the last ones used are kept (never 15 full-size
-// pictures: too much memory on a phone).
 // The whole map is drawn MAP_ZOOM times bigger, as if the plane flew close
 // to the ground. Its speed on screen does not change.
 
@@ -121,43 +123,39 @@ export function loadMap25d(biome, levelNum, cw = 800, ch = 600, isTouch = false)
   ]).then(([sol, shadows, details, heightsImg, maskImg, shoreImg, waves]) => {
     if (token !== _token) return false;   // another level was asked for meanwhile
     const w = sol.naturalWidth, h = sol.naturalHeight;
-    // The ground (+ details) with its shadows, drawn crisp every frame.
-    const ground = document.createElement('canvas');
-    ground.width = w; ground.height = h;
-    const gg = ground.getContext('2d', { alpha: false, willReadFrequently: true });
-    gg.drawImage(sol, 0, 0);
-    const common = {
-      id, w, h, ground, flat, cols: Math.ceil(w / CHUNK), rows: Math.ceil(h / CHUNK),
+    // The source pixels, read once, then given to the worker (not kept here).
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(sol, 0, 0);
+    if (details) g.drawImage(details, 0, 0);
+    const src = { w, h, sol: g.getImageData(0, 0, w, h).data, shadow: pixels(shadows) };
+    // The tiny copy of the whole map (1/8), with its shadows.
+    g.drawImage(shadows, 0, 0);
+    const small = document.createElement('canvas');
+    small.width = Math.ceil(w / 8); small.height = Math.ceil(h / 8);
+    const sg = small.getContext('2d', { alpha: false });
+    sg.imageSmoothingEnabled = true;
+    sg.drawImage(c, 0, 0, small.width, small.height);
+    c.width = c.height = 1;   // frees the big canvas now
+    if (!flat) {
+      const hv = pixels(heightsImg), mv = pixels(maskImg), sv = pixels(shoreImg);
+      src.heights = new Uint8Array(w * h);
+      src.water = new Uint8Array(w * h);
+      src.rivage = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        src.heights[i] = Math.min(SLICES, Math.round(hv[i * 4] / 17));
+        if (mv[i * 4] > 127) { src.water[i] = 1; src.rivage[i] = sv[i * 4]; }
+      }
+    }
+    M = {
+      id, w, h, flat, small, waves: waves || null, src: null,
+      cols: Math.ceil(w / CHUNK), rows: Math.ceil(h / CHUNK),
       chunks: new Map(), pending: new Set(), worker: null, onChunk: null,
-      // Phones keep fewer chunks (a map has about 7 x 7).
-      maxChunks: isTouch ? 40 : 72,
+      // Chunks kept at least (more when the screen needs more, drawMap25d).
+      minChunks: isTouch ? 16 : 30, maxChunks: isTouch ? 16 : 30,
     };
-    if (flat) {
-      gg.drawImage(shadows, 0, 0);
-      M = common;
-      return true;
-    }
-    gg.drawImage(details, 0, 0);
-    const solData = gg.getImageData(0, 0, w, h).data;   // the colours of the slices
-    gg.drawImage(shadows, 0, 0);
-    const hv = pixels(heightsImg);
-    const heights = new Uint8Array(w * h);
-    for (let i = 0; i < heights.length; i++) heights[i] = Math.min(SLICES, Math.round(hv[i * 4] / 17));
-    // The same ground without the water ("land", clear where the mask is
-    // white): ground, then the waves over the whole screen, then the land on
-    // top = waves only on the water, without a costly mask every frame.
-    const mv = pixels(maskImg);
-    const sv = pixels(shoreImg);
-    const rivage = new Uint8Array(w * h);
-    const ld = gg.getImageData(0, 0, w, h);
-    for (let i = 0; i < w * h; i++) {
-      if (mv[i * 4] > 127) { ld.data[i * 4 + 3] = 0; rivage[i] = sv[i * 4]; }
-    }
-    const land = document.createElement('canvas');
-    land.width = w; land.height = h;
-    land.getContext('2d').putImageData(ld, 0, 0);
-    M = { ...common, land, waves, solData, heights, rivage };
-    startWorker();
+    if (!startWorker(src)) M.src = src;   // no worker: built here, a few per frame
     // The chunks of the first view, before the game starts (2.5 s at most).
     return prepareView(cw, ch, 0, 0);
   }).catch(err => {
@@ -188,10 +186,7 @@ function prepareView(cw, ch, ox, oy) {
 
 // ── Chunks: built by the worker (or here if there is none) ─────────────────
 function chunkFromData(data) {
-  const chunk = { slices: [], foam: null, atlas: null };
-  if (!data) return chunk;
-  chunk.slices = data.slices;
-  chunk.foam = data.foam || null;
+  const chunk = { slices: data.slices || [], foam: data.foam || null, land: data.land, ground: data.ground || null, atlas: null };
   if (data.bitmap) { chunk.atlas = data.bitmap; return chunk; }
   const c = document.createElement('canvas');
   c.width = data.width; c.height = data.height;
@@ -210,19 +205,26 @@ function storeChunk(key, chunk) {
   }
 }
 
-function startWorker() {
+// The worker gets the source pixels (moved, not copied: the page keeps
+// none). False when there is no worker (the page builds the chunks).
+function startWorker(src) {
+  if (typeof Worker === 'undefined') return false;
+  let wk;
   try {
-    const wk = new Worker(new URL('./map25d-worker.js', import.meta.url), { type: 'module' });
-    wk.onmessage = (e) => {
-      if (!M || M.worker !== wk) { e.data.data?.bitmap?.close?.(); return; }
-      storeChunk(e.data.key, chunkFromData(e.data.data));
-      M.onChunk?.();
-    };
-    wk.onerror = () => { if (M && M.worker === wk) { M.worker = null; M.pending.clear(); } };
-    // The worker gets its own copy of the map's colours, heights and shore.
-    wk.postMessage({ type: 'init', w: M.w, h: M.h, sol: M.solData, heights: M.heights, rivage: M.rivage });
-    M.worker = wk;
-  } catch (_) { M.worker = null; }
+    wk = new Worker(new URL('./map25d-worker.js', import.meta.url), { type: 'module' });
+  } catch (_) { return false; }
+  wk.onmessage = (e) => {
+    if (!M || M.worker !== wk) { e.data.data?.bitmap?.close?.(); return; }
+    storeChunk(e.data.key, chunkFromData(e.data.data));
+    M.onChunk?.();
+  };
+  // The worker broke (very old browser): the biome picture again.
+  wk.onerror = () => { if (M && M.worker === wk) dropMap(); };
+  const moved = [src.sol, src.shadow, src.heights, src.water, src.rivage].filter(Boolean).map(a => a.buffer);
+  try { wk.postMessage({ type: 'init', src }, moved); }
+  catch (_) { wk.terminate(); return false; }
+  M.worker = wk;
+  return true;
 }
 
 // Chunk (cx, cy) of the map, or null while it is being built.
@@ -237,9 +239,9 @@ function getChunk(cx, cy, budget, drawn = true) {
     M.worker.postMessage({ type: 'build', key, cx, cy });
     return null;
   }
-  if (budget.n <= 0) return null;
+  if (budget.n <= 0 || !M.src) return null;
   budget.n--;
-  storeChunk(key, chunkFromData(buildChunkData(M.w, M.h, M.solData, M.heights, cx, cy, M.rivage)));
+  storeChunk(key, chunkFromData(buildChunkData(M.src, cx, cy)));
   return M.chunks.get(key);
 }
 
@@ -308,16 +310,24 @@ export function drawMap25d(ctx, cw, ch, ox, oy, now, lite = false) {
   [ox, oy] = corner(cw, ch, ox, oy, z);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  tiled(ctx, M.ground, ox, oy, z, cw, ch);
-  if (M.flat) { ctx.restore(); return true; }
-  drawWaves(ctx, ox, oy, z, cw, ch, now);
-  tiled(ctx, M.land, ox, oy, z, cw, ch);
+  // Under a chunk not ready yet: the tiny copy of the map.
+  tiled(ctx, M.small, ox, oy, z, cw, ch);
   const span = CHUNK * z;
   const budget = { n: lite ? 1 : 2 };
-  // The chunks a little past the screen are asked for ahead of time.
-  for (const c of viewChunks(cw, ch, ox, oy, span, z)) getChunk(c.cx, c.cy, budget, false);
+  // The chunks a little past the screen are asked for ahead of time; the
+  // ones farther away are freed first (never one the screen needs).
+  const ahead = viewChunks(cw, ch, ox, oy, span, z);
+  M.maxChunks = Math.max(M.minChunks, Math.ceil(ahead.length * 1.3));
+  for (const c of ahead) getChunk(c.cx, c.cy, budget, false);
   const list = viewChunks(cw, ch, ox, oy, 0, z);
   for (const c of list) c.chunk = getChunk(c.cx, c.cy, budget);
+  const piece = (c, p) => ctx.drawImage(c.chunk.atlas, 0, p.sy, p.w, p.h, c.px, c.py, p.w * z, p.h * z);
+  if (!M.flat) {
+    for (const c of list) if (c.chunk?.ground) piece(c, c.chunk.ground);
+    drawWaves(ctx, ox, oy, z, cw, ch, now);
+  }
+  for (const c of list) if (c.chunk?.land) piece(c, c.chunk.land);
+  if (M.flat) { ctx.restore(); return true; }
   // The shore foam (half-size pictures, drawn twice as big).
   const frame = Math.floor((now % FOAM_MS) / FOAM_MS * FOAM_FRAMES);
   const z2 = z * 2;

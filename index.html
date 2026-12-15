@@ -196,12 +196,6 @@
 
       <button class="jx-pill" type="button" data-jx-sub="drawer-controls" data-i18n="jxControls">CONTRÔLES</button>
       <div id="drawer-controls" class="jx-sub">
-        <div class="sett-row">
-          <div class="sett-row-left">
-            <span class="sett-label" data-i18n="flightMode">PILOTAGE</span>
-          </div>
-          <button id="sett-flight" class="sett-toggle sett-on" type="button">LIBRE</button>
-        </div>
         <div class="sett-row sett-row-volume">
           <div class="sett-row-left">
             <span class="sett-label" data-i18n="aimSensitivity">VISEUR</span>
@@ -405,6 +399,10 @@
       <button id="btn-lobby-endless" class="jx-multi-btn jx-endless-btn" type="button" aria-label="Mode infini">
         <span class="jx-endless-ico" aria-hidden="true">∞</span><span id="jx-endless-label">INFINI</span>
       </button>
+      <!-- PILOTAGE (settings.js): free flight / straight mode, one tap switches. -->
+      <button id="btn-lobby-flight" class="jx-multi-btn jx-flight-btn" type="button" aria-label="Pilotage">
+        <span id="jx-flight-ico" class="jx-flight-ico" aria-hidden="true"></span><span id="jx-flight-label">LIBRE</span>
+      </button>
       <!-- GRADES (src/screens/grades.js): the pilot grades and their rewards. -->
       <button id="btn-lobby-grades" class="jx-multi-btn jx-grades-btn" type="button" aria-label="Grades">
         <span id="jx-grades-ico" class="jx-grades-ico" aria-hidden="true"></span><span id="jx-grades-label">GRADES</span><b id="jx-grades-count" class="jx-mistakes-count hidden">0</b>
@@ -511,9 +509,6 @@
       <!-- Aim joystick (phones / tablets): steers the player's shots while
            they fire; game.js shows it only then. -->
       <div id="aim-pad" class="aim-pad hidden" aria-hidden="true"><div class="aim-pad-knob"></div></div>
-      <!-- Free flight (phones / tablets): hold to turn left / right (game.js). -->
-      <button id="free-left" class="free-turn free-turn-left hidden" type="button" aria-label="Gauche"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 3 4 12l12 9z"/></svg></button>
-      <button id="free-right" class="free-turn free-turn-right hidden" type="button" aria-label="Droite"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 3l12 9-12 9z"/></svg></button>
       <div id="game-pause-overlay"></div>
       <div id="question-box">
         <div id="q-timer" class="is-off" aria-hidden="true"><span id="q-timer-track"><i id="q-timer-fill"></i></span><b id="q-timer-sec"></b></div>

@@ -18,6 +18,7 @@ import {
 } from '../data/upgrades.js';
 import { CAN_DROP_CHANCE, planeFuel } from '../data/fuel.js';
 import { freeUpgradesLeft, useFreeUpgrade } from '../systems/grade-rewards.js';
+import { freeFlightChosen } from '../game/free-flight.js';
 
 let _hangarTab = 'planes';   // 'planes' | 'missiles' | 'upgrades'
 const _panelScopes = new Set(['#s-hangar']);   // every place the hangar panel lives
@@ -619,12 +620,12 @@ function renderUpgradesTab(body) {
             : (fr ? `Un tir toutes les ${String(SHOT_DELAY_SECONDS[up.shots - 1]).replace('.', ',')} s.`
                   : `One shot every ${SHOT_DELAY_SECONDS[up.shots - 1]} s.`),
           up.shots, SHOT_UPGRADE_PRICES)}
-        <h4 class="pi-bar">${fr ? 'MISSILE QUI SUIT' : 'HOMING MISSILE'}</h4>
+        ${freeFlightChosen() ? '' : `<h4 class="pi-bar">${fr ? 'MISSILE QUI SUIT' : 'HOMING MISSILE'}</h4>
         ${plane.ability?.homing
           ? `<p class="pi-text">${fr ? 'Cet avion a déjà des tirs qui suivent les ennemis.' : 'This aircraft already has homing shots.'}</p>`
           : levelRow('homing', HOMING_DEMO_ICON, fr ? 'MISSILE GUIDÉ' : 'GUIDED MISSILE',
               fr ? 'Tes tirs suivent l’ennemi le plus proche.' : 'Your shots follow the nearest enemy.',
-              up.homing, HOMING_UPGRADE_PRICES)}
+              up.homing, HOMING_UPGRADE_PRICES)}`}
         <h4 class="pi-bar">${fr ? 'BONUS D’EXP' : 'XP BONUS'}</h4>
         ${levelRow('xp', `<img class="upg-exp" src="${EXP_IMG}" alt="">`, fr ? `+EXP (${up.xp}/3)` : `+XP (${up.xp}/3)`,
           up.xp < XP_BONUS_PERCENT.length

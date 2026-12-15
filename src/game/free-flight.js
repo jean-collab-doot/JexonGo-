@@ -4,7 +4,7 @@
 // clouds, enemies, coins, boxes...) moves the other way.
 // Everything stays in screen pixels, like the straight mode: each frame the
 // world is shifted by F.sx / F.sy (shiftWorld), the plane's own motion seen
-// from the camera. RÉGLAGE > CONTRÔLES > PILOTAGE goes back to the old
+// from the camera. The lobby's LIBRE / DROIT button goes back to the old
 // straight mode (game.js).
 //
 // Tuning (also see the report to the user):
@@ -19,6 +19,10 @@ export const FREE_TURN_DEG = 110;
 export const FREE_SPEED_PLANES = 2.2;
 // The map is far below: it moves slower than the planes and the coins.
 export const FREE_MAP_PARALLAX = 0.5;
+// The enemies never follow the player in free flight: more of them keep the
+// game as hard (game.js adaptiveMaxEnemies / adaptiveSpawnRate).
+export const FREE_ENEMY_MULT = 1.6;   // more planes at once
+export const FREE_SPAWN_MULT = 0.7;   // shorter wait between two spawns
 
 const F = {
   on: false, heading: 0, turn: 0, vx: 0, vy: 0, sx: 0, sy: 0,
@@ -26,7 +30,7 @@ const F = {
 };
 
 export const freeOn = () => F.on;
-// The setting RÉGLAGE > CONTRÔLES > PILOTAGE: free flight (default) or not.
+// The lobby's LIBRE / DROIT button (settings.js): free flight (default) or not.
 // Co-op games still fly straight (game.js).
 export function freeFlightChosen() {
   try { return (JSON.parse(localStorage.getItem('jexongo_settings') || '{}') || {}).flightMode !== 'straight'; }
@@ -67,11 +71,14 @@ export function steerFree({ step, input = 0, turnMult = 1, speedMult = 1, player
   F.esc += angDiff(F.heading, F.esc) * Math.min(1, 0.025 * step);
 }
 
-// The camera: the plane eases to its resting spot (restX, restY); the world
-// moves by what the plane flew, minus what the camera moved.
+// The camera: the plane eases to its resting spot (restX, restY, the middle
+// of the screen) and then stays exactly there; the world moves by what the
+// plane flew, minus what the camera moved.
 export function cameraFree({ player, step, restX, restY, frozen = false }) {
   const ox = player.x, oy = player.y;
-  const k = Math.min(1, 0.04 * step);
+  // Eases in from where the plane flew in, then stays locked on the spot.
+  const far = Math.hypot(restX - player.x, restY - player.y);
+  const k = far < 2 ? 1 : Math.min(1, 0.08 * step);
   player.x += (restX - player.x) * k;
   player.y += (restY - player.y) * k;
   if (frozen) { F.sx = player.x - ox; F.sy = player.y - oy; return; }
@@ -144,24 +151,53 @@ export function moveLoot(o, step, cw, ch, player, size = 32, near = 0.3, far = 1
 }
 
 // ── Enemy planes ───────────────────────────────────────────────────────────
-// Each one gets e.fly = { h (heading, 0 = up), mode, t, passes, side, k }.
-// They come from off the screen, fly past the player (a little to one side),
-// fly on, turn back for another pass, then leave. Kamikazes lock on and
-// charge; the Apache keeps a spot near the player for its burst, then
-// leaves. Formations fly in a straight line through the screen.
-const TURN = { basic: 1.1, turner: 1.45, interceptor: 1.0, fast: 1.6, tank: 2 };   // rad / s
+// Each one gets e.fly = { h (heading, 0 = up), mode, k, age, seen, ... }.
+// They NEVER follow the player: when it appears, each plane picks its own
+// course, one that crosses the screen near the player (a little to one
+// side) as the camera flies, and keeps it. Once it has crossed, it may make
+// ONE turn (a gentle one, or a half turn for the agile ones), banking into it
+// and rolling out like a real plane, then flies on and leaves. Kamikazes pick
+// their line when they lock and charge straight along it (turning away makes
+// them miss); the Apache holds a spot of the map (not of the screen) for its
+// burst, then leaves. Formations fly their straight line through the screen.
+const TURN = { basic: 0.9, turner: 1.25, interceptor: 0.85, fast: 1.4, tank: 2 };   // rad / s at full bank
 const SPEED = { basic: 0.95, turner: 1.0, interceptor: 1.1, fast: 1.15, tank: 0.9 };
-const MAX_PASSES = 2;
-const MAX_AGE_S = 16;
+// Chance of a half turn (instead of a gentle one) after crossing the screen.
+const HALF_TURN = { basic: 0.08, turner: 0.35, interceptor: 0.15, fast: 0.3 };
+const TURN_CHANCE = 0.7;      // chance of one turn after crossing the screen
+const MAX_UNSEEN_S = 14;      // never came on the screen: gone
+const ROLL = 0.06;            // how fast a plane rolls into / out of a turn
 
 function aimHeading(e, x, y) { return Math.atan2(x - e.x, -(y - e.y)); }
+
+// The course (0 = up) of a plane flying at `s` px per step from (x, y) that
+// crosses the screen through (tx, ty) as seen by the camera, which itself
+// flies at F.vx, F.vy: its own speed minus the camera's must point at the
+// target. Straight at the target when no such course exists.
+function courseTo(x, y, tx, ty, s) {
+  const dx = tx - x, dy = ty - y, d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d, uy = dy / d;
+  const a = F.vx * ux + F.vy * uy;
+  const disc = a * a - (F.vx * F.vx + F.vy * F.vy) + s * s;
+  if (disc < 0) return Math.atan2(dx, -dy);
+  const lam = -a + Math.sqrt(disc);
+  if (lam <= 0) return Math.atan2(dx, -dy);
+  return Math.atan2(F.vx + lam * ux, -(F.vy + lam * uy));
+}
+
+// A point a little to one side of the player, where a course crosses.
+function passPoint(player, size, side) {
+  const r = dirOf(F.heading + Math.PI / 2);
+  const off = size * (1.2 + Math.random() * 2.2) * side;
+  return { x: player.x + r.x * off, y: player.y + r.y * off };
+}
 
 // New enemies of one spawn: placed off the screen around the player.
 // env: { cw, ch, player, size(e), speedK }
 export function placeFreeEnemies(spawned, env) {
   if (!spawned.length) return;
   const { cw, ch, player } = env;
-  const sps = stepsPerSec();
+  const v0 = F.v0;
   const groups = new Map();
   for (const e of spawned) {
     const key = e.crossSide ? `x${e.crossSide}` : e.wave ? 'w' : `s${e.id}`;
@@ -169,18 +205,23 @@ export function placeFreeEnemies(spawned, env) {
     groups.get(key).push(e);
   }
   // A crossing X: both lines come from the same side, angled apart.
-  const crossBase = spawnAround(cw, ch, player.x, player.y, 0, 0.8);
+  const crossBase = spawnAround(cw, ch, player.x, player.y, 0, 0.85);
   for (const [key, list] of groups) {
     const size = env.size(list[0]);
     const k = env.speedK * (SPEED[list[0].type] || 1);
     if (list.length === 1 && !key.startsWith('x')) {
       const e = list[0];
       const delay = e.kamikaze ? Math.max(0, -e.y - size) : 0;   // spawnEnemy put later kamikazes higher
-      const p = spawnAround(cw, ch, player.x, player.y, size * 0.8 + delay * 0.6);
+      const p = spawnAround(cw, ch, player.x, player.y, size * 0.8 + delay * 0.6, 0.75);
       e.x = p.x; e.y = p.y;
-      e.fly = { h: aimHeading(e, player.x, player.y), mode: 'in', t: 0, passes: 0, side: Math.random() < 0.5 ? -1 : 1, k, age: 0 };
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const t = e.kamikaze ? player : passPoint(player, size, side);
+      e.fly = { h: courseTo(e.x, e.y, t.x, t.y, v0 * k), mode: 'in', k, age: 0, side, tr: 0, seen: false, near: Infinity };
       if (e.pathType === 'apache-ambush') {
-        e.fly.sa = Math.random() * Math.PI * 2;   // its spot around the player
+        // Its spot: a place of the map near the player now (it stays there).
+        const a = Math.random() * Math.PI * 2;
+        const r = size * (2.4 + Math.random() * 1.4);
+        e.fly.spot = { x: player.x + Math.sin(a) * r, y: player.y - Math.cos(a) * r };
         e.apachePhase = 'enter';
         e.apacheTimer = 0;
       }
@@ -195,27 +236,28 @@ export function placeFreeEnemies(spawned, env) {
     if (key.startsWith('x')) {
       const s = key === 'x-1' ? -1 : 1;
       const d = dirOf(crossBase.ang + Math.PI / 2);
-      const r = edgeDist(player.x, player.y, dirOf(crossBase.ang).x, dirOf(crossBase.ang).y, cw, ch) + size;
-      p = { x: player.x + dirOf(crossBase.ang).x * r + d.x * s * size * 2.2, y: player.y + dirOf(crossBase.ang).y * r + d.y * s * size * 2.2 };
-      h = Math.atan2(player.x - p.x, -(player.y - p.y)) - s * 0.35;
+      const f = dirOf(crossBase.ang);
+      const r = edgeDist(player.x, player.y, f.x, f.y, cw, ch) + size;
+      p = { x: player.x + f.x * r + d.x * s * size * 2.2, y: player.y + f.y * r + d.y * s * size * 2.2 };
+      h = courseTo(p.x, p.y, player.x, player.y, v0 * k) - s * 0.35;
     } else {
-      p = spawnAround(cw, ch, player.x, player.y, size * 1.2, 0.7);
-      h = Math.atan2(player.x - p.x, -(player.y - p.y));
+      p = spawnAround(cw, ch, player.x, player.y, size * 1.2, 0.8);
+      const t = passPoint(player, size, Math.random() < 0.5 ? -1 : 1);
+      h = courseTo(p.x, p.y, t.x, t.y, v0 * k);
     }
-    const g = { x: p.x, y: p.y, h, k, steer: true, stamp: -1, size };
+    const g = { x: p.x, y: p.y, h, k, stamp: -1, size };
     for (const e of list) {
       const lane = key.startsWith('x') ? (e.crossLane || 0) : 0;
       e.fly = {
         grp: g,
         lx: key.startsWith('x') ? 0 : -(e.x - cx),
         lf: key.startsWith('x') ? -lane * size * 1.3 : e.y - front,
-        mode: 'wave', t: 0, k, age: 0,
+        mode: 'wave', k, age: 0, seen: false,
       };
       e.pathType = e.pathType === 'interceptor' ? 'interceptor' : 'wave';
       posInGroup(e);
     }
   }
-  void sps;
 }
 
 function posInGroup(e) {
@@ -234,11 +276,16 @@ function bankFrom(e, dh, step) {
   e.bankVis = (e.bankVis || 0) + (-rate * 80 - (e.bankVis || 0)) * Math.min(1, 0.18 * step);
 }
 
-function turnToward(e, want, ratePerSec, step) {
-  const lim = (ratePerSec / stepsPerSec()) * step;
-  const d = angDiff(want, e.fly.h);
-  const dh = Math.max(-lim, Math.min(lim, d));
-  e.fly.h += dh;
+// A real turn: the plane rolls in (its turn rate grows), turns, then rolls
+// out as the turn ends. f.left: what is left of the turn (signed, rad).
+function bankedTurn(e, maxPerSec, step) {
+  const f = e.fly;
+  const want = Math.max(-maxPerSec, Math.min(maxPerSec, f.left * 2.2)) / stepsPerSec();
+  f.tr += (want - f.tr) * Math.min(1, ROLL * step);
+  let dh = f.tr * step;
+  if (Math.abs(dh) > Math.abs(f.left)) dh = f.left;
+  f.h += dh;
+  f.left -= dh;
   return dh;
 }
 
@@ -262,51 +309,48 @@ export function updateFreeEnemies(enemies, env) {
     const dx = player.x - e.x, dy = player.y - e.y;
     const dist = Math.hypot(dx, dy) || 1;
     const visible = onScreen(e, cw, ch, -10);
+    if (visible) f.seen = true;
     let dh = 0;
     if (f.grp) {
       const g = f.grp;
       if (g.stamp !== env.tick) {
         g.stamp = env.tick;
-        if (g.steer) {
-          const want = Math.atan2(player.x - g.x, -(player.y - g.y));
-          const gd = Math.hypot(player.x - g.x, player.y - g.y);
-          if (gd < g.size * 4 || Math.abs(angDiff(want, g.h)) > 1.6) g.steer = false;
-          else {
-            const lim = (0.5 / sps) * step;
-            g.h += Math.max(-lim, Math.min(lim, angDiff(want, g.h)));
-          }
-        }
         g.x += Math.sin(g.h) * v0 * g.k * step + F.sx;
         g.y += -Math.cos(g.h) * v0 * g.k * step + F.sy;
       }
       const before = f.h;
       posInGroup(e);
       dh = f.h - before;
-      if (!g.steer && !visible && dist > diag * 0.7) e.active = false;
+      if (f.seen && !visible && dist > diag * 0.6) e.active = false;
     } else if (e.kamikaze || e.pathType === 'kamikaze') {
       dh = kamikazeStep(e, env, step, dist, visible);
     } else if (e.pathType === 'apache-ambush') {
-      apacheStep(e, env, step, dist);
+      apacheStep(e, env, step, dist, visible);
     } else {
-      const sp = v0 * f.k * (f.mode === 'leave' ? 1.25 : visible ? 0.9 : 1.5);
+      const sp = v0 * f.k;
       if (f.mode === 'in') {
-        // Past the player, a little to one side (never straight into it).
-        const nx = -dy / dist, ny = dx / dist;
-        const off = env.playerSize * 1.7 * f.side;
-        dh = turnToward(e, Math.atan2(player.x + nx * off - e.x, -(player.y + ny * off - e.y)), TURN[e.type] || 1.2, step);
-        const fd = dirOf(f.h);
-        if (dist < env.playerSize * 2.4 || (visible && fd.x * dx + fd.y * dy < 0)) { f.mode = 'out'; f.t = 0; f.out = sps * (1.1 + Math.random()); }
-      } else if (f.mode === 'out') {
-        f.t += step;
-        if (f.t >= f.out) {
-          f.passes++;
-          if (f.passes >= MAX_PASSES || f.age > MAX_AGE_S * sps) f.mode = 'leave';
-          else { f.mode = 'in'; f.side = -f.side; }
+        // Its own course: it only watches when it has crossed (the player
+        // gets farther again), then maybe makes its one turn.
+        if (f.seen) {
+          if (dist < f.near) f.near = dist;
+          else if (dist > f.near + env.playerSize * 0.6) {
+            if (Math.random() < TURN_CHANCE) {
+              const half = Math.random() < (HALF_TURN[e.type] || 0.1);
+              f.left = (Math.random() < 0.5 ? -1 : 1) * (half ? Math.PI : 0.45 + Math.random() * 0.6);
+              f.mode = 'turn';
+            } else f.mode = 'leave';
+          }
         }
-      } else if (!visible && dist > diag * 0.75) e.active = false;
-      if (f.mode !== 'leave' && f.age > (MAX_AGE_S + 6) * sps) f.mode = 'leave';
+      } else if (f.mode === 'turn') {
+        dh = bankedTurn(e, TURN[e.type] || 1.1, step);
+        if (Math.abs(f.left) < 0.005) { f.left = 0; f.mode = 'leave'; }
+      } else if (Math.abs(f.tr) > 1e-5) {
+        f.tr *= Math.max(0, 1 - ROLL * step);   // rolls level
+      }
       moveAlong(e, sp, step);
+      if (f.seen && !visible && dist > diag * 0.6) e.active = false;
     }
+    if (!f.seen && f.age > MAX_UNSEEN_S * sps) e.active = false;
     if (e.pathType !== 'apache-ambush') { setHeading(e); bankFrom(e, dh, step); }
     e.vx = 0;
     // Its speed as seen on the screen (missile lead, game.js).
@@ -331,27 +375,29 @@ export function updateFreeEnemies(enemies, env) {
 function kamikazeStep(e, env, step, dist, visible) {
   const f = e.fly, { player, cw, ch } = env;
   const v0 = F.v0;
-  const want = Math.atan2(player.x - e.x, -(player.y - e.y));
   let dh = 0;
   e.kamikazeTimer = (e.kamikazeTimer || 0) + step;
   if (e.kamikazePhase === 'pass') {
+    if (Math.abs(f.tr) > 1e-5) f.tr *= Math.max(0, 1 - ROLL * step);
     moveAlong(e, v0 * 1.2, step);
-    if (!visible && dist > Math.hypot(cw, ch) * 0.7) e.active = false;
+    if (f.seen && !visible && dist > Math.hypot(cw, ch) * 0.6) e.active = false;
   } else if (e.kamikazePhase === 'enter') {
-    dh = turnToward(e, want, 1.4, step);
-    moveAlong(e, v0 * (visible ? 1.0 : 1.5), step);
+    // On its own line toward where the player was (it does not follow).
+    moveAlong(e, v0 * f.k, step);
     if (visible && dist < Math.min(cw, ch) * 0.45) {
       e.kamikazePhase = 'lock';
       e.kamikazeTimer = 0;
       SFX.kamikazeLock?.();
     }
+    if (f.seen && !visible && dist > Math.hypot(cw, ch) * 0.6) e.active = false;
   } else if (e.kamikazePhase === 'lock') {
-    // It keeps its place on the screen and turns its nose to the player.
+    // Brakes in the sky (the map takes it along) and turns its nose to the
+    // player: its charge line.
+    const want = Math.atan2(player.x - e.x, -(player.y - e.y));
     const d = angDiff(want, f.h);
     dh = d * Math.min(1, 0.12 * step);
     f.h += dh;
-    e.x += Math.sin(f.h) * v0 * 0.15 * step;
-    e.y += -Math.cos(f.h) * v0 * 0.15 * step;
+    moveAlong(e, v0 * 0.15, step);
     if (e.kamikazeTimer >= env.lockFrames) {
       e.kamikazePhase = 'dive';
       e.kamikazeTimer = 0;
@@ -359,46 +405,46 @@ function kamikazeStep(e, env, step, dist, visible) {
       SFX.kamikazeDive?.();
     }
   } else {
-    // The charge: it steers at the player until it is close, then keeps its
-    // line (turning away makes it miss), and flies off the screen.
-    if (env.target && dist > env.playerSize * 5 && !f.committed) dh = turnToward(e, want, 0.8, step);
-    else f.committed = true;
+    // The charge: straight along its line, faster and faster; turning away
+    // makes it miss. Then it flies off the screen.
     e.diveSpeed = Math.min(v0 * 1.9, (e.diveSpeed || v0) + v0 * 0.03 * step);
     moveAlong(e, e.diveSpeed, step);
-    if (f.committed && !visible) e.active = false;
+    if (!visible && dist > Math.min(cw, ch) * 0.5) e.active = false;
   }
   return dh;
 }
 
-// The Apache: flies to a spot near the player (it keeps it on the screen),
-// fires its bursts (game.js, phase 'hover'), then flies away.
-function apacheStep(e, env, step, dist) {
+// The Apache: flies to its spot of the map (chosen when it came, near the
+// player then), hovers there for its bursts (game.js, phase 'hover'), then
+// flies away. If the player flies off, it stays behind.
+function apacheStep(e, env, step, dist, visible) {
   const f = e.fly, { player, cw, ch } = env;
   e.apacheTimer += step;
-  const d = dirOf(f.sa);
-  const r = Math.min(env.playerSize * 3.6, edgeDist(player.x, player.y, d.x, d.y, cw, ch) - env.playerSize * 0.9);
-  const sx = player.x + d.x * Math.max(env.playerSize * 2, r), sy = player.y + d.y * Math.max(env.playerSize * 2, r);
+  f.spot.x += F.sx; f.spot.y += F.sy;
+  e.x += F.sx; e.y += F.sy;
+  const sx = f.spot.x, sy = f.spot.y;
+  let face = Math.atan2(player.x - e.x, -(player.y - e.y));
   if (e.apachePhase === 'enter') {
-    // Comes in with the map until it is close, then holds its spot.
-    if (dist > Math.hypot(cw, ch) * 0.5) { e.x += F.sx; e.y += F.sy; }
-    e.x += (sx - e.x) * Math.min(1, 0.03 * step);
-    e.y += (sy - e.y) * Math.min(1, 0.03 * step);
-    if (Math.hypot(sx - e.x, sy - e.y) < 8 || e.apacheTimer > 150) { e.apachePhase = 'hover'; e.apacheTimer = 0; }
+    const ddx = sx - e.x, ddy = sy - e.y, dd = Math.hypot(ddx, ddy) || 1;
+    const sp = Math.min(dd, F.v0 * 1.1 * step);
+    e.x += ddx / dd * sp; e.y += ddy / dd * sp;
+    face = Math.atan2(ddx, -ddy);
+    if (dd < 8 || e.apacheTimer > 420) { e.apachePhase = 'hover'; e.apacheTimer = 0; }
   } else if (e.apachePhase === 'hover') {
     e.x += (sx - e.x) * Math.min(1, 0.05 * step);
     e.y += (sy - e.y) * Math.min(1, 0.05 * step) + Math.sin(e.apacheTimer * 0.055) * 0.4;
-    if (e.apacheTimer >= 245) { e.apachePhase = 'exit'; e.apacheTimer = 0; }
+    // Its burst is over, or the player has flown far from it.
+    if (e.apacheTimer >= 245 || (!visible && dist > Math.hypot(cw, ch) * 0.7)) { e.apachePhase = 'exit'; e.apacheTimer = 0; f.ex = face + Math.PI; }
   } else {
-    const ox = e.x - player.x, oy = e.y - player.y, od = Math.hypot(ox, oy) || 1;
-    const sp = F.v0 * (0.5 + e.apacheTimer * 0.03);
-    e.x += (ox / od) * sp * step;
-    e.y += (oy / od) * sp * step;
+    const a = f.ex ?? 0;
+    const sp = F.v0 * (0.5 + Math.min(1.2, e.apacheTimer * 0.02));
+    e.x += Math.sin(a) * sp * step;
+    e.y += -Math.cos(a) * sp * step;
+    face = a;
     if (!onScreen(e, cw, ch, env.playerSize * 2)) e.active = false;
   }
-  // Nose to the player while it is there, away from it when it leaves.
-  f.h = e.apachePhase === 'exit'
-    ? Math.atan2(e.x - player.x, -(e.y - player.y))
-    : Math.atan2(player.x - e.x, -(player.y - e.y));
+  // Its nose turns smoothly (a helicopter yaws, it does not snap).
+  f.h += angDiff(face, f.h) * Math.min(1, 0.08 * step);
   e.headingAngle = f.h + Math.PI;
 }
 
@@ -408,7 +454,7 @@ export function freeCanFire(e, cw, ch, player, playerSize) {
   if (!onScreen(e, cw, ch, -20)) return false;
   const h = Number.isFinite(e.headingAngle) ? e.headingAngle - Math.PI : 0;
   const want = Math.atan2(player.x - e.x, -(player.y - e.y));
-  return Math.abs(angDiff(want, h)) < 0.75 && Math.hypot(player.x - e.x, player.y - e.y) > playerSize * 1.4;
+  return Math.abs(angDiff(want, h)) < 0.85 && Math.hypot(player.x - e.x, player.y - e.y) > playerSize * 1.4;
 }
 // A point `k` sizes in front of the enemy's nose (its guns).
 export function noseOf(e, size, k) {
