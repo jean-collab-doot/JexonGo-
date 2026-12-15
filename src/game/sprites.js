@@ -134,8 +134,10 @@ export const SPRITE_DEFS = {
   'cloud-10': { path: '/assets/fx/individual_clouds_256x256/cloud_10.png', frames: 1 },
   'cloud-11': { path: '/assets/fx/individual_clouds_256x256/cloud_11.png', frames: 1 },
   'cloud-12': { path: '/assets/fx/individual_clouds_256x256/cloud_12.png', frames: 1 },
-  'airdrop-plane': { path: '/assets/fx/Parachut%20anime/A400M_corrected_parachute_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },
-  'airdrop-plane-exit': { path: '/assets/fx/Parachut%20anime/JexonGo_A400M_Retro_2D_Transparent.png', frames: 1 },
+  // The user's A400M (512 px cells, the plane at the same place in both):
+  // the crate drop, then the flight with the propellers turning.
+  'airdrop-plane': { path: '/assets/fx/Parachut%20anime/a400m-drop.webp', frames: 10, frameCols: 5, frameRows: 2 },
+  'airdrop-plane-exit': { path: '/assets/fx/Parachut%20anime/a400m-fly.webp', frames: 10, frameCols: 5, frameRows: 2 },
   'airdrop-crate': { path: '/assets/fx/Parachut%20anime/JexonGo_Parachute_Crate_12_Frames/parachute_crate_spritesheet_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },
   'airdrop-parachute-final': { path: '/assets/fx/Parachut%20anime/JexonGo_Parachute_Crate_12_Frames/frames/plan_12_generated_clean.png', frames: 1 },
   'airdrop-open': { path: '/assets/fx/Parachut%20anime/Crate_parachute_explosion_12_frames/Crate_parachute_explosion_12_frames/crate_parachute_explosion_spritesheet_12_frames.png', frames: 12, frameCols: 4, frameRows: 3 },

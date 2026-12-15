@@ -4,16 +4,19 @@
 // the end (left and right), the targets shown on the baskets, the fuel
 // running down a hose. game.js runs the rules around it (attach, lock the
 // player on the basket, no enemy fire, refill, shield, co-op).
-// Picture: assets/planes/Fuel plane/mrtt.png (120 x 138, nose up, made from
-// the player's art), drawn at an integer scale without smoothing.
+// Picture: assets/planes/Fuel plane/mrtt-hoses.webp, the user's A330 MRTT
+// (nose up): 10 frames of 393 x 387 (5 x 2), the two hoses coming out of the
+// wing pods (frame 1: in, frame 10: out, 9-10 loop: the hoses wave). Drawn
+// without smoothing.
 import { accent } from '../utils/accent.js';
 
-const SRC = '/assets/planes/Fuel%20plane/mrtt.png';
-const PIC_W = 120, PIC_H = 138;
-// Baskets and hose tops in the picture (pixels).
-const BASKETS = [{ x: 20.5, y: 133 }, { x: 96.5, y: 132 }];
-const HOSE_TOPS = [{ x: 20.5, y: 77 }, { x: 97, y: 76 }];
-const BASKET_PX = 9;               // width of a basket in the picture
+const SRC = '/assets/planes/Fuel%20plane/mrtt-hoses.webp';
+const PIC_W = 393, PIC_H = 387;
+const FRAMES = 10, COLS = 5;
+// Baskets (hoses out) and hose tops in a frame (pixels).
+const BASKETS = [{ x: 89.5, y: 350 }, { x: 305.5, y: 350 }];
+const HOSE_TOPS = [{ x: 89.5, y: 232 }, { x: 305.5, y: 232 }];
+const BASKET_PX = 24;              // width of a basket in the picture
 
 export const TANKER_ENTER_MS = 2000;
 export const TANKER_WAIT_MS = 10000;   // time to connect
@@ -70,15 +73,22 @@ export const tankerWaiting = () => T.phase === 'wait';
 export const tankerWaitLeft = () => T.waitLeft;
 
 function sizeFor(width, height, playerSize) {
-  // About 3 times the player's plane, an integer scale, never taller than
-  // 45 % of the screen (landscape phones).
-  let k = Math.max(1, Math.round((playerSize * 3.1) / PIC_W));
-  k = Math.max(1, Math.min(k, Math.floor((height * 0.45) / PIC_H)));
+  // About 3 times the player's plane, never taller than 45 % of the screen
+  // (landscape phones).
+  const k = Math.min((playerSize * 3.1) / PIC_W, (height * 0.45) / PIC_H);
   T.k = k; T.w = PIC_W * k; T.h = PIC_H * k;
   T.holdY = Math.max(T.h * 0.5 + height * 0.06, height * 0.27);
 }
 
 const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+// The hoses: out while it comes in, waving while it waits, back in as it
+// leaves (the frames read backwards).
+function hoseFrame(now) {
+  if (T.phase === 'enter') return Math.min(FRAMES - 2, Math.floor((T.t / TANKER_ENTER_MS) * (FRAMES - 1)));
+  if (T.phase === 'leave') return Math.max(0, FRAMES - 1 - Math.floor((T.t / (TANKER_LEAVE_MS * 0.6)) * FRAMES));
+  return FRAMES - 2 + (Math.floor(now / 220) % 2);
+}
 const easeIn = t => t * t * t;
 
 // Moves the tanker. flying: the plane is really flying (the delay before it
@@ -139,7 +149,7 @@ export function basketAt(i, playerSize) {
   const left = T.x - T.w / 2, top = T.y - T.h / 2;
   return {
     x: left + b.x * T.k, y: top + b.y * T.k,
-    r: Math.max(BASKET_PX * T.k * 1.7, playerSize * 0.6, 30),
+    r: Math.max(BASKET_PX * T.k * 0.65, playerSize * 0.6, 30),
   };
 }
 
@@ -169,20 +179,21 @@ export function drawTanker(ctx, { now, playerSize, targets = [], flowing = [], a
   const img = picture();
   const left = Math.round(T.x - T.w / 2), top = Math.round(T.y - T.h / 2);
   if (img.complete && img.naturalWidth) {
+    const f = hoseFrame(now);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, left, top, T.w, T.h);
+    ctx.drawImage(img, (f % COLS) * PIC_W, Math.floor(f / COLS) * PIC_H, PIC_W, PIC_H, left, top, T.w, T.h);
     ctx.restore();
   }
   // Fuel running down the hose(s).
   for (const i of flowing) {
     const a = HOSE_TOPS[i], b = BASKETS[i];
-    const x0 = left + a.x * T.k, y0 = top + a.y * T.k, x1 = left + b.x * T.k, y1 = top + (b.y - 4) * T.k;
+    const x0 = left + a.x * T.k, y0 = top + a.y * T.k, x1 = left + b.x * T.k, y1 = top + (b.y - BASKET_PX * 0.5) * T.k;
     ctx.save();
     for (let d = 0; d < 6; d++) {
       const p = ((now / 600) + d / 6) % 1;
       ctx.fillStyle = gentle ? RAINBOW[d % RAINBOW.length] : (d % 2 ? '#ffd84d' : '#ffb13b');
-      const s = Math.max(2, T.k * 2);
+      const s = Math.max(2, Math.round(T.w / 60));
       ctx.fillRect(Math.round(x0 + (x1 - x0) * p - s / 2), Math.round(y0 + (y1 - y0) * p - s / 2), s, s);
     }
     ctx.restore();
@@ -194,7 +205,7 @@ export function drawTanker(ctx, { now, playerSize, targets = [], flowing = [], a
     const b = basketAt(i, playerSize);
     const pulse = 1 + Math.sin(now / 180) * 0.12;
     ctx.save();
-    ctx.lineWidth = Math.max(3, T.k * 1.5);
+    ctx.lineWidth = Math.max(3, T.w / 80);
     // Accent cyan (utils/accent.js); rainbow for the youngest players.
     ctx.strokeStyle = gentle ? RAINBOW[Math.floor(now / 140) % RAINBOW.length] : (blink ? accent().main : accent().hover);
     ctx.globalAlpha = blink ? 1 : 0.55;

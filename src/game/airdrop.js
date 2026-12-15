@@ -19,12 +19,12 @@ const DEV_TEST = FULL_UNLOCK;
 const AIRDROP_LEVEL_CHANCE = DEV_TEST ? 1 : 0.35;
 const AIRDROP_DELAY_MIN_FRAMES = (DEV_TEST ? 6 : 12) * 60;
 const AIRDROP_DELAY_MAX_FRAMES = (DEV_TEST ? 10 : 20) * 60;
-// Match the visible aircraft bounds of frame 12 (transparent padding differs
-// between the spritesheet cell and the standalone carrier image).
-const EXIT_PLANE_WIDTH_SCALE = 0.714;
-const EXIT_PLANE_HEIGHT_SCALE = 0.714;
-const EXIT_PLANE_Y_OFFSET = -0.158;
-const RELEASE_CRATE_Y_OFFSET = 0.388;
+// The drop sheet and the flight sheet share the same cell and plane place.
+const EXIT_PLANE_WIDTH_SCALE = 1;
+const EXIT_PLANE_HEIGHT_SCALE = 1;
+const EXIT_PLANE_Y_OFFSET = 0;
+const RELEASE_CRATE_Y_OFFSET = 0.373;   // the crate under its parachute, last drop frame
+const DROP_FRAMES = 10;
 const DROP_WIDTH_SCALE = 0.280;
 const DROP_HEIGHT_SCALE = 0.316;
 const EXPLOSION_WIDTH_SCALE = 0.263;
@@ -390,13 +390,13 @@ export function drawAirdropCarrier(ctx, cw, ch) {
   ctx.imageSmoothingEnabled = false;
   const { size: planeSize, y } = getCarrierPose(cw, ch, drop.planeTimer);
   if (drop.planeTimer < PLANE_ANIM_END) {
-    const frame = Math.floor(drop.planeTimer / 10);
+    const frame = Math.min(DROP_FRAMES - 1, Math.floor(drop.planeTimer / (PLANE_ANIM_END / DROP_FRAMES)));
     drawFrame(ctx, 'airdrop-plane', frame, drop.planeX, y, planeSize, planeSize);
   } else {
-    // Continue with the clean standalone carrier after the release sheet ends.
+    // Then flies on with its propellers turning (looped sheet).
     const exitY = y + planeSize * EXIT_PLANE_Y_OFFSET;
     drawFrame(
-      ctx, 'airdrop-plane-exit', 0, drop.planeX, exitY,
+      ctx, 'airdrop-plane-exit', Math.floor(drop.planeTimer / 5) % DROP_FRAMES, drop.planeX, exitY,
       planeSize * EXIT_PLANE_WIDTH_SCALE,
       planeSize * EXIT_PLANE_HEIGHT_SCALE,
     );
