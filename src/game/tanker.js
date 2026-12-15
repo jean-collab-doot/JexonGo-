@@ -85,7 +85,10 @@ const easeIn = t => t * t * t;
 // comes only counts then). Returns an event: 'arrive' (starts entering),
 // 'ready' (in place, the 10 s to connect start), 'missed' (nobody connected:
 // it leaves), 'gone' (left the screen), or ''.
-export function updateTanker(ms, { flying, width, height, playerSize, now, paused = false }) {
+// free: free flight (game.js), in the tanker's own turned frame: { cx, cy }
+// its centre while it waits, { y, reach } the player and how far the screen
+// edge is (it comes in from behind and leaves ahead).
+export function updateTanker(ms, { flying, width, height, playerSize, now, paused = false, free = null }) {
   let ev = '';
   if (T.phase === 'scheduled') {
     if (flying) T.due -= ms;
@@ -95,12 +98,13 @@ export function updateTanker(ms, { flying, width, height, playerSize, now, pause
   sizeFor(width, height, playerSize);
   T.t += ms;
   // Formation: centred, a slow sway, the same speed as the player's plane.
-  const sway = Math.sin(now / 1800) * width * 0.015;
-  const bob = Math.sin(now / 1300) * 3;
-  T.x = width / 2 + sway;
+  const sway = free ? 0 : Math.sin(now / 1800) * width * 0.015;
+  const bob = free ? 0 : Math.sin(now / 1300) * 3;
+  T.x = free ? free.cx : width / 2 + sway;
+  if (free) T.holdY = free.cy;
   if (T.phase === 'enter') {
     const p = Math.min(1, T.t / TANKER_ENTER_MS);
-    const fromY = height + T.h * 0.6;
+    const fromY = free ? free.y + free.reach + T.h * 0.6 : height + T.h * 0.6;
     T.y = fromY + (T.holdY - fromY) * easeOut(p);
     if (p >= 1) { T.phase = 'wait'; T.t = 0; T.waitLeft = TANKER_WAIT_MS; ev = ev || 'ready'; }
   } else if (T.phase === 'wait') {
@@ -111,10 +115,17 @@ export function updateTanker(ms, { flying, width, height, playerSize, now, pause
     T.y = T.holdY + bob * 0.4;
   } else if (T.phase === 'leave') {
     const p = Math.min(1, T.t / TANKER_LEAVE_MS);
-    T.y = T.leaveFromY + (-T.h * 0.7 - T.leaveFromY) * easeIn(p);
+    const toY = free ? free.y - free.reach - T.h * 0.7 : -T.h * 0.7;
+    T.y = T.leaveFromY + (toY - T.leaveFromY) * easeIn(p);
     if (p >= 1) { T.phase = 'idle'; ev = 'gone'; }
   }
   return ev;
+}
+
+// Basket i from the tanker's centre (free flight lines it up on the nose).
+export function basketOffset(i) {
+  const b = BASKETS[i];
+  return { x: (b.x - PIC_W / 2) * T.k, y: (b.y - PIC_H / 2) * T.k };
 }
 
 export function startRefuel() { T.phase = 'refuel'; T.t = 0; }

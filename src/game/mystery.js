@@ -122,10 +122,12 @@ export function rollItem({ livesFull = false, nukeBusy = false } = {}) {
 // ── The box ────────────────────────────────────────────────────────────────
 export const mysteryBoxVisible = () => !!(S?.box && !S.box.opened);
 export function mysteryBoxTarget() { return mysteryBoxVisible() ? { x: S.box.x, y: S.box.y } : null; }
+export const mysteryLootPos = () => (S?.box ? S.box : S?.item ? S.item : null);
 export const mysteryBusy = () => !!(S && (S.box || S.item || S.reveal));
 
 // A new box flies in from one side of the sky.
-export function spawnMysteryBox(cw, skyTop, skyBottom, coinSize = 32) {
+// at: free flight, where it appears (off the screen, game.js).
+export function spawnMysteryBox(cw, skyTop, skyBottom, coinSize = 32, at = null) {
   if (!S || S.box || S.item || S.reveal) return false;
   const size = coinSize;   // the size of a map coin
   // Like a map coin: it sits still on the map and comes down from the top
@@ -133,7 +135,7 @@ export function spawnMysteryBox(cw, skyTop, skyBottom, coinSize = 32) {
   // opens it (flying into it does nothing).
   const margin = Math.max(size, Math.min(90, cw * 0.14));
   const x = margin + Math.random() * Math.max(1, cw - margin * 2);
-  S.box = { x, y: -size * 0.6, t: 0, size };
+  S.box = at ? { x: at.x, y: at.y, t: 0, size } : { x, y: -size * 0.6, t: 0, size };
   return true;
 }
 
@@ -274,7 +276,9 @@ function burst(x, y, color) {
 // Jamming: the enemies spin and drift at random, never aim or fire, and
 // explode when two of them crash.
 function jamStep(step, env) {
-  const live = G.enemies.filter(e => e.active && !e.turncoat && e.type !== 'boss');
+  // free flight: only the planes on the screen (the others are far away)
+  const live = G.enemies.filter(e => e.active && !e.turncoat && e.type !== 'boss'
+    && (!env.free || (e.x > -20 && e.x < env.width + 20 && e.y > -20 && e.y < env.height + 20)));
   for (const e of live) {
     if (!e.mysJam) {
       e.mysJam = { vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.3) * 1.6, spin: Math.random() * 6, had: Number.isFinite(e.headingAngle), prev: e.headingAngle };
@@ -386,22 +390,33 @@ export function updateMystery(step, env) {
   S.updates = (S.updates || 0) + 1;
   S.lastPaused = !!env.paused;
   S.lastStep = step;
+  // Free flight (game.js env.free): the box and the item stay on the map and
+  // come toward the player (env.move); the plane opens the box by flying
+  // into it (it cannot aim at it any more); they go away after a while.
+  if (env.free) for (const list of [S.flares, S.sparks, S.bolts, S.pops]) env.shiftList(list);
   const b = S.box;
   if (b) {
     b.t += step;
-    b.y += SCROLL * step;   // the scenery's speed (the map coins' speed)
-    // like a map coin: it slides on down until it has left the screen
-    if (b.y > env.height + b.size) S.box = null;
+    if (env.free) {
+      env.move(b, step);
+      const p = env.player, reach = Math.max(24, env.playerSize * 0.38) + b.size * 0.6;
+      if (b.t > 30 * FPS) S.box = null;
+      else if ((b.x - p.x) ** 2 + (b.y - p.y) ** 2 <= reach * reach) openBox((env.roll || rollItem)());
+    } else {
+      b.y += SCROLL * step;   // the scenery's speed (the map coins' speed)
+      // like a map coin: it slides on down until it has left the screen
+      if (b.y > env.height + b.size) S.box = null;
+    }
   }
   const it = S.item;
   if (it) {
     it.t += step;
-    it.y += SCROLL * step;
+    if (env.free) env.move(it, step); else it.y += SCROLL * step;
     const p = env.player;
     const reach = Math.max(24, env.playerSize * 0.38) + it.size * 0.6;   // the coins' pick-up reach, a bit wider
     const dx = it.x - p.x, dy = it.y - p.y;
     if (it.t > 12 && dx * dx + dy * dy <= reach * reach) { S.item = null; collectItem(it.key); }
-    else if (it.y > env.height + it.size) S.item = null;   // missed: gone off the screen
+    else if (env.free ? it.t > 30 * FPS : it.y > env.height + it.size) S.item = null;   // missed: gone off the screen
   }
   const r = S.reveal;
   if (r) {

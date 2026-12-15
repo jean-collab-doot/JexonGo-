@@ -15,6 +15,7 @@ export const settings = {
   aimSens:  5,   // 1-10 how fast the aim follows the cursor / aim joystick (game.js)
   moveSens: 5,   // 1-10 how fast the plane moves (game.js)
   aimPadSide: 'right',   // phones / tablets: aim joystick 'right' or 'left' (game.js)
+  flightMode: 'free',    // 'free' (turn 360°) or 'straight' (the old mode), game.js
 };
 
 export function loadSettings() {
@@ -47,6 +48,14 @@ function _refresh() {
   }
   const musicVal = document.getElementById('sett-music-val');
   if (musicVal) musicVal.textContent = settings.music + '%';
+
+  const flight = document.getElementById('sett-flight');
+  if (flight) {
+    const free = settings.flightMode !== 'straight';
+    flight.textContent = free ? t('flightFree') : t('flightStraight');
+    flight.classList.toggle('sett-on', free);
+    flight.classList.toggle('sett-off', !free);
+  }
 
   const side = document.getElementById('sett-aim-side');
   if (side) side.textContent = settings.aimPadSide === 'left' ? t('sideLeft') : t('sideRight');
@@ -171,6 +180,11 @@ export function initSettings() {
     document.getElementById('sett-music-val').textContent = settings.music + '%';
     e.target.style.setProperty('--pct', settings.music + '%');
     _save(); _apply();
+  });
+  // PILOTAGE: free flight or the old straight mode (from the next game).
+  document.getElementById('sett-flight')?.addEventListener('click', () => {
+    settings.flightMode = settings.flightMode === 'straight' ? 'free' : 'straight';
+    _save(); _refresh();
   });
   // Aim joystick side (phones / tablets).
   document.getElementById('sett-aim-side')?.addEventListener('click', () => {

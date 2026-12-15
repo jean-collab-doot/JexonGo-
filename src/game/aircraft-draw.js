@@ -1,5 +1,5 @@
 // ── SPRITE-ONLY AIRCRAFT RENDERING ───────────────────────────────────────────
-import { drawFrame, shipSpriteKey } from './sprites.js';
+import { drawFrame, drawFrameCrisp, shipSpriteKey } from './sprites.js';
 import { isPhone, isTablet, isTouchMobile } from '../utils/device.js';
 
 const ENGINE_OFFSETS = {
@@ -104,6 +104,11 @@ export function drawAircraftSprite(ctx, aircraftId, cx, cy, frame, alpha = 1, ba
   ctx.restore();
 }
 
+// Free flight: the plane turned toward `heading`, crisp (no blur).
+export function drawAircraftCrisp(ctx, aircraftId, cx, cy, size, frame, alpha = 1, heading = 0, scaleX = 1, keyDir = '') {
+  drawFrameCrisp(ctx, shipSpriteKey(aircraftId, keyDir), frame, cx, cy, size, size, { rotate: heading, alpha, scaleX });
+}
+
 export function drawAircraftSpriteSized(ctx, aircraftId, cx, cy, size, frame, alpha = 1, bankAngle = 0, skinFilter = '', skin = undefined) {
   const key = shipSpriteKey(aircraftId, '', skin);
   ctx.save();
@@ -174,7 +179,7 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
     const drawEnemyFrame = () => drawFrame(
       ctx, enemy.bankSpriteKey, row + bankLevel, enemy.x, enemy.y, drawWidth, size,
       // Kamikazes bank while pointing their nose at the player.
-      { rotate: Math.PI + (enemy.kamikaze ? rotation : 0) });
+      { rotate: Math.PI + (enemy.kamikaze || enemy.fly ? rotation : 0) });
     if (enemy.spriteFilter) {
       ctx.save();
       ctx.filter = enemy.spriteFilter;

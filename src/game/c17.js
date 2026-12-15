@@ -52,25 +52,30 @@ export function updateC17(step, ms, env) {
     ev = 'arrive';
   }
   const { width: w, height: h } = env;
+  // free: free flight (game.js), in its own turned frame centred on the
+  // player { x, y, reach }: it holds just ahead of the player's nose.
+  const fr = env.free;
   C.size = Math.min(env.playerSize * 3.5, h * 0.46, w * 0.86);
-  C.holdY = Math.max(C.size * 0.5 + h * 0.05, h * 0.25);
+  C.holdY = fr ? fr.y - C.size * 0.5 - env.playerSize * 1.6 : Math.max(C.size * 0.5 + h * 0.05, h * 0.25);
+  const midX = fr ? fr.x : w / 2;
   C.t += step;
   C.loop += step;
   const sway = Math.sin(C.loop / 110) * w * 0.012, bob = Math.sin(C.loop / 80) * 3;
   const prevX = C.x;
   if (C.phase === 'enter') {
     const p = Math.min(1, C.t / ENTER);
-    const startY = h + C.size * 0.6;
-    C.x = w / 2 + C.side * Math.min(w * 0.34, C.size * 1.2) * (1 - smooth(p)) + sway * p;
+    const startY = fr ? fr.y + fr.reach + C.size * 0.6 : h + C.size * 0.6;
+    C.x = midX + C.side * Math.min(w * 0.34, C.size * 1.2) * (1 - smooth(p)) + sway * p;
     C.y = startY + (C.holdY - startY) * (1 - (1 - p) ** 2.4) + bob * p;
     C.vx = C.t <= step ? 0 : (C.x - prevX) / Math.max(step, 0.001);
     if (p >= 1) go('hold');
     return ev;
   }
-  C.x = w / 2 + sway;
+  C.x = midX + sway;
   if (C.phase === 'leave') {
     const p = Math.min(1, C.t / LEAVE);
-    C.y = C.fromY + (-C.size * 0.7 - C.fromY) * p * p * p;
+    const toY = fr ? fr.y - fr.reach - C.size * 0.7 : -C.size * 0.7;
+    C.y = C.fromY + (toY - C.fromY) * p * p * p;
     if (p >= 1) { C.phase = 'idle'; return 'gone'; }
     return '';
   }

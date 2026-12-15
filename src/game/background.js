@@ -44,13 +44,63 @@ export function initBackground(biome, levelNum) {
   _lastCanvasH = 0;
 }
 
+// ── Free flight (game/free-flight.js) ───────────────────────────────────────
+// The map is repeated in every direction, every other copy mirrored, so its
+// edges always meet themselves: no visible cut. Drawn at a whole-number
+// scale without smoothing (crisp pixels), from one cached copy.
+let _free = false;
+let _fx = 0, _fy = 0;
+let _freeTile = null;
+export function setBackgroundFree(on) { _free = !!on; _fx = 0; _fy = 0; }
+export function shiftBackground(dx, dy) { _fx += dx; _fy += dy; }
+
+function freeTile(img) {
+  if (_freeTile && _freeTile.img === img) return _freeTile;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d', { alpha: false });
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0);
+  _freeTile = { img, canvas: c };
+  return _freeTile;
+}
+
+function drawFreeBackground(ctx, canvas) {
+  const l = _layers[0];
+  const img = l && getImage(l.key);
+  if (!img || img.naturalWidth <= 0) return;
+  const tile = freeTile(img).canvas;
+  const s = Math.max(1, Math.round(canvas.width / img.naturalWidth));
+  const W = tile.width * s, H = tile.height * s;
+  const ox = Math.round(_fx), oy = Math.round(_fy);
+  const i0 = Math.floor(-ox / W), j0 = Math.floor(-oy / H);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  for (let j = j0; j * H + oy < canvas.height; j++) {
+    for (let i = i0; i * W + ox < canvas.width; i++) {
+      const x = i * W + ox, y = j * H + oy;
+      const fx = Math.abs(i) % 2 === 1, fy = Math.abs(j) % 2 === 1;
+      if (!fx && !fy) { ctx.drawImage(tile, x, y, W, H); continue; }
+      ctx.save();
+      ctx.translate(fx ? x + W : x, fy ? y + H : y);
+      ctx.scale(fx ? -1 : 1, fy ? -1 : 1);
+      ctx.drawImage(tile, 0, 0, W, H);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
 export function updateBackground(step = 1) {
+  if (_free) return;
   for (const l of _layers) {
     l.y += l.speed * step;
   }
 }
 
 export function drawBackground(ctx, canvas) {
+  if (_free) { drawFreeBackground(ctx, canvas); return; }
   const cw = canvas.width;
   const ch = canvas.height;
 

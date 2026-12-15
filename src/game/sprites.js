@@ -399,6 +399,43 @@ export function preloadSprite(key) {
  * @param {number}  [opts.rotate=0]
  * @param {number}  [opts.alpha=1]
  */
+// Crisp turned sprite (free flight: the player's plane turned in every
+// direction): the frame is first scaled once, smoothly, to its size on the
+// screen and kept; that copy is then turned without smoothing, so the pixel
+// art stays sharp instead of blurred. scaleX squeezes it (leaning in turns).
+const _crisp = new Map();
+const CRISP_MAX = 160;
+export function drawFrameCrisp(ctx, key, frame, cx, cy, w, h, { rotate = 0, alpha = 1, scaleX = 1 } = {}) {
+  const img = getImage(key);
+  if (!img) return;
+  const def = SPRITE_DEFS[key];
+  const cols = def.frameCols || def.frames || 1;
+  const rows = def.frameRows || 1;
+  const totalFrames = def.frames || (cols * rows);
+  const f = ((Math.floor(frame || 0) % totalFrames) + totalFrames) % totalFrames;
+  const W = Math.max(1, Math.round(w)), H = Math.max(1, Math.round(h));
+  const id = `${key}|${f}|${W}|${H}`;
+  let c = _crisp.get(id);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    drawFrame(g, key, f, W / 2, H / 2, W, H);
+    _crisp.set(id, c);
+    if (_crisp.size > CRISP_MAX) _crisp.delete(_crisp.keys().next().value);
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (alpha !== 1) ctx.globalAlpha *= alpha;
+  ctx.translate(Math.round(cx), Math.round(cy));
+  if (rotate) ctx.rotate(rotate);
+  if (scaleX !== 1) ctx.scale(scaleX, 1);
+  ctx.drawImage(c, -W / 2, -H / 2);
+  ctx.restore();
+}
+
 export function drawFrame(ctx, key, frame, cx, cy, w, h, { rotate = 0, alpha = 1 } = {}) {
   const img = getImage(key);
   if (!img) return;

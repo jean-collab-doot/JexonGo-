@@ -46,7 +46,8 @@ const HOMING_TURN_RATE = 0.12;
 const HOMING_LOST_FRAMES = 6;
 const HOMING_MAX_FRAMES = 300;
 
-export function updateMissiles(missiles, onHit, step = 1, findTarget = null, onLost = null) {
+// isGone(missile): free flight (game.js) culls by the distance to the player.
+export function updateMissiles(missiles, onHit, step = 1, findTarget = null, onLost = null, isGone = null) {
   for (let i = missiles.length - 1; i >= 0; i--) {
     const m = missiles[i];
     if (m.homing && findTarget) {
@@ -77,7 +78,7 @@ export function updateMissiles(missiles, onHit, step = 1, findTarget = null, onL
     m.y += m.vy * step;
     m.boltFrame = (m.boltFrame + BOLT_FRAME_RATE * step) % BOLT_FRAMES;
     if (onHit(m)) { missiles.splice(i, 1); continue; }
-    if (m.y < -80 || m.x < -100 || m.x > 4000) missiles.splice(i, 1);
+    if (isGone ? isGone(m) : (m.y < -80 || m.x < -100 || m.x > 4000)) missiles.splice(i, 1);
   }
 }
 

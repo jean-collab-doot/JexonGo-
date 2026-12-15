@@ -30,9 +30,20 @@ const DROP_HEIGHT_SCALE = 0.316;
 const EXPLOSION_WIDTH_SCALE = 0.263;
 const EXPLOSION_HEIGHT_SCALE = 0.289;
 
+// Free flight (game.js): { H, toScreen(x, y), move(o, step) }. The carrier
+// crosses in its own turned frame (H = its height, game.js draws it turned),
+// and the crate stays on the map and comes toward the player like a coin.
+let _free = null;
+const FREE_CRATE_LIFE = 32 * 60;
+
 function updateParachuteMotion(step, cw) {
   drop.fallTimer += step;
-  drop.y += (0.34 + Math.sin(drop.fallTimer * 0.035) * 0.035) * step;
+  if (_free) {
+    const o = { x: drop.baseX, y: drop.y };
+    _free.move(o, step);
+    drop.baseX = o.x;
+    drop.y = o.y;
+  } else drop.y += (0.34 + Math.sin(drop.fallTimer * 0.035) * 0.035) * step;
   // Drift is an offset around baseX so external pulls (C-130 magnet) that
   // move baseX persist instead of being overwritten every frame.
   drop.x = drop.baseX
@@ -149,8 +160,11 @@ export function initAirdrop(enabled, cw, ch) {
 // magnetRadius: when set (C-130's MAGNET ability), the revealed reward pulls
 // itself toward the player once it is within this many pixels, instead of
 // requiring the player to fly right up to it.
-export function updateAirdrop(step, cw, ch, magnetRadius = 0) {
+export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
   if (!drop) return;
+  _free = free;
+  const screenH = ch;
+  if (free) ch = free.H;   // the carrier's frame
   // The carrier keeps flying independently of the crate/reward sequence, so
   // even its tail must fully clear the top edge before it can be removed.
   if (drop.planeActive) {
@@ -204,13 +218,18 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0) {
     drop.x = drop.planeX;
     drop.baseX = drop.planeX;
     drop.y = ch * 0.02 + planeSize * RELEASE_CRATE_Y_OFFSET;
+    if (free) {
+      const p = free.toScreen(drop.x, drop.y);
+      drop.x = drop.baseX = p.x;
+      drop.y = p.y;
+    }
   } else if (drop.state === AIRDROP_STATE.DESCEND) {
     // A deployed parachute falls slowly and drifts smoothly with the air.
     updateParachuteMotion(step, cw);
     // Keep falling until the whole crate has left the bottom of the screen;
     // if the player never breaks it, the drop is simply lost.
     const crateHalfHeight = Math.min(460, cw * 1.08) * DROP_HEIGHT_SCALE / 2;
-    if (drop.y - crateHalfHeight > ch) {
+    if (free ? drop.timer > FREE_CRATE_LIFE : drop.y - crateHalfHeight > screenH) {
       drop.state = AIRDROP_STATE.DONE;
       drop.timer = 0;
       return;
@@ -247,7 +266,8 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0) {
     // The revealed item inherits the crate's exact descent speed and drift.
     updateParachuteMotion(step, cw);
     // Keep it inside the playable map until the player actually collects it.
-    drop.y = Math.min(drop.y, ch * 0.72);
+    if (!free) drop.y = Math.min(drop.y, ch * 0.72);
+    else if (drop.timer > FREE_CRATE_LIFE) { drop.state = AIRDROP_STATE.DONE; drop.timer = 0; return; }
     const player = G.player;
     if (player) {
       let dx = player.x - drop.x;
@@ -297,6 +317,12 @@ export function airdropCanWait() {
 // The carrier or the crate is there (or about to appear).
 export function airdropBusy() {
   return airdropOnScreen() || !!drop?.planeActive || (drop?.state === AIRDROP_STATE.IDLE && drop.planeSoundStarted);
+}
+
+// Where the crate or its reward is (free flight: arrow on the screen edge).
+export function airdropLootPos() {
+  if (!drop || ![AIRDROP_STATE.DESCEND, AIRDROP_STATE.LANDED, AIRDROP_STATE.OPEN, AIRDROP_STATE.PICKUP].includes(drop.state)) return null;
+  return { x: drop.x, y: drop.y };
 }
 
 export function hitAirdrop(missile) {

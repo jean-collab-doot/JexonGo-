@@ -564,6 +564,11 @@ function gustStrength() {
 }
 
 /** How hard the wind blows right now, 0 → 1 (gust peak), for the wind sound. */
+// Free flight: the lightning warning stays on its spot of the map.
+export function shiftWeather(dx, dy) {
+  if (fx?.warn) { fx.warn.x += dx; fx.warn.y += dy; }
+}
+
 export function windIntensity() {
   if (!fx) return 0;
   const cfg = GUST_CONFIG[fx.id];

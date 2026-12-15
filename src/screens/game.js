@@ -11,13 +11,13 @@ import { uiIcon } from '../utils/icons.js';
 import { drawWorldDim, withPlaneShadow, withEnemyOutline } from '../game/readability.js';
 import {
   resetFuel, fuelOn, fuelShare, fuelEmpty, burnFuel, hitFuel, refuelTo, drainForTest, leakForTest,
-  enemyDestroyed, updateAndDrawCans, fuelLeaking, repairLeak, setFuelShare,
+  enemyDestroyed, updateAndDrawCans, fuelLeaking, repairLeak, setFuelShare, fuelCans,
 } from '../game/fuel.js';
 import { RESPAWN_FUEL } from '../data/fuel.js';
 import { setFuelGauge, fuelPickupFx, resetFuelGauge } from './fuel-gauge.js';
 import {
   resetTanker, rollTanker, callTankerNow, tankerPhase, tankerOnScreen, tankerWaitLeft, updateTanker,
-  startRefuel, leaveTanker, holdPointFor, basketTouched, drawTanker, scheduleTanker,
+  startRefuel, leaveTanker, holdPointFor, basketTouched, drawTanker, scheduleTanker, basketOffset,
 } from '../game/tanker.js';
 import { setTankerBanner } from './tanker-ui.js';
 import {
@@ -54,7 +54,14 @@ import {
   drawEnemySprite,
   getEnemyDrawSize,
   getPlayerSize,
+  drawAircraftCrisp,
 } from '../game/aircraft-draw.js';
+import {
+  FREE_QUESTION_SPEED, FREE_MAP_PARALLAX, freeHeading, freeTurn, freeShift, freeVelocity, freeLag,
+  resetFree, steerFree, cameraFree, flyOnlyFree, shiftAll, escortAngle, setEscortAngle, toScreen, toFrame,
+  withFrame, onScreen, spawnAround, spawnAhead, moveLoot, placeFreeEnemies, updateFreeEnemies,
+  freeCanFire, noseOf, freeTarget, leadAngle, drawEdgeArrow, baseSpeed, angDiff, dirOf,
+} from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import { getLevel } from '../data/levels.js';
 import { SFX as SOUND } from '../audio/sound.js';
@@ -63,18 +70,20 @@ import { earnHalloweenSkin } from '../data/skins.js';
 import { showYellowLoader } from './new-player-intro.js';
 import { shouldShowIntroBriefing, showIntroBriefing } from './intro-briefing.js';
 import { SHOOTING_PLANS } from './shop.js';
-import { initBackground, updateBackground, drawBackground } from '../game/background.js';
-import { initClouds, updateClouds, drawClouds } from '../game/clouds.js';
-import { initWeatherFx, drawWeatherFx, windForce, windForceY, windIntensity } from '../game/weather-fx.js';
+import { initBackground, updateBackground, drawBackground, setBackgroundFree, shiftBackground } from '../game/background.js';
+import { initClouds, updateClouds, drawClouds, setCloudsFree, shiftClouds } from '../game/clouds.js';
+import { initWeatherFx, drawWeatherFx, windForce, windForceY, windIntensity, shiftWeather } from '../game/weather-fx.js';
 import { WEATHER_TYPES } from '../data/weather.js';
 import {
   initAirdrop, updateAirdrop, drawAirdrop, drawAirdropCarrier, handleAirdropPointer,
   rollAirdropForLevel, airdropCanWait, airdropBusy, hitAirdrop, airdropOnScreen, airdropTarget, openAirdrop,
+  airdropLootPos,
 } from '../game/airdrop.js';
 import {
   resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy,
   hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryWeaponOpenAll, mysteryShieldBlock, mysteryUseSecondChance,
   mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS, itemActive as mysteryItemActive,
+  mysteryLootPos,
 } from '../game/mystery.js';
 import { trackMission } from '../systems/daily.js';
 import { getPilotGrade } from '../data/pilots.js';
@@ -377,6 +386,8 @@ function turncoatSlotPos(slot) {
   const side = slot === 0 ? 0 : (slot % 2 ? -1 : 1);
   const x = G.player.x + side * rank * size * 1.45;
   const y = G.player.y - size * 2.7 + rank * size * 0.55;
+  // Free flight: the V is ahead of the plane's nose, wherever it points.
+  if (_free) return toScreen(x, y, G.player.x, G.player.y, freeHeading());
   return {
     x: Math.max(size * 0.6, Math.min(canvas.width - size * 0.6, x)),
     y: Math.max(size * 0.8, y),
@@ -411,7 +422,8 @@ function updateAndDrawTurncoat(e, frameMs) {
   e.bankVis = 0;
   const eased = turnT * turnT * (3 - 2 * turnT);
   const bank = Math.max(-0.35, Math.min(0.35, (e.x - prevX) * 0.05));
-  e.headingAngle = e.turncoatFromAngle + (Math.PI - e.turncoatFromAngle) * eased + bank;
+  const facing = Math.PI + (_free ? freeHeading() : 0);
+  e.headingAngle = e.turncoatFromAngle + angDiff(facing, e.turncoatFromAngle) * eased + bank;
   // Same animation frames as before (the path code no longer runs for it).
   if (e.pathType === 'interceptor' && !e.entryAnimationComplete) {
     e.entryAnimationComplete = true;
@@ -504,6 +516,16 @@ function burstActiveNow(now = performance.now()) {
 // active enemy is still ahead of them, so they cannot miss it.
 function nearestEnemyAheadOf(missile) {
   let best = null, bestD = Infinity;
+  if (_free) {   // in front of the missile's own flight
+    for (const e of G.enemies) {
+      if (!e.active || e.turncoat) continue;
+      const dx = e.x - missile.x, dy = e.y - missile.y;
+      if (dx * missile.vx + dy * missile.vy < 0) continue;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    return best ? { x: best.x, y: best.y } : null;
+  }
   for (const e of G.enemies) {
     if (!e.active || e.turncoat || e.y > missile.y + 20) continue;
     const dx = e.x - missile.x, dy = e.y - missile.y;
@@ -1305,6 +1327,11 @@ function releaseCorrectAnswerCoins() {
     const x = laneWidth * (lane + 1);
     // Separate coins from the same answer so each one is clearly collectible.
     spawnMapCoin(canvas.width, -45 - i * 72, x, 1);
+    // Free flight: just off the screen in front of the plane.
+    if (_free && _mapCoins.length) {
+      Object.assign(_mapCoins[_mapCoins.length - 1],
+        spawnAhead(canvas.width, canvas.height, G.player.x, G.player.y, 45 + i * 72, (x - canvas.width / 2) * 0.6));
+    }
   }
   _mapCoinsReleased += rewardCount;
 }
@@ -1334,7 +1361,11 @@ function updateAndDrawMapCoins(ctx, cw, ch, step, magnetRadius = 0) {
     if (full) coin.fade = (coin.fade || 0) + step;
     if (coin.fade >= MAP_COIN_FADE_FRAMES) { _mapCoins.splice(i, 1); continue; }
     coin.phase += 0.035 * step;
-    coin.y += 1.05 * step;
+    if (_free) {
+      coin.age = (coin.age || 0) + step;
+      freeLoot(coin, step, 30, 0.2, 1.2);
+      if (coin.age > 25 * 60) { _mapCoins.splice(i, 1); continue; }
+    } else coin.y += 1.05 * step;
     if (magnetRadius > 0) {
       const mdx = G.player.x - coin.x, mdy = G.player.y - coin.y;
       const dist = Math.hypot(mdx, mdy) || 1;
@@ -1368,7 +1399,7 @@ function updateAndDrawMapCoins(ctx, cw, ch, step, magnetRadius = 0) {
       awardGameplayCoins(coin.value);
       SFX.coinClaim?.();
       _mapCoins.splice(i, 1);
-    } else if (coin.y > ch + size) {
+    } else if (!_free && coin.y > ch + size) {
       _mapCoins.splice(i, 1);
     }
   }
@@ -1561,7 +1592,8 @@ function steerHomingMissile(m) {
   m.age = (m.age || 0) + _frameStep;
   if (_stealthActive || m.age > HOMING_MAX_AGE) return;
   const p = G.player;
-  if (m.y >= p.y - canvas.height * 0.32) return;   // committed to its line
+  if (_free ? Math.hypot(p.x - m.x, p.y - m.y) < canvas.height * 0.3
+    : m.y >= p.y - canvas.height * 0.32) return;   // committed to its line
   const heading = Math.atan2(m.vy, m.vx);
   let diff = Math.atan2(p.y - m.y, p.x - m.x) - heading;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -1573,9 +1605,15 @@ function steerHomingMissile(m) {
 }
 
 function pruneEnemies(limitY = Infinity) {
+  // Free flight: the planes leave by themselves (game/free-flight.js); the
+  // paratroopers left far behind go away.
+  const far = _free && canvas ? Math.hypot(canvas.width, canvas.height) * 1.5 : 0;
   for (let i = G.enemies.length - 1; i >= 0; i--) {
     const e = G.enemies[i];
-    if (!e.active || (e.type !== 'boss' && e.y >= limitY)) G.enemies.splice(i, 1);
+    const gone = _free
+      ? e.type === 'soldier' && Math.hypot(e.x - G.player.x, e.y - G.player.y) > far
+      : e.type !== 'boss' && e.y >= limitY;
+    if (!e.active || gone) G.enemies.splice(i, 1);
   }
 }
 
@@ -1748,6 +1786,185 @@ function _moveSpeed() {
     * _moveSensitivity;
 }
 
+// ── FREE FLIGHT (pilotage libre, game/free-flight.js) ──────────────────────
+// The plane always flies forward and turns left / right (arrows, A / D or
+// Q / D; on phones and tablets the two buttons #free-left / #free-right,
+// held down). The camera follows it. Not in the placement test, the new
+// players' first practice or co-op (shared screen positions): those keep the
+// straight mode, like RÉGLAGE > CONTRÔLES > PILOTAGE : TOUT DROIT.
+let _free = false;          // this game is flown freely
+let _freeWanted = true;     // the setting (read with the control sensitivity)
+let _freeBase = 1;          // frame step before the slow motion
+let _freeQ = 0;             // 0 -> 1 while a question waits (slow motion)
+let _freePanelH = 0;        // tallest question panel seen (the plane's resting spot)
+let _freeTipShown = false;
+let _freeAim = 0;           // direction of the shots being fired
+let _freeShotSpeed = 8;
+let _freeAirA = 0;          // direction the airdrop plane crosses the screen
+let _freeBtnTick = 0;
+const _freeBtn = { left: false, right: false };
+
+function freeInput() {
+  if (_tk.attached >= 0) return 0;   // held on the tanker's basket: straight on
+  const left = keys.ArrowLeft || keys.a || _freeBtn.left;
+  const right = keys.ArrowRight || keys.d || _freeBtn.right;
+  return (right ? 1 : 0) - (left ? 1 : 0);
+}
+
+// Where the plane rests on the screen: the middle of the sky above the
+// question panel (the tallest one seen, so it does not bob at every
+// question); lower on boss levels (the boss holds the top).
+function freeRest() {
+  const ch = canvas.height;
+  if (levelCfg?.isBossLevel) return { x: canvas.width / 2, y: ch * 0.66 };
+  const panel = _canvasQboxH();
+  if (panel > 0) _freePanelH = Math.max(_freePanelH, Math.min(ch * 0.6, panel));
+  const top = ch * 0.1;
+  const bottom = ch - Math.max(_freePanelH, getPlayerSize() * 0.8);
+  return { x: canvas.width / 2, y: Math.max(top + getPlayerSize(), (top + bottom) / 2) };
+}
+
+function freeSteer(input) {
+  const ability = activeAircraftAbility();
+  steerFree({
+    step: _frameStep, input,
+    turnMult: _moveSensitivity * Math.min(1.4, _turnRate()),
+    speedMult: (ability.moveSpeed || 1) * (aircraftTurboActive() ? SR71_TURBO_SPEED_MULT : 1),
+    playerSize: getPlayerSize(),
+    windX: _cutsceneActive ? 0 : windForce(),
+    windY: _cutsceneActive ? 0 : windForceY(),
+  });
+}
+
+// One frame of free flight: steer, move the camera, move the world.
+function freeFlightStep() {
+  const busy = _cutsceneActive || _playerDestroyed || _fuelCrash || _correctionWaiting;
+  freeSteer(busy ? 0 : freeInput());
+  if (_cutsceneActive) flyOnlyFree(_frameStep);
+  else {
+    const rest = freeRest();
+    cameraFree({ player: G.player, step: _frameStep, restX: rest.x, restY: rest.y });
+  }
+  const s = freeShift();
+  shiftBackground(s.x * FREE_MAP_PARALLAX, s.y * FREE_MAP_PARALLAX);
+  shiftClouds(s.x, s.y, canvas.width, canvas.height);
+  if (_cutsceneActive) return;
+  shiftWeather(s.x, s.y);
+  shiftAll(G.particles);
+  shiftAll(G.missiles);
+  shiftAll(G.enemyMissiles);
+  shiftAll(_leakDrops);
+  // First games: how to turn.
+  if (!_freeTipShown && calloutsOn()) {
+    _freeTipShown = true;
+    const seen = Number(load('freeFlightTipGames', 0)) || 0;
+    if (seen < 3) {
+      save('freeFlightTipGames', seen + 1);
+      const fr = getLang() === 'fr';
+      callout({
+        title: isTouchMobile() ? (fr ? 'GARDE UN BOUTON APPUYÉ POUR TOURNER' : 'HOLD A BUTTON TO TURN')
+          : (fr ? 'TOURNE AVEC ← → OU A / D' : 'TURN WITH ← → OR A / D'),
+        priority: 2,
+      });
+    }
+  }
+}
+
+// The countdown and the end of the level: the map keeps going by.
+function freeCountdownStep() {
+  const v = baseSpeed(getPlayerSize());
+  shiftBackground(0, v * FREE_MAP_PARALLAX);
+  shiftClouds(0, v, canvas.width, canvas.height);
+}
+
+// Loot coming toward the player (box, item, coin, can, crate).
+function freeLoot(o, step, size = 32, near = 0.25, far = 1.25) {
+  moveLoot(o, step, canvas.width, canvas.height, G.player, size, near, far);
+}
+
+// The shots go to the nearest enemy in front (60° cone), else the nearest,
+// leading its motion. Returns the direction (0 = up) or the heading.
+function freeAimFrom(x, y, speed, target = freeTarget(G.enemies, G.player)) {
+  return target ? leadAngle(x, y, target, speed) : freeHeading();
+}
+
+// Phone / tablet buttons ◀ ▶ (held down to turn).
+function bindFreeButton(id, side) {
+  const b = document.getElementById(id);
+  if (!b || b._freeBound) return;
+  b._freeBound = true;
+  const up = () => { _freeBtn[side] = false; b.classList.remove('is-down'); };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    _freeBtn[side] = true;
+    b.classList.add('is-down');
+    try { b.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
+  b.addEventListener('lostpointercapture', up);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+function updateFreeButtons() {
+  const show = _free && isTouchMobile() && !_cutsceneActive && !_correctionWaiting && !_playerDestroyed && !_levelEnding;
+  for (const [id, side] of [['free-left', 'left'], ['free-right', 'right']]) {
+    const b = document.getElementById(id);
+    if (!b) continue;
+    if (b.classList.contains('hidden') === show) b.classList.toggle('hidden', !show);
+    if (!show && _freeBtn[side]) { _freeBtn[side] = false; b.classList.remove('is-down'); }
+  }
+  if (show && ++_freeBtnTick % 6 === 1) placeFreeButtons();
+}
+
+// Each button sits above the question panel when the panel is under it
+// (they never cover the answers) and go back down once it is gone, but
+// never while held, so a thumb does not lose its button.
+const _freeBtnBottom = { left: 0, right: 0 };
+function placeFreeButtons() {
+  const host = document.getElementById('s-game');
+  const q = document.getElementById('question-box');
+  if (!host) return;
+  const hr = host.getBoundingClientRect();
+  const panelOn = q && !q.classList.contains('question-inactive') && !q.classList.contains('shooting-hidden')
+    && !q.classList.contains('correction-active') && q.style.visibility !== 'hidden';
+  const qr = panelOn ? q.getBoundingClientRect() : null;
+  for (const [id, side] of [['free-left', 'left'], ['free-right', 'right']]) {
+    const b = document.getElementById(id);
+    if (!b) continue;
+    let need = 0;
+    if (qr && qr.height > 0) {
+      const br = b.getBoundingClientRect();
+      if (br.right > qr.left && br.left < qr.right) need = hr.bottom - qr.top + 12;
+    }
+    // Held: never moves down under the thumb; free: back down at the bottom
+    // once the panel is gone.
+    const keep = b.classList.contains('is-down') ? _freeBtnBottom[side] : 0;
+    const next = Math.round(Math.min(hr.height * 0.62, Math.max(need, keep, 22)));
+    if (next !== _freeBtnBottom[side]) {
+      _freeBtnBottom[side] = next;
+      host.style.setProperty(side === 'left' ? '--free-l-bottom' : '--free-r-bottom', `${next}px`);
+    }
+  }
+}
+
+// Little arrows on the screen edge: the box, the crate, the cans, and the
+// nearest enemy when none is on the screen.
+function drawFreeArrows(now) {
+  const box = { left: 0, top: canvas.height * 0.08, right: canvas.width, bottom: canvas.height - (_canvasQboxH() || 0) };
+  const p = G.player;
+  const loot = _mysteryOn ? mysteryLootPos() : null;
+  if (loot) drawEdgeArrow(ctx, loot, p, box, '#ffb13b', now);
+  const crate = airdropLootPos();
+  if (crate) drawEdgeArrow(ctx, crate, p, box, '#7fe3ff', now);
+  if (fuelOn()) for (const c of fuelCans()) drawEdgeArrow(ctx, c, p, box, '#5ee87a', now);
+  const live = G.enemies.filter(e => e.active && !e.turncoat && !e.holdEntry);
+  if (live.length && !live.some(e => onScreen(e, canvas.width, canvas.height, -10))) {
+    const e = freeTarget(live, p);
+    if (e) drawEdgeArrow(ctx, e, p, box, '#ff4d4d', now);
+  }
+}
+
 // ── CONTROL SENSITIVITY (settings.js: RÉGLAGE > CONTRÔLES, 1-10, 5 = normal)
 // Read once per level from the saved settings.
 let _moveSensitivity = 1;   // plane speed: x0.6 (1) → x1 (5) → x1.5 (10)
@@ -1757,6 +1974,7 @@ function loadControlSensitivity() {
   try { saved = JSON.parse(localStorage.getItem('jexongo_settings') || '{}') || {}; } catch (_) {}
   const level = v => Math.max(1, Math.min(10, Number(v) || 5));
   _moveSensitivity = 0.5 + level(saved.moveSens) * 0.1;
+  _freeWanted = saved.flightMode !== 'straight';   // PILOTAGE : LIBRE (default) / TOUT DROIT
   _aimSensitivity  = level(saved.aimSens) / 5;
   // Phones / tablets: the aim joystick on the right (default) or the left.
   document.getElementById('aim-pad')?.classList.toggle('aim-pad-left', saved.aimPadSide === 'left');
@@ -1776,6 +1994,7 @@ let _aimCursor = null;        // computer: mouse position in canvas pixels (only
 let _aimPadTouch = null;      // touch id dragging the aim joystick
 
 function manualAimEnabled() {
+  if (_free) return false;   // free flight: the shots aim by themselves
   return !(activeAircraftAbility().homing || homingUpgradeOwned());
 }
 
@@ -2567,7 +2786,7 @@ function handBubble(kind) {
 
 function updateHandHelp(now) {
   const h = _hand;
-  if (!h) return;
+  if (!h || _free) return;   // free flight: its own tip (freeFlightStep)
   const ms = h.lastTs ? Math.min(250, now - h.lastTs) : 16;
   h.lastTs = now;
   const move = ctlMoveInput();
@@ -2653,6 +2872,17 @@ function aimAngleTo(dx, dy) {
 }
 
 function updateAim() {
+  // Free flight: no manual aim (the shots aim by themselves); the mystery
+  // box blowtorch and laser shoot along the plane's nose.
+  if (_free) {
+    _aimAngle = _aimTarget = freeHeading();
+    const pad = document.getElementById('aim-pad');
+    if (pad && !pad.classList.contains('hidden')) pad.classList.add('hidden');
+    if (canvas) canvas.classList.remove('aiming');
+    updateFreeButtons();
+    return;
+  }
+  updateFreeButtons();
   // Computer: only the mouse steers the shots. Its position across the
   // screen sets the angle (left edge = far left, middle = straight ahead,
   // right edge = far right), so moving the plane with the keys never
@@ -2692,6 +2922,7 @@ function updateAim() {
 
 // The extra angle every player shot gets (0 with homing weapons).
 function aimOffset() {
+  if (_free) return _freeAim;
   return manualAimEnabled() ? _aimAngle : 0;
 }
 
@@ -2893,6 +3124,7 @@ function canvasPointer(e) {
     return;
   }
 
+  if (_free) return;   // free flight: the ◀ ▶ buttons steer, not a finger on the map
   if (e.touches) {
     if (e.type === 'touchstart') {
       _jsOrigin  = { x, y };
@@ -3286,6 +3518,7 @@ function drawCountdownSafeFrame() {
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   updateBackground();
+  if (_free) freeCountdownStep();
   drawBackground(ctx, canvas);
   updateClouds(1, canvas.width, canvas.height);
   drawClouds(ctx);
@@ -3295,7 +3528,9 @@ function drawCountdownSafeFrame() {
   const plane = countdownPlanePosition();
   // Escort planes flying in once the count reached 0 (game/wingmen.js).
   if (activeShootingPlan()?.wingmen && wingmenIn()) drawEscorts(performance.now(), plane.x, plane.y, 1, 1);
-  withPlaneShadow(ctx, getPlayerSize(), () => drawAircraftSprite(ctx, G.activeAircraft, plane.x, plane.y, _shipFrame, 1, 0));
+  withPlaneShadow(ctx, getPlayerSize(), () => (_free
+    ? drawAircraftCrisp(ctx, G.activeAircraft, plane.x, plane.y, getPlayerSize(), _shipFrame, 1, freeHeading())
+    : drawAircraftSprite(ctx, G.activeAircraft, plane.x, plane.y, _shipFrame, 1, 0)));
   // Weather is visible from the very start, during the countdown too.
   drawWeatherLayer(1, null);
 }
@@ -3366,7 +3601,7 @@ function easeInOutCubic(t) {
 function startSmoothGameResume() {
   const now = performance.now();
   _resumeSlowStart = now;
-  _resumeSlowDuration = isTouchMobile() ? 520 : 1800;
+  _resumeSlowDuration = _free ? 450 : isTouchMobile() ? 520 : 1800;
   // No plane offset on resume: the aircraft stays exactly where it was.
   _resumePlaneStart = 0;
   _resumePlaneDuration = 0;
@@ -3412,6 +3647,13 @@ function isQuestionAwaitingAnswer() {
 }
 
 function countdownPlanePosition(now = performance.now()) {
+  const pos = countdownPlanePositionUp(now);
+  // Free flight: the end-of-level boost goes where the plane points.
+  if (_free && _finishPlaneAnim) return toScreen(pos.x, pos.y, _finishPlaneAnim.fromX, _finishPlaneAnim.fromY, freeHeading());
+  return pos;
+}
+
+function countdownPlanePositionUp(now) {
   const float = playerFloatOffset();
   if (_finishPlaneAnim) {
     const elapsed = Math.max(0, now - _finishPlaneAnim.start);
@@ -3477,7 +3719,15 @@ function frame(ts = 0) {
   const focusSlowdown = isTouchMobile() ? 0.42 : 0.92;
   const questionSpeedScale = 1 - _questionFocusBlend * focusSlowdown;
   const resumeScale = resumeSpeedScale(ts || performance.now());
-  _frameStep = (_frameStep * 0.65 + targetStep * 0.35) * resumeScale * questionSpeedScale * introSlowScale(frameMs);
+  if (_free) {
+    // Free flight: FREE_QUESTION_SPEED (30 %) while a question waits, back
+    // to full speed quickly once it is answered.
+    _freeBase = _freeBase * 0.65 + targetStep * 0.35;
+    _freeQ += (questionFocusTarget - _freeQ) * (1 - Math.exp(-frameMs / (questionFocusTarget ? 380 : 150)));
+    _frameStep = _freeBase * resumeScale * (1 - _freeQ * (1 - FREE_QUESTION_SPEED)) * introSlowScale(frameMs);
+  } else {
+    _frameStep = (_frameStep * 0.65 + targetStep * 0.35) * resumeScale * questionSpeedScale * introSlowScale(frameMs);
+  }
   _lastFrameTs = ts;
   tuneAdaptivePerformance(ts);
 
@@ -3500,6 +3750,9 @@ function frame(ts = 0) {
     shakeFrames--;
     if (shakeFrames <= 0) _softShakeAmp = 0;
   }
+
+  // ── Free flight: steer, camera, the world moves ────────────────────────
+  if (_free) freeFlightStep();
 
   // ── Background ─────────────────────────────────────────────────────────
   updateBackground(_frameStep);
@@ -3573,7 +3826,8 @@ function frame(ts = 0) {
       );
     } else {
       const plane = countdownPlanePosition(ts || performance.now());
-      drawAircraftSprite(ctx, G.activeAircraft, plane.x, plane.y, _shipFrame, 1, 0);
+      if (_free) drawAircraftCrisp(ctx, G.activeAircraft, plane.x, plane.y, getPlayerSize(), _shipFrame, 1, freeHeading());
+      else drawAircraftSprite(ctx, G.activeAircraft, plane.x, plane.y, _shipFrame, 1, 0);
     }
     drawWeatherLayer(_frameStep, null);
     if (shaking) ctx.restore();
@@ -3683,6 +3937,11 @@ function frame(ts = 0) {
       }
     }
 
+    // Free flight: they come from off the screen all around the player.
+    if (_free) placeFreeEnemies(spawned, {
+      cw: canvas.width, ch: canvas.height, player: G.player, size: getEnemyDrawSize,
+      speedK: 0.8 + 0.25 * Math.max(0.6, Math.min(1.8, levelCfg.enemySpeedMult ?? 1)),
+    });
     for (const e of spawned) {
       e.speed       *= levelCfg.enemySpeedMult * ENEMY_MOVEMENT_SPEED_SCALE
         * (isTouchMobile() ? TOUCH_ENEMY_SPEED_MULT * (e.type === 'fast' ? TOUCH_F5_EXTRA_SPEED : 1) : 1)
@@ -3708,9 +3967,25 @@ function frame(ts = 0) {
   // Level-based missile guidance strength and homing probability
   // ── Enemies ────────────────────────────────────────────────────────────
   if (tankerHold() || mysteryJamActive()) calmKamikazes(G.enemies);   // refuelling / radar jamming: no kamikaze charges the player
-  updateEnemies(G.enemies.filter(e => !e.turncoat && !e.mysJam), canvas.width, canvas.height, _frameStep,   // jammed: moved by game/mystery.js
-    activeAircraftAbility().jam ? enemySpeedMultFor : null,
-    _stealthActive || G.lives <= 0 || mysteryJamActive() ? null : G.player);
+  const movers = G.enemies.filter(e => !e.turncoat && !e.mysJam);   // jammed: moved by game/mystery.js
+  const enemyTarget = _stealthActive || G.lives <= 0 || mysteryJamActive() ? null : G.player;
+  const jamSlow = activeAircraftAbility().jam ? enemySpeedMultFor : null;
+  if (_free) {
+    updateFreeEnemies(movers.filter(e => e.fly), {
+      step: _frameStep, tick, cw: canvas.width, ch: canvas.height, player: G.player, playerSize: getPlayerSize(),
+      speedMultFn: jamSlow, target: enemyTarget, lockFrames: KAMIKAZE_LOCK_FRAMES,
+    });
+    // The paratroopers hang under their canopies: the map takes them
+    // slowly backward (not while they wait for a question).
+    const s = freeShift();
+    for (const e of movers) {
+      if (e.type !== 'soldier' || e.held) continue;
+      e.dropX += s.x * 0.3; e.laneX += s.x * 0.3; e.x += s.x * 0.3; e.y += s.y * 0.3;
+    }
+    updateEnemies(movers.filter(e => !e.fly), canvas.width, canvas.height, _frameStep, jamSlow, enemyTarget);
+  } else {
+    updateEnemies(movers, canvas.width, canvas.height, _frameStep, jamSlow, enemyTarget);
+  }
   // Draw regular enemies first and bosses last. Keep G.enemies untouched so
   // collision, targeting, and spawn logic retain their original data order.
   const layeredEnemies = [
@@ -3720,6 +3995,8 @@ function frame(ts = 0) {
   for (const e of layeredEnemies) {
     if (!e.active) continue;
     if (e.turncoat) { updateAndDrawTurncoat(e, frameMs); continue; }
+    // Free flight: a plane far off the screen is neither drawn nor fires.
+    if (_free && e.type !== 'boss' && !onScreen(e, canvas.width, canvas.height, getEnemyDrawSize(e) * 0.6)) continue;
 
     if (e.type === 'boss') {
       if (e.holdEntry) continue;   // not on screen yet (START / BOSS ALERT)
@@ -3889,7 +4166,8 @@ function frame(ts = 0) {
     } else {
       const fireTop = canvas.height * 0.08;
       const fireBot = Math.min(canvas.height * 0.78, G.player.y - 80);
-      const inFireZone = e.y > fireTop && e.y < fireBot;
+      const inFireZone = _free ? freeCanFire(e, canvas.width, canvas.height, G.player, getPlayerSize())
+        : e.y > fireTop && e.y < fireBot;
       if (guidedBreakActive() || aimLessonHoldsFire() || _levelEnding || tankerHold()) {
         // Beginner practice break after question 5, the two aiming lessons
         // and the end of the game (MISSION COMPLETE): enemies fly, none fires.
@@ -3905,7 +4183,8 @@ function frame(ts = 0) {
         const f14Firing = (e.f14CycleT || 0) < 180;
         if (e.laserCooldown <= 0 && inFireZone && f14Firing && !_stealthActive) {
           const laserSpeed = (isTouchMobile() ? 8.8 : 7.4) * MISSILE_SPEED_SCALE;
-          const laser = createMissile(e.x, e.y + getEnemyDrawSize(e) * 0.28, e.x, canvas.height + 100, laserSpeed, e.id, '#ff2020');
+          const g = enemyGun(e, 0.28), far = _free ? noseOf(e, getEnemyDrawSize(e), 20) : { x: e.x, y: canvas.height + 100 };
+          const laser = createMissile(g.x, g.y, far.x, far.y, laserSpeed, e.id, '#ff2020');
           laser.type = 'enemy-laser';
           G.enemyMissiles.push(laser);
           e.laserCooldown += 12;
@@ -3919,10 +4198,11 @@ function frame(ts = 0) {
           e.apacheGunCooldown -= _frameStep;
           if (e.apacheGunCooldown <= 0) {
             if (e.apacheBurstRemaining <= 0) e.apacheBurstRemaining = 7;
-            const muzzleX = e.x + (Math.random() - 0.5) * 10;
+            const gun = enemyGun(e, 0.24);
+            const muzzleX = gun.x + (Math.random() - 0.5) * 10;
             const aim = enemyAimTarget(e);
             const targetX = aim.x + (Math.random() - 0.5) * 26;
-            const bullet = createMissile(muzzleX, e.y + getEnemyDrawSize(e) * 0.24, targetX, aim.y, 8.5 * MISSILE_SPEED_SCALE, e.id, '#ffd34d');
+            const bullet = createMissile(muzzleX, gun.y, targetX, aim.y, 8.5 * MISSILE_SPEED_SCALE, e.id, '#ffd34d');
             bullet.type = 'enemy-machine-gun';
             G.enemyMissiles.push(bullet);
             SFX.missile('gun');
@@ -3941,10 +4221,10 @@ function frame(ts = 0) {
           if (e.homingLockT >= HOMING_LOCK_FRAMES) {
             e.homingLockT = null;
             if (inFireZone && !_stealthActive) {
-              const muzzleY = e.y + getEnemyDrawSize(e) * 0.30;
+              const gun = enemyGun(e, 0.30);
               const aim = enemyAimTarget(e);
               const speed = (isTouchMobile() ? 3.2 : 2.3) * MISSILE_SPEED_SCALE;
-              const em = createMissile(e.x, muzzleY, aim.x, aim.y, speed, e.id, '#ff3b30');
+              const em = createMissile(gun.x, gun.y, aim.x, aim.y, speed, e.id, '#ff3b30');
               em.type = 'enemy-homing';
               em.age = 0;
               G.enemyMissiles.push(em);
@@ -3966,11 +4246,12 @@ function frame(ts = 0) {
         // F-5s fire faster blue laser dots instead of red missiles.
         const isBlueDot = e.type === 'fast';
         const enemyMissileSpeed = (isTouchMobile() ? 3.8 : 2.5) * MISSILE_SPEED_SCALE * (isBlueDot ? 1.6 : 1);
-        const muzzleY = e.y + getEnemyDrawSize(e) * 0.30;
+        const gun = enemyGun(e, 0.30);
+        const muzzleY = gun.y;
         const aim = enemyAimTarget(e);
         for (let i = 0; i < burstCount; i++) {
           const spread = (i - (burstCount - 1) / 2) * 28;
-          const launchX = e.x + spread * 0.22;
+          const launchX = gun.x + spread * 0.22;
           const targetX = aim.x + spread;
           const em = createMissile(launchX, muzzleY, targetX, aim.y, enemyMissileSpeed, e.id, isBlueDot ? '#38bdf8' : '#ef4444');
           if (isBlueDot) em.type = 'enemy-blue-dot';
@@ -4040,6 +4321,13 @@ function frame(ts = 0) {
   // ── Player missiles — fixed path after launch ─────────────────────────────
   // ── Enemy missiles (with level-based guidance) ─────────────────────────
   updatePlayerAutoFire(ts || performance.now());
+  // Free flight: a new shot also has the plane's own speed (it flies on the
+  // map; the map moves with the camera).
+  if (_free) {
+    const v = freeVelocity();
+    for (const m of G.missiles) if (!m.onMap) { m.onMap = true; m.vx += v.x; m.vy += v.y; }
+  }
+  const freeReach = Math.hypot(canvas.width, canvas.height) * 0.9;
   updateMissiles(G.missiles, missile => {
     for (const enemy of G.enemies) {
       if (!enemy.active || enemy.turncoat) continue;
@@ -4086,7 +4374,8 @@ function frame(ts = 0) {
     ? m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : nearestEnemyAheadOf(m))
     : m => (m.allyHoming ? nearestEnemyTo(m.x, m.y) : null),
   // A homing missile with no aircraft left to chase blows itself up.
-  m => spawnMissileExplosion(G.particles, m.x, m.y, m.type || 'default', 10));
+  m => spawnMissileExplosion(G.particles, m.x, m.y, m.type || 'default', 10),
+  _free ? m => Math.hypot(m.x - G.player.x, m.y - G.player.y) > freeReach : null);
   drawMissiles(ctx, G.missiles, false);
 
   for (let i = G.enemyMissiles.length - 1; i >= 0; i--) {
@@ -4125,7 +4414,8 @@ function frame(ts = 0) {
       onEnemyMissileHit();
       break;
     }
-    if (m.y > canvas.height + 40 || m.y < -80 || m.x < -60 || m.x > canvas.width + 60) {
+    const out = _free ? 160 : 0;
+    if (m.y > canvas.height + 40 + out || m.y < -80 - out || m.x < -60 - out || m.x > canvas.width + 60 + out) {
       G.enemyMissiles.splice(i, 1); continue;
     }
     // Mystery box flares: a shot close to the plane is caught by a decoy.
@@ -4159,9 +4449,12 @@ function frame(ts = 0) {
   // It also switches off while the skill is paused and back on after.
   if (aircraftSkill()?.id === 'stealth') _stealthActive = aircraftSkillActive('stealth', ts || performance.now());
   const prevX = G.player.x;
-  updatePlayerMovement();
-  holdPlayerOnTanker();   // connected to the tanker: held under the basket
-  const _moveDelta = G.player.x - prevX;
+  if (!_free) {
+    updatePlayerMovement();
+    holdPlayerOnTanker();   // connected to the tanker: held under the basket
+  }
+  // Free flight: the turn drives the roll pictures (and the lean).
+  const _moveDelta = _free ? freeTurn() * 1.5 : G.player.x - prevX;
   SFX.engineThrottle(Math.abs(_moveDelta) / 5);   // revs up while moving (keys or touch)
   const _targetTilt = _moveDelta > 0.5 ? 0.349 : _moveDelta < -0.5 ? -0.349 : 0;
   _bankTilt += (_targetTilt - _bankTilt) * Math.min(1, 0.1 * _turnRate());
@@ -4206,7 +4499,7 @@ function frame(ts = 0) {
   // Render the parachute crate and its destruction effect behind the
   // player's aircraft (the A400M carrier is drawn last, above everything).
   updateAirdrop(c17OnScreen() && airdropCanWait() ? 0 : _frameStep, canvas.width, canvas.height,
-    activeAircraftAbility().magnet ? C130_MAGNET_RADIUS : 0);
+    activeAircraftAbility().magnet ? C130_MAGNET_RADIUS : 0, freeAirdropEnv());
   // Airdrop crate held the (extremely rare) nuke: launch the nuclear strike.
   if (G.airdropNukePending) {
     G.airdropNukePending = false;
@@ -4244,6 +4537,15 @@ function frame(ts = 0) {
   if (!_playerDestroyed && !_fuelCrash) {
     // The plane with its shadow below it (game/readability.js).
     withPlaneShadow(ctx, getPlayerSize(), () => {
+      if (_free) {
+        // Turned toward its heading, crisp; planes without roll pictures
+        // lean a little (narrower) in the turns.
+        const sz = getPlayerSize(), h = freeHeading();
+        if (showTurnRightRollArt) drawAircraftCrisp(ctx, G.activeAircraft, playerDrawX, playerDrawY, sz, _turnRightFrame, flashAlpha, h, 1, 'right');
+        else if (showTurnLeftRollArt) drawAircraftCrisp(ctx, G.activeAircraft, playerDrawX, playerDrawY, sz, _turnLeftFrame, flashAlpha, h, 1, 'left');
+        else drawAircraftCrisp(ctx, G.activeAircraft, playerDrawX, playerDrawY, sz, _shipFrame, flashAlpha, h, 1 - Math.abs(freeTurn()) * 0.16);
+        return;
+      }
       if (showTurnRightRollArt) {
         const sz = getPlayerSize();
         drawFrame(ctx, shipSpriteKey(G.activeAircraft, 'right'), _turnRightFrame, playerDrawX, playerDrawY, sz, sz, { alpha: flashAlpha });
@@ -4310,6 +4612,7 @@ function frame(ts = 0) {
   updateAim();
   if (!_playerDestroyed) drawAimLine(playerDrawX, playerDrawY);
   if (!_playerDestroyed && _introFly) drawIntroFlyArrow(playerDrawX, playerDrawY);
+  if (_free && !_playerDestroyed) drawFreeArrows(ts || performance.now());
   if (!_playerDestroyed && _ctl) drawCtlTutorial(playerDrawX, playerDrawY);
   if (_aimLesson) drawAimLessonTarget();
 
@@ -4323,7 +4626,16 @@ function frame(ts = 0) {
 
   // ── Tanker and A400M airdrop carrier: above everything, every plane ────
   drawTankerLayer();
-  drawAirdropCarrier(ctx, canvas.width, canvas.height);
+  if (_free) {
+    // The carrier crosses the screen in its own direction (_freeAirA).
+    const H = freeAirH();
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(_freeAirA);
+    ctx.translate(-canvas.width / 2, -H / 2);
+    drawAirdropCarrier(ctx, canvas.width, H);
+    ctx.restore();
+  } else drawAirdropCarrier(ctx, canvas.width, canvas.height);
 
   if (shaking) ctx.restore();
 
@@ -4486,10 +4798,15 @@ function sourceForShot(shot) {
   const mobileScale = isTouchMobile() ? 0.72 : 1;
   const sideOffset = wingmanSideOffset();
   if (shot.source === 'leftWingman') {
-    return wingmanPos(-1) || { x: G.player.x - sideOffset, y: wingmanY(G.player.y) };
+    return escortPos(-1) || { x: G.player.x - sideOffset, y: wingmanY(G.player.y) };
   }
   if (shot.source === 'rightWingman') {
-    return wingmanPos(1) || { x: G.player.x + sideOffset, y: wingmanY(G.player.y) };
+    return escortPos(1) || { x: G.player.x + sideOffset, y: wingmanY(G.player.y) };
+  }
+  // Free flight: the shot leaves the plane on the side of its target.
+  if (_free) {
+    return toScreen(G.player.x + (shot.x || 0) * mobileScale, G.player.y - 42 + (shot.y || 0) * mobileScale,
+      G.player.x, G.player.y, _freeAim);
   }
   return {
     x: G.player.x + (shot.x || 0) * mobileScale,
@@ -4497,19 +4814,49 @@ function sourceForShot(shot) {
   };
 }
 
+// Free flight: the airdrop carrier's frame (its height across the screen
+// in its direction), and the crate coming toward the player.
+function freeAirH() {
+  return Math.abs(canvas.width * Math.sin(_freeAirA)) + Math.abs(canvas.height * Math.cos(_freeAirA));
+}
+function freeAirdropEnv() {
+  if (!_free) return null;
+  const H = freeAirH();
+  return {
+    H,
+    toScreen: (x, y) => toScreen(x, y - H / 2 + canvas.height / 2, canvas.width / 2, canvas.height / 2, _freeAirA),
+    move: (o, step) => freeLoot(o, step, 50, 0.22, 1.2),
+  };
+}
+
 // Moves and draws the two escort planes beside the plane at (px, py).
+// Free flight: they fly in the plane's turned frame (freeLag).
 function drawEscorts(now, px, py, frameStep, alpha) {
   const size = Math.max(46, Math.round(getPlayerSize() * (isTouchMobile() ? 0.78 : 0.68)));
   updateWingmen({
     now, frameStep, size, width: canvas.width,
     slot: side => ({ x: px + side * wingmanSideOffset(), y: wingmanY(py) }),
   });
-  drawWingmen(ctx, { aircraftId: G.activeAircraft, size, frame: _shipFrame, alpha: alpha * 0.94 });
+  const draw = () => drawWingmen(ctx, { aircraftId: G.activeAircraft, size, frame: _shipFrame, alpha: alpha * 0.94 });
+  if (_free) withFrame(ctx, px, py, freeLag(), draw);
+  else draw();
+}
+// Where an escort plane is on the screen.
+function escortPos(side) {
+  const w = wingmanPos(side);
+  if (!w || !_free) return w;
+  return toScreen(w.x, w.y, G.player.x, G.player.y, freeLag());
 }
 
 // An escort plane's own aim: the nearest enemy ahead of it, the shot going on
 // past it. null when there is none (the shot then flies straight).
 function wingmanAimPoint(source) {
+  if (_free) {
+    const t = nearestEnemyTo(source.x, source.y);
+    if (!t) return null;
+    const a = leadAngle(source.x, source.y, t, _freeShotSpeed), far = Math.max(canvas.height * 1.4, 900);
+    return { x: source.x + Math.sin(a) * far, y: source.y - Math.cos(a) * far };
+  }
   let target = null, best = Infinity;
   for (const e of G.enemies) {
     if (!e.active || e.holdEntry || e.turncoat || e.y >= source.y) continue;
@@ -4560,6 +4907,12 @@ function firePlayerShootingPlan() {
   const weapon = ability.weapon ? null : activeWeapon();
   // F-22 PRECISION or the hangar UPGRADE "homing missile".
   const homing = Boolean(ability.homing) || homingUpgradeOwned();
+  // Free flight: every shot aims at the nearest enemy in front (else the
+  // nearest), ahead of its motion.
+  if (_free) {
+    _freeShotSpeed = weapon === 'laser' ? speed * 1.8 : ability.weapon === 'gau8' ? speed * 1.5 : weapon === 'machinegun' ? speed * 1.35 : speed;
+    _freeAim = freeAimFrom(G.player.x, G.player.y, _freeShotSpeed);
+  }
   for (const shot of aircraftShots) {
     const source = sourceForShot(shot);
     // Escort planes aim on their own, like small turrets (game/wingmen.js).
@@ -4660,7 +5013,9 @@ function updateAndDrawAirSupport(now) {
     if (target) {
       const speed = (isTouchMobile() ? 9.8 : 8.4) * MISSILE_SPEED_SCALE * 1.8;
       const noseY = s.y - s.size * 0.25;
-      const laser = createMissile(s.x, noseY, target.x, target.y, speed, null, '#ff8a1f', 1, false);
+      // (free flight: it flies in the plane's turned frame)
+      const from = _free ? toScreen(s.x, noseY, G.player.x, G.player.y, freeLag()) : { x: s.x, y: noseY };
+      const laser = createMissile(from.x, from.y, target.x, target.y, speed, null, '#ff8a1f', 1, false);
       laser.fromPlayer = true;
       laser.type = 'player-laser';
       pilotShot(laser);   // airdrop air support: counts for the shot coins
@@ -4670,6 +5025,11 @@ function updateAndDrawAirSupport(now) {
   }
 
   ctx.save();
+  if (_free) {
+    ctx.translate(G.player.x, G.player.y);
+    ctx.rotate(freeLag());
+    ctx.translate(-G.player.x, -G.player.y);
+  }
   ctx.globalAlpha = Math.max(0, alpha);
   const frame = Math.floor(now / 90) % 10;
   drawFrame(ctx, 'ship-b2', frame, s.x, s.y, s.size, s.size);
@@ -4931,7 +5291,21 @@ function coopMagnetCoin(coin, step, size) {
 
 // Who an enemy shoots at: the player, or the co-op teammate while it is still
 // flying (more often when the teammate is the closer one in x).
+// Where an enemy's guns are: under its nose (free flight: turned with it).
+function enemyGun(e, k) {
+  if (_free) return noseOf(e, getEnemyDrawSize(e), k);
+  return { x: e.x, y: e.y + getEnemyDrawSize(e) * k };
+}
+
 function enemyAimTarget(e) {
+  // Free flight: the shot flies on the map, the player flies on; the enemy
+  // aims ahead of the plane, sometimes not enough (then it misses behind).
+  if (_free) {
+    const v = freeVelocity(), p = G.player;
+    const t = Math.hypot(p.x - e.x, p.y - e.y) / (3.2 * MISSILE_SPEED_SCALE * (isTouchMobile() ? 1.2 : 1));
+    const lead = Math.min(t, 200) * (0.35 + Math.random() * 0.65);
+    return { x: p.x + v.x * lead, y: p.y + v.y * lead };
+  }
   const mate = _coop && _coop.seen && !_coop.down && !(_coop.mode === 'online' && _coop.left)
     && !(coopBotAbility()?.skill === 'stealth' && coopSkillActive()) ? _coop : null;
   if (!mate) return G.player;
@@ -5238,8 +5612,10 @@ function updateAndDrawCoop(now) {
 
 function fireAirdropXray() {
   if (!G.enemies.some(e => e.active)) return false;
-  const sourceX = G.player.x;
-  const sourceY = G.player.y - 42;
+  if (_free) _freeAim = freeAimFrom(G.player.x, G.player.y, (isTouchMobile() ? 11.2 : 9.6) * MISSILE_SPEED_SCALE);
+  const src = _free ? toScreen(G.player.x, G.player.y - 42, G.player.x, G.player.y, _freeAim) : null;
+  const sourceX = src ? src.x : G.player.x;
+  const sourceY = src ? src.y : G.player.y - 42;
   const reach = Math.max(canvas.height * 1.4, 900), aim = aimOffset();
   const missile = createMissile(
     sourceX, sourceY, sourceX + Math.sin(aim) * reach, sourceY - Math.cos(aim) * reach,
@@ -5263,6 +5639,13 @@ function fireAirdropMachineGun() {
     if (d < best) { best = d; target = e; }
   }
   if (!target) return false;
+  const speedMg = (isTouchMobile() ? 9.8 : 8.4) * MISSILE_SPEED_SCALE * 1.35;
+  if (_free) {
+    target = freeTarget(G.enemies, G.player);
+    if (!target) return false;
+    const a = leadAngle(G.player.x, G.player.y, target, speedMg), reach = Math.max(canvas.height * 1.4, 900);
+    target = { x: G.player.x + Math.sin(a) * reach, y: G.player.y - Math.cos(a) * reach };
+  }
   // Manual aim: along the dotted line instead of at the nearest enemy.
   if (manualAimEnabled()) {
     const reach = Math.max(canvas.height * 1.4, 900);
@@ -5405,7 +5788,10 @@ function mysteryEnv() {
   const ps = getPlayerSize(), sky = mysterySky();
   const k = canvas.height / Math.max(1, canvas.clientHeight || canvas.height);
   return {
-    width: canvas.width, height: canvas.height, ...sky, player: G.player, playerSize: ps, aimAngle: _aimAngle,
+    width: canvas.width, height: canvas.height, ...sky, player: G.player, playerSize: ps,
+    aimAngle: _free ? freeHeading() : _aimAngle,
+    // free flight: the box and its item come toward the player
+    free: _free, move: (o, step) => freeLoot(o, step, o.size || 32), shiftList: list => shiftAll(list),
     paused: answeringQuestion() || _correctionWaiting,
     hudX: 34 * k, hudY: 150 * k,
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
@@ -5438,13 +5824,17 @@ function maybeSpawnMystery() {
   const lesson = _introFly || _aimLesson || _ctl || (_guidedRun && _aimLessonShots < 2 && manualAimEnabled());
   if (_mysteryOwed <= 0 || lastQuestion || lesson || mysteryBusy() || tankerOnScreen() || c17OnScreen() || airdropOnScreen()) return;
   const sky = mysterySky();
-  if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize())) _mysteryOwed--;
+  if (spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize(), freeLootSpot())) _mysteryOwed--;
 }
 // Test version only: key B.
 function forceMysteryBox() {
   if (!_mysteryOn || mysteryBusy()) return;
   const sky = mysterySky();
-  spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize());
+  spawnMysteryBox(canvas.width, sky.skyTop, sky.skyBottom, mysteryBoxSize(), freeLootSpot());
+}
+// Free flight: a new box appears off the screen, most often ahead.
+function freeLootSpot() {
+  return _free ? spawnAround(canvas.width, canvas.height, G.player.x, G.player.y, mysteryBoxSize() * 1.5, 0.7) : null;
 }
 // The size of a map coin (32 / 48: whole pixel steps of the 32 px picture).
 function mysteryBoxSize() {
@@ -5929,7 +6319,9 @@ function onMissileHit(enemy, missile) {
     if (enemyDestroyed(enemy.x, enemy.y, { boss: enemy.type === 'boss' })) fuelCanTip();
     // Every aircraft destroyed by the player leaves a collectible coin at
     // its last position. The coin is awarded only if the player picks it up.
+    const coinsBefore = _mapCoins.length;
     spawnMapCoin(canvas.width, enemy.y, enemy.x, 1);
+    if (_free && _mapCoins.length > coinsBefore) Object.assign(_mapCoins[_mapCoins.length - 1], { x: enemy.x, y: enemy.y });
     shakeFrames  = 6;
     pruneEnemies(canvas.height + 80);
     // Boss killed → win the boss level immediately
@@ -7491,13 +7883,16 @@ function spawnLeakDrop() {
   const ps = getPlayerSize();
   const k = ps / 64;
   const side = Math.random() < 0.5 ? -1 : 1;
-  _leakDrops.push({
+  const drop = {
     x: G.player.x + side * ps * (0.06 + Math.random() * 0.14),
     y: G.player.y + ps * (0.02 + Math.random() * 0.12),
     vx: side * (0.004 + Math.random() * 0.018) * k,
     vy: (0.05 + Math.random() * 0.05) * k,
-    k, age: 0, big: Math.random() < 0.3,
-  });
+    k, age: 0, big: Math.random() < 0.3, a: 0,
+  };
+  // Free flight: they leave from behind the turned plane.
+  if (_free) Object.assign(drop, toScreen(drop.x, drop.y, G.player.x, G.player.y, freeHeading()), { a: freeHeading() });
+  _leakDrops.push(drop);
 }
 function updateAndDrawLeakDrops(frameMs) {
   if (!_leakDrops.length) return;
@@ -7508,12 +7903,14 @@ function updateAndDrawLeakDrops(frameMs) {
     d.age += ms;
     if (d.age >= LEAK_DROP_LIFE_MS || d.y > canvas.height + 20) return false;
     d.vy += 0.0011 * d.k * ms;          // gravity: it speeds up and stretches
-    d.x += d.vx * ms;
-    d.y += d.vy * ms;
+    d.lx = (d.lx || 0) + d.vx * ms;
+    d.ly = (d.ly || 0) + d.vy * ms;
     const t = d.age / LEAK_DROP_LIFE_MS;
     const w = Math.max(2, Math.round((d.big ? 3 : 2) * d.k));
     const len = Math.max(w + 2, Math.round(Math.min(9, 3 + d.vy * 10 / d.k) * d.k));
-    const x = Math.round(d.x - w / 2), y = Math.round(d.y);
+    // (free flight: the drop's own fall is turned with the plane)
+    const fall = d.a ? toScreen(d.x + d.lx, d.y + d.ly, d.x, d.y, d.a) : { x: d.x + d.lx, y: d.y + d.ly };
+    const x = Math.round(fall.x - w / 2), y = Math.round(fall.y);
     ctx.globalAlpha = t < 0.12 ? t / 0.12 : 1 - Math.max(0, (t - 0.55) / 0.45);
     ctx.fillStyle = '#5a3210';                       // the streak
     ctx.fillRect(x, y - len, w, len);
@@ -7566,6 +7963,7 @@ function updateAndDrawFuelCans(frameMs) {
     now: performance.now(), ms: frameMs, step: _frameStep, height: canvas.height,
     player: G.player, playerRadius: Math.max(24, getPlayerSize() * 0.38), size: mysteryBoxSize(),
     frozen: !planeFlying(), noPickup: !!_fuelCrash || _playerDestroyed,
+    move: _free ? (c, step) => freeLoot(c, step, mysteryBoxSize()) : null,
   });
   if (!picked) return;
   SFX.fuelPickup();
@@ -7610,6 +8008,7 @@ function c17Drops() {
   return (_endless ? _endless.wave >= 3 : !G.practiceMode && G.currentLevel >= 15) ? 2 : 1;
 }
 function c17Arrived() {
+  if (_free) setEscortAngle(freeHeading() + (Math.random() - 0.5) * 4.4);
   SFX.tankerArrive();
   if (calloutsOn()) callout({ title: getLang() === 'fr' ? 'C-17 ! VISE LES SOLDATS' : 'C-17! SHOOT THE SOLDIERS', priority: 2 });
 }
@@ -7623,19 +8022,30 @@ function updateAndDrawC17(frameMs) {
     flying: planeFlying() && !_fuelCrash, paused: waiting, drops: c17Drops(),
     clear: !tankerOnScreen() && !tankerHold() && !airdropBusy() && !mysteryBusy() && !mysteryJamActive() && !mysteryNoSpawn(),
     release: dropSoldier,
+    // free flight: in its own frame, centred on the player, turned toward escortAngle()
+    free: _free ? { x: G.player.x, y: G.player.y, reach: Math.hypot(canvas.width, canvas.height) * 0.6 } : null,
   });
   if (ev === 'arrive') c17Arrived();
   if (ev === 'gone') scheduleC17(C17_NEXT_MIN_MS + Math.random() * (C17_NEXT_MAX_MS - C17_NEXT_MIN_MS));
   // The soldiers hang in the air while a question waits.
   for (const e of G.enemies) if (e.type === 'soldier') e.held = waiting;
-  drawC17(ctx);
+  if (_free) withFrame(ctx, G.player.x, G.player.y, escortAngle(), () => drawC17(ctx));
+  else drawC17(ctx);
 }
 // Soldier i (right, middle, left) leaves the ramp for its own column.
 function dropSoldier(x, y, i) {
   if (i === 0) SFX.airdropRelease();
   const spread = Math.min(canvas.width * 0.31, 330);
+  let lane = canvas.width / 2 + (1 - i) * spread + (Math.random() - 0.5) * spread * 0.3;
+  // Free flight: from the C-17's turned frame to the screen.
+  if (_free) {
+    const a = escortAngle(), p = G.player;
+    const l = toScreen(p.x + (1 - i) * spread * 0.8, y, p.x, p.y, a);
+    ({ x, y } = toScreen(x, y, p.x, p.y, a));
+    lane = l.x;
+  }
   G.enemies.push(spawnEnemy(canvas.width, 'soldier', {
-    x, y, lane: canvas.width / 2 + (1 - i) * spread + (Math.random() - 0.5) * spread * 0.3,
+    x, y, lane,
     gunDelay: 80 + i * 55,   // one after the other, never all at once
   }));
 }
@@ -7644,7 +8054,10 @@ function fireSoldierGun(e) {
   if (answeringQuestion() || _correctionWaiting || _stealthActive || e.mysJam) return;
   e.gunCooldown -= _frameStep;
   if (e.gunCooldown > 0) return;
-  if (e.y > G.player.y - 80 || e.dropT < 60) { e.gunCooldown = 12; return; }
+  const tooClose = _free
+    ? !onScreen(e, canvas.width, canvas.height, -10) || Math.hypot(e.x - G.player.x, e.y - G.player.y) < getPlayerSize() * 1.4
+    : e.y > G.player.y - 80;
+  if (tooClose || e.dropT < 60) { e.gunCooldown = 12; return; }
   if (e.gunBurst <= 0) {
     e.gunBurst = gentleFx() ? 2 : 4;
     const aim = enemyAimTarget(e);
@@ -7709,14 +8122,43 @@ function tankerPartnerAbsent() {
 }
 function tankerPartnerReady() { return tankerPartnerAbsent() || !!_coop.tankerAttached; }
 
+// Free flight: the tanker flies in its own frame, turned toward
+// escortAngle() (it follows the player's heading slowly). It comes from a
+// random side, takes the lead and waits in front; while the player flies
+// straight behind it, it slows down a little until the basket is on the
+// plane's nose (_tkGap: how far the basket still is).
+let _tkGap = 0, _tkBasket = 0;
+function tankerFreeEnv(ms, qOpen) {
+  if (!_free) return null;
+  const ps = getPlayerSize(), p = G.player, a = escortAngle();
+  const h = freeHeading();
+  const noseS = { x: p.x + Math.sin(h) * ps * 0.42, y: p.y - Math.cos(h) * ps * 0.42 };
+  const nose = toFrame(noseS.x, noseS.y, p.x, p.y, a);
+  const phase = tankerPhase();
+  if (_tk.attached >= 0 || phase === 'refuel') _tkGap = 0;
+  else if (phase === 'wait') {
+    const aligned = Math.abs(angDiff(h, a)) < 0.3 && Math.abs(freeTurn()) < 0.35;
+    if (aligned && !qOpen) _tkGap -= ps * 0.7 * ms / 1000;
+    else if (!aligned) _tkGap += ps * 0.6 * ms / 1000;
+    _tkGap = Math.max(0, Math.min(ps * 2.6, _tkGap));
+  }
+  const off = basketOffset(_tkBasket);
+  return { cx: nose.x - off.x, cy: nose.y - _tkGap - off.y, y: p.y, reach: Math.hypot(canvas.width, canvas.height) * 0.6, nose };
+}
+
 function tankerArrived(sendNow = false) {
+  if (_free) {
+    setEscortAngle(freeHeading() + (Math.random() - 0.5) * 4.4);
+    _tkGap = getPlayerSize() * 2.6;
+    _tkBasket = Math.random() < 0.5 ? 0 : 1;
+  }
   if (!tankerOnScreen()) callTankerNow();
   SFX.tankerArrive();
   if (tankerIsOnlineHost()) { _tk.id += 1; if (sendNow) sendCoopStateNow(); }
 }
 
 function holdPlayerOnTanker() {
-  if (_tk.attached < 0 || !tankerOnScreen()) return;
+  if (_free || _tk.attached < 0 || !tankerOnScreen()) return;
   const p = holdPointFor(_tk.attached, getPlayerSize());
   G.player.x += (p.x - G.player.x) * 0.3;
   G.player.y += (p.y - G.player.y) * 0.3;
@@ -7757,19 +8199,20 @@ function updateAndDrawTanker(_frameMs, now) {
   _tkLastNow = now;
   const ps = getPlayerSize();
   const qOpen = tankerQuestionOpen();
+  const tkFree = tankerFreeEnv(frameMs, qOpen);
   const ev = updateTanker(frameMs, {
     flying: planeFlying() && !_fuelCrash && !c17OnScreen(), width: canvas.width, height: canvas.height, playerSize: ps, now,
-    paused: qOpen,
+    paused: qOpen, free: tkFree,
   });
   if (ev === 'arrive') tankerArrived(true);
   if (ev === 'missed' || ev === 'gone') { if (_tk.attached >= 0) tankerDetach(0); }
   const phase = tankerPhase();
-  const nose = { x: G.player.x, y: G.player.y - ps * 0.42 };
+  const nose = tkFree ? tkFree.nose : { x: G.player.x, y: G.player.y - ps * 0.42 };
   if (phase === 'wait') {
     if (_tk.attached < 0) {
       if (_tk.pause > 0) _tk.pause -= frameMs;
       else if (!_fuelCrash && !_playerDestroyed && !qOpen) {
-        const i = basketTouched(nose, ps, myBaskets());
+        const i = basketTouched(nose, ps, _free ? [_tkBasket] : myBaskets());
         if (i >= 0) {
           _tk.attached = i;
           _tk.mateWait = MATE_WAIT_MS;
@@ -7822,7 +8265,7 @@ function updateAndDrawTanker(_frameMs, now) {
   const partnerIdx = _coop?.mode === 'online' && _coop.tankerAttached ? (tankerIsGuest() ? 0 : 1) : -1;
   _tkDraw = {
     now, playerSize: ps, gentle: gentleFx(),
-    targets: after === 'wait' && _tk.attached < 0 ? myBaskets() : [],
+    targets: after === 'wait' && _tk.attached < 0 ? (_free ? [_tkBasket] : myBaskets()) : [],
     flowing: after === 'refuel' ? [_tk.attached, partnerIdx].filter(i => i >= 0) : [],
     arrowFrom: after === 'wait' && _tk.attached < 0 && !qOpen ? nose : null,
   };
@@ -7831,7 +8274,9 @@ function updateAndDrawTanker(_frameMs, now) {
 // Drawn at the end of the frame, above every plane (like the airdrop carrier).
 let _tkDraw = null;
 function drawTankerLayer() {
-  if (_tkDraw && tankerOnScreen()) drawTanker(ctx, _tkDraw);
+  if (!_tkDraw || !tankerOnScreen()) return;
+  if (_free) withFrame(ctx, G.player.x, G.player.y, escortAngle(), () => drawTanker(ctx, _tkDraw));
+  else drawTanker(ctx, _tkDraw);
 }
 
 // The plane falling: it spins and drops, with small explosions and smoke.
@@ -7848,7 +8293,7 @@ function drawFuelCrash(now) {
   }
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(t * 2.6);
+  ctx.rotate(t * 2.6 + (_free ? freeHeading() : 0));
   ctx.scale(1 - t * 0.35, 1 - t * 0.35);
   ctx.globalAlpha = 1 - t * 0.7;
   drawAircraftSprite(ctx, G.activeAircraft, 0, 0, _shipFrame, 1, 0);
@@ -7993,7 +8438,7 @@ function endLevel(won) {
     fromX: G.player.x,
     fromY: G.player.y,
     retreatY: Math.min(canvas.height + 20, G.player.y + Math.max(48, canvas.height * 0.12)),
-    exitY: -Math.max(180, canvas.height * 0.32),
+    exitY: _free ? G.player.y - Math.hypot(canvas.width, canvas.height) : -Math.max(180, canvas.height * 0.32),
     retreatDuration,
     boostDuration,
   };
@@ -8135,6 +8580,27 @@ function initSpeedLines(cw, ch) {
 
 function drawSpeedLines(ctx, cw, ch) {
   if (!_speedLines.length) return;
+  if (_free) {
+    // Free flight: the streaks run backward along the plane's heading.
+    const d = dirOf(freeHeading());
+    ctx.save();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.8;
+    ctx.globalAlpha = 0.08;
+    ctx.beginPath();
+    for (const l of _speedLines) {
+      l.x -= d.x * l.speed;
+      l.y -= d.y * l.speed;
+      if (l.x < -l.len) l.x += cw + l.len * 2; else if (l.x > cw + l.len) l.x -= cw + l.len * 2;
+      if (l.y < -l.len) l.y += ch + l.len * 2; else if (l.y > ch + l.len) l.y -= ch + l.len * 2;
+      ctx.moveTo(l.x, l.y);
+      ctx.lineTo(l.x + d.x * l.len, l.y + d.y * l.len);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.strokeStyle = '#ffffff';
   ctx.lineCap     = 'round';
@@ -8402,6 +8868,17 @@ export function initGame(levelNum, onComplete) {
   } else hideEndlessHud();
 
   loadControlSensitivity();
+  _free = _freeWanted && !_tutorialActive && !_guidedRun && !G.coopSession;
+  resetFree(_free);
+  setBackgroundFree(_free);
+  setCloudsFree(_free);
+  _freeBase = 1; _freeQ = 0; _freePanelH = 0; _freeTipShown = false;
+  _freeAirA = Math.random() * Math.PI * 2;
+  _freeBtn.left = _freeBtn.right = false;
+  _freeBtnBottom.left = _freeBtnBottom.right = 0;
+  bindFreeButton('free-left', 'left');
+  bindFreeButton('free-right', 'right');
+  document.getElementById('s-game')?.classList.toggle('free-flight', _free && isTouchMobile());
   _aimAngle = _aimTarget = 0;
   _aimCursor = null;
   _aimPadTouch = null;
