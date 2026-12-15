@@ -200,6 +200,13 @@ function passPoint(player, size, side) {
   const off = size * (1.2 + Math.random() * 2.2) * side;
   return { x: player.x + r.x * off, y: player.y + r.y * off };
 }
+// A course of its own (0 = up) from (x, y), at `speed` px per step, that
+// crosses the screen near the player (the C-17s, game/c17.js). It never
+// changes after: the plane does not follow the player.
+export function crossCourse(x, y, player, size, speed) {
+  const t = passPoint(player, size, Math.random() < 0.5 ? -1 : 1);
+  return courseTo(x, y, t.x, t.y, speed);
+}
 
 // New enemies of one spawn: placed off the screen around the player.
 // env: { cw, ch, player, size(e), speedK }
@@ -516,13 +523,43 @@ export function leadAngle(sx, sy, e, speed) {
 }
 
 // ── Little arrows on the screen edge toward things off the screen ─────────
-export function drawEdgeArrow(ctx, o, player, box, color, now) {
+// A marker: the same arrow as the enemy's, and behind it a circle of the
+// item's colour with the item's own animated picture (drawIcon(ctx, x, y,
+// size) draws it centred). Nothing when the thing is on the screen.
+export function drawEdgeMarker(ctx, o, player, box, color, now, drawIcon) {
   if (o.x > box.left && o.x < box.right && o.y > box.top && o.y < box.bottom) return;
   const dx = o.x - player.x, dy = o.y - player.y;
   const d = Math.hypot(dx, dy) || 1;
   const ux = dx / d, uy = dy / d;
+  const r = isTouchMobile() ? 15 : 20;            // the circle's radius
   const t = edgeDist(player.x - box.left, player.y - box.top, ux, uy, box.right - box.left, box.bottom - box.top);
-  const x = player.x + ux * Math.max(0, t - 18), y = player.y + uy * Math.max(0, t - 18);
+  const back = r + 16;                            // room for the arrow beyond the circle
+  const cx = Math.round(player.x + ux * Math.max(0, t - back)), cy = Math.round(player.y + uy * Math.max(0, t - back));
+  ctx.save();
+  ctx.globalAlpha = 0.85 + 0.15 * Math.sin(now / 160);
+  ctx.fillStyle = 'rgba(10, 16, 40, .72)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, r - 1.5, 0, Math.PI * 2); ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  if (drawIcon) drawIcon(ctx, cx, cy, Math.round(r * 1.5));
+  ctx.restore();
+  // The arrow, just beyond the circle, pointing at the thing.
+  drawEdgeArrow(ctx, { x: cx + ux, y: cy + uy }, { x: cx, y: cy }, box, color, now, r + 9);
+}
+
+export function drawEdgeArrow(ctx, o, player, box, color, now, at = 0) {
+  if (!at && o.x > box.left && o.x < box.right && o.y > box.top && o.y < box.bottom) return;
+  const dx = o.x - player.x, dy = o.y - player.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d, uy = dy / d;
+  let x, y;
+  if (at) { x = player.x + ux * at; y = player.y + uy * at; }   // fixed distance from a marker's circle
+  else {
+    const t = edgeDist(player.x - box.left, player.y - box.top, ux, uy, box.right - box.left, box.bottom - box.top);
+    x = player.x + ux * Math.max(0, t - 18); y = player.y + uy * Math.max(0, t - 18);
+  }
   const s = isTouchMobile() ? 9 : 12;
   const a = Math.atan2(uy, ux);
   ctx.save();

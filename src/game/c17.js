@@ -117,3 +117,72 @@ export function drawC17(ctx) {
   else { key = 'c17-fly'; frame = f < 9 ? 20 + f : loop; }
   drawFrame(ctx, key, frame, C.x, C.y, C.size, C.size);
 }
+
+// ── Free flight: several C-17s, each on its own course ─────────────────────
+// In free flight the C-17s do not follow the player: each one flies its own
+// straight course over the map (it keeps its place in the world, like the
+// items), opens its door once it is on the screen and drops its soldiers,
+// three per jump (the pictures show three), until its count (3 to 12) is
+// out; then it closes the door and flies on until it is far away.
+// Several can be in the sky at once (game.js decides when one comes).
+const FC = [];
+export const freeC17s = () => FC;
+export function resetFreeC17() { FC.length = 0; }
+// at: { x, y, h } (h: its course, 0 = up), size in px, soldiers: 3 to 12.
+export function spawnFreeC17(at, size, soldiers) {
+  FC.push({ x: at.x, y: at.y, h: at.h, size, left: soldiers, phase: 'cruise', t: 0, loop: 0, onT: 0, seen: false, done: false });
+}
+// env: { cw, ch, shift: { x, y } (the world's move), speed (px per step),
+//        paused (a question waits: no new jump), release(x, y, i, k, h) }
+export function updateFreeC17s(step, env) {
+  const { cw, ch } = env;
+  const far = Math.hypot(cw, ch) * 1.6;
+  for (let n = FC.length - 1; n >= 0; n--) {
+    const c = FC[n];
+    c.x += env.shift.x + Math.sin(c.h) * env.speed * step;
+    c.y += env.shift.y - Math.cos(c.h) * env.speed * step;
+    c.t += step; c.loop += step;
+    const m = c.size * 0.25;
+    const vis = c.x > m && c.x < cw - m && c.y > m && c.y < ch - m;
+    if (vis) { c.seen = true; c.onT += step; }
+    const over = c.t >= FRAME * 10;
+    const next = phase => { c.phase = phase; c.t = 0; };
+    if (c.phase === 'cruise') { if (!c.done && c.onT > 45 && !env.paused) next('open'); }
+    else if (c.phase === 'open') { if (over) next('run'); }
+    else if (c.phase === 'run') { if (over) next('jump'); }
+    else if (c.phase === 'jump') {
+      if (over) {
+        const k = c.size / 256, cs = Math.cos(c.h), sn = Math.sin(c.h);
+        const n3 = Math.min(3, c.left);
+        for (let i = 0; i < n3; i++) {
+          const lx = (CHUTES[i].x - 128) * k, ly = (CHUTES[i].y - 128) * k;
+          env.release(c.x + lx * cs - ly * sn, c.y + lx * sn + ly * cs, i, k, c.h);
+        }
+        c.left -= n3;
+        next(c.left > 0 ? 'between' : 'stay');
+      }
+    } else if (c.phase === 'between') { if (c.t >= 40 && !env.paused) next('run'); }
+    else if (c.phase === 'stay') { if (c.t >= STAY) next('close'); }
+    else if (c.phase === 'close') { if (over) { c.done = true; next('cruise'); } }
+    // Gone once it has flown far from the screen (or never came on it).
+    const dx = c.x - cw / 2, dy = c.y - ch / 2;
+    if ((c.seen && !vis && Math.hypot(dx, dy) > far) || (!c.seen && c.loop > 25 * 60)) FC.splice(n, 1);
+  }
+}
+export function drawFreeC17s(ctx) {
+  for (const c of FC) {
+    const f = Math.min(9, Math.floor(c.t / FRAME));
+    const loop = 28 + Math.floor(c.loop / FRAME) % 2;
+    let key = 'c17-drop', frame = 9;
+    if (c.phase === 'cruise') { key = 'c17-fly'; frame = loop; }
+    else if (c.phase === 'open') frame = f;
+    else if (c.phase === 'run') frame = 10 + f;
+    else if (c.phase === 'jump') frame = 20 + f;
+    else if (c.phase === 'close') frame = 30 + f;
+    drawFrame(ctx, key, frame, c.x, c.y, c.size, c.size, { rotate: c.h });
+  }
+}
+// Its picture in an off-screen marker.
+export function drawC17Icon(ctx, x, y, size, c) {
+  drawFrame(ctx, 'c17-fly', 28 + Math.floor((c?.loop || 0) / FRAME) % 2, x, y, size * 1.3, size * 1.3);
+}

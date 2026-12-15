@@ -143,6 +143,13 @@ export function enemyDestroyed(x, y, { boss = false } = {}) {
 // map; it goes away after CAN_FREE_LIFE steps seen on the screen (c.onT).
 const CAN_FREE_LIFE = 25 * 60;
 export const fuelCans = () => S.cans;
+// The turning can in an off-screen marker (free flight, game.js).
+export function drawCanIcon(ctx, x, y, size, now) {
+  const img = canImage();
+  if (!img.complete || !img.naturalWidth) return;
+  const f = Math.floor(now / CAN_FRAME_MS) % CAN_FRAMES;
+  ctx.drawImage(img, f * CAN_PX, 0, CAN_PX, CAN_PX, Math.round(x - size / 2), Math.round(y - size / 2), size, size);
+}
 export function updateAndDrawCans(ctx, { now, ms, step, height, player, playerRadius, size = 32, frozen = false, noPickup = false, move = null }) {
   if (!S.on || !S.cans.length) return null;
   const img = canImage();

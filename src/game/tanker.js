@@ -68,6 +68,15 @@ export function callTankerNow() {
 }
 
 export const tankerPhase = () => T.phase;
+// Its centre (free flight: in its own turned frame) and its picture with
+// the hoses, for the off-screen marker (game.js).
+export const tankerCenter = () => ({ x: T.x, y: T.y });
+export function drawTankerIcon(ctx, x, y, size, now) {
+  const img = picture();
+  if (!img.complete || !img.naturalWidth) return;
+  const f = hoseFrame(now), s = size * 1.3;
+  ctx.drawImage(img, (f % COLS) * PIC_W, Math.floor(f / COLS) * PIC_H, PIC_W, PIC_H, Math.round(x - s / 2), Math.round(y - s / 2), s, s * PIC_H / PIC_W);
+}
 export const tankerOnScreen = () => ['enter', 'wait', 'refuel', 'leave'].includes(T.phase);
 export const tankerWaiting = () => T.phase === 'wait';
 export const tankerWaitLeft = () => T.waitLeft;

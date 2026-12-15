@@ -11,18 +11,20 @@ import { uiIcon } from '../utils/icons.js';
 import { drawWorldDim, withPlaneShadow, withEnemyOutline } from '../game/readability.js';
 import {
   resetFuel, fuelOn, fuelShare, fuelEmpty, burnFuel, hitFuel, refuelTo, drainForTest, leakForTest,
-  enemyDestroyed, updateAndDrawCans, fuelLeaking, repairLeak, setFuelShare, fuelCans,
+  enemyDestroyed, updateAndDrawCans, fuelLeaking, repairLeak, setFuelShare, fuelCans, drawCanIcon,
 } from '../game/fuel.js';
 import { RESPAWN_FUEL } from '../data/fuel.js';
 import { setFuelGauge, fuelPickupFx, resetFuelGauge } from './fuel-gauge.js';
 import {
   resetTanker, rollTanker, callTankerNow, tankerPhase, tankerOnScreen, tankerWaitLeft, updateTanker,
   startRefuel, leaveTanker, holdPointFor, basketTouched, drawTanker, scheduleTanker, basketOffset,
+  tankerCenter, drawTankerIcon,
 } from '../game/tanker.js';
 import { setTankerBanner } from './tanker-ui.js';
 import {
   resetC17, scheduleC17, scheduleFirstC17, hurryC17, c17OnScreen, callC17Now, updateC17, drawC17,
   C17_NEXT_MIN_MS, C17_NEXT_MAX_MS,
+  freeC17s, resetFreeC17, spawnFreeC17, updateFreeC17s, drawFreeC17s, drawC17Icon,
 } from '../game/c17.js';
 import { coopRole } from '../online/coop-realtime.js';
 import { $, showScreen } from '../utils/dom.js';
@@ -61,6 +63,7 @@ import {
   resetFree, steerFree, cameraFree, flyOnlyFree, shiftAll, escortAngle, setEscortAngle, toScreen, toFrame,
   withFrame, onScreen, spawnAround, spawnAhead, moveLoot, placeFreeEnemies, updateFreeEnemies,
   freeCanFire, noseOf, freeTarget, leadAngle, drawEdgeArrow, baseSpeed, angDiff, dirOf,
+  crossCourse, drawEdgeMarker,
 } from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import { loadMap25d } from '../game/map25d.js';
@@ -78,13 +81,13 @@ import { WEATHER_TYPES } from '../data/weather.js';
 import {
   initAirdrop, updateAirdrop, drawAirdrop, drawAirdropCarrier, handleAirdropPointer,
   rollAirdropForLevel, airdropCanWait, airdropBusy, hitAirdrop, airdropOnScreen, airdropTarget, openAirdrop,
-  airdropLootPos,
+  airdropLootPos, airdropCarrierPos, drawCarrierIcon, drawCrateIcon,
 } from '../game/airdrop.js';
 import {
   resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy,
   hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryWeaponOpenAll, mysteryShieldBlock, mysteryUseSecondChance,
   mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS, itemActive as mysteryItemActive,
-  mysteryLootPos,
+  mysteryLootPos, mysteryLootKind, drawLootIcon,
 } from '../game/mystery.js';
 import { trackMission } from '../systems/daily.js';
 import { getPilotGrade } from '../data/pilots.js';
@@ -1607,7 +1610,7 @@ function steerHomingMissile(m) {
 function pruneEnemies(limitY = Infinity) {
   // Free flight: the planes leave by themselves (game/free-flight.js); the
   // paratroopers left far behind go away.
-  const far = _free && canvas ? Math.hypot(canvas.width, canvas.height) * 1.5 : 0;
+  const far = _free && canvas ? Math.hypot(canvas.width, canvas.height) * 3 : 0;
   for (let i = G.enemies.length - 1; i >= 0; i--) {
     const e = G.enemies[i];
     const gone = _free
@@ -1945,21 +1948,41 @@ function drawWingWind(px, py) {
   ctx.restore();
 }
 
-// Little arrows on the screen edge: the box, the crate, the cans, and the
-// nearest enemy when none is on the screen.
+// Markers on the screen edge toward what is off the screen: an arrow and a
+// circle of its own colour with its animated picture (game/free-flight.js
+// drawEdgeMarker). Items: the box, the item out of a box, the cans, the
+// airdrop crate. Big planes: the C-17s, the A400M, the tanker, the boss.
+// The C-17's soldiers (the 4 nearest). No marker for the small enemy planes
+// nor for the coins.
+const MARK = {
+  box: '#ffb13b', item: '#ff5fa2', can: '#5ee87a', crate: '#b98cff',
+  c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', boss: '#ff3b6b', soldier: '#ff7a3d',
+};
 function drawFreeArrows(now) {
   const box = { left: 0, top: canvas.height * 0.08, right: canvas.width, bottom: canvas.height - (_canvasQboxH() || 0) };
   const p = G.player;
-  const loot = _mysteryOn ? mysteryLootPos() : null;
-  if (loot) drawEdgeArrow(ctx, loot, p, box, '#ffb13b', now);
-  const crate = airdropLootPos();
-  if (crate) drawEdgeArrow(ctx, crate, p, box, '#7fe3ff', now);
-  if (fuelOn()) for (const c of fuelCans()) drawEdgeArrow(ctx, c, p, box, '#5ee87a', now);
-  const live = G.enemies.filter(e => e.active && !e.turncoat && !e.holdEntry);
-  if (live.length && !live.some(e => onScreen(e, canvas.width, canvas.height, -10))) {
-    const e = freeTarget(live, p);
-    if (e) drawEdgeArrow(ctx, e, p, box, '#ff4d4d', now);
+  const mark = (o, color, icon) => drawEdgeMarker(ctx, o, p, box, color, now, icon);
+  // The C-17's soldiers: the nearest ones only.
+  const soldiers = G.enemies
+    .filter(e => e.active && e.type === 'soldier' && !onScreen(e, canvas.width, canvas.height, -10))
+    .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
+    .slice(0, 4);
+  for (const e of soldiers) mark(e, MARK.soldier, (c, x, y, s) => drawFrame(c, 'enemy-soldier', Math.floor(now / 120) % 6, x, y, s * 1.2, s * 1.2));
+  for (const c17 of freeC17s()) mark(c17, MARK.c17, (c, x, y, s) => drawC17Icon(c, x, y, s, c17));
+  const boss = G.enemies.find(e => e.active && e.type === 'boss' && !e.holdEntry);
+  if (boss) mark(boss, MARK.boss, (c, x, y, s) => drawFrame(c, boss.spriteKey || 'enemy-boss-new', 0, x, y, s * 1.3, s * 1.3));
+  if (fuelOn() && tankerOnScreen()) {
+    const t = tankerCenter();
+    mark(toScreen(t.x, t.y, p.x, p.y, escortAngle()), MARK.tanker, (c, x, y, s) => drawTankerIcon(c, x, y, s, now));
   }
+  const carrier = airdropCarrierPos();
+  const air = carrier && freeAirdropEnv();
+  if (air) mark(air.toScreen(carrier.x, carrier.y), MARK.a400m, drawCarrierIcon);
+  const crate = airdropLootPos();
+  if (crate) mark(crate, MARK.crate, drawCrateIcon);
+  if (fuelOn()) for (const can of fuelCans()) mark(can, MARK.can, (c, x, y, s) => drawCanIcon(c, x, y, s, now));
+  const loot = _mysteryOn ? mysteryLootPos() : null;
+  if (loot) mark(loot, mysteryLootKind() === 'item' ? MARK.item : MARK.box, drawLootIcon);
 }
 
 // ── CONTROL SENSITIVITY (settings.js: RÉGLAGE > CONTRÔLES, 1-10, 5 = normal)
@@ -3168,7 +3191,8 @@ function onKeyDown(e) {
   // Test version only (not jexongo.app): C + X brings the C-17 now.
   if (_gameCheatHeld(['c', 'x']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
     _gameCT.delete('c'); _gameCT.delete('x');
-    if (_c17On && !c17OnScreen()) { callC17Now(c17Drops()); c17Arrived(); }
+    if (_c17On && _free) spawnOneFreeC17();
+    else if (_c17On && !c17OnScreen()) { callC17Now(c17Drops()); c17Arrived(); }
   }
   // Test version only (not jexongo.app): E + S empties the fuel tank (3 %).
   if (_gameCheatHeld(['e', 's']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
@@ -4116,12 +4140,12 @@ function frame(ts = 0) {
       step: _frameStep, tick, cw: canvas.width, ch: canvas.height, player: G.player, playerSize: getPlayerSize(),
       speedMultFn: jamSlow, target: enemyTarget, lockFrames: KAMIKAZE_LOCK_FRAMES,
     });
-    // The paratroopers hang under their canopies: the map takes them
-    // slowly backward (not while they wait for a question).
+    // The paratroopers keep their place in the sky: they move with the
+    // world (they never follow the player), even while a question waits.
     const s = freeShift();
     for (const e of movers) {
-      if (e.type !== 'soldier' || e.held) continue;
-      e.dropX += s.x * 0.3; e.laneX += s.x * 0.3; e.x += s.x * 0.3; e.y += s.y * 0.3;
+      if (e.type !== 'soldier') continue;
+      e.dropX += s.x; e.laneX += s.x; e.x += s.x; e.y += s.y;
     }
     updateEnemies(movers.filter(e => !e.fly), canvas.width, canvas.height, _frameStep, jamSlow, enemyTarget);
   } else {
@@ -8141,8 +8165,62 @@ function startFuelCrash() {
 let _c17On = false;
 function setupC17(bossLevel) {
   resetC17();
+  resetFreeC17();
+  _fcCount = 0;
+  _fcDue = C17_FIRST_FREE_MIN_MS + Math.random() * (C17_FIRST_FREE_MAX_MS - C17_FIRST_FREE_MIN_MS);
   _c17On = !bossLevel && !isTutorialActive() && !_guidedRun;
-  if (_c17On) scheduleFirstC17();
+  if (_c17On && !_free) scheduleFirstC17();
+}
+
+// Free flight: several C-17s (game/c17.js), each on its own course over the
+// map, never following the player. The first after 9-15 s of flight (at
+// 40 % of the questions at the latest), then one every 10-20 s, at most
+// FREE_C17_MAX in the sky at once. Each jump: 3 to 12 soldiers.
+const C17_FIRST_FREE_MIN_MS = 9000, C17_FIRST_FREE_MAX_MS = 15000;
+const FREE_C17_NEXT_MIN_MS = 10000, FREE_C17_NEXT_MAX_MS = 20000;
+const FREE_C17_MAX = 3;
+const FREE_C17_SPEED = 0.55;     // its speed: this share of the player's plane
+const MAX_SOLDIERS = 24;         // paratroopers in the sky at once
+let _fcDue = 0, _fcCount = 0;
+// 3 to 12 soldiers: more of them in the later levels (the youngest: 3).
+function freeC17Soldiers() {
+  if (gentleFx()) return 3;
+  const lvl = _endless ? 4 + _endless.wave * 3 : (G.currentLevel || 1);
+  const max = Math.max(4, Math.min(12, 4 + Math.floor(lvl / 4)));
+  return 3 + Math.floor(Math.random() * (max - 2));
+}
+function spawnOneFreeC17() {
+  const ps = getPlayerSize();
+  const size = Math.min(ps * 3.5, canvas.height * 0.46, canvas.width * 0.86);
+  const speed = baseSpeed(ps) * FREE_C17_SPEED;
+  const p = spawnAround(canvas.width, canvas.height, G.player.x, G.player.y, size * 0.6, 0.7);
+  spawnFreeC17({ x: p.x, y: p.y, h: crossCourse(p.x, p.y, G.player, size * 0.5, speed) }, size, freeC17Soldiers());
+  _fcCount++;
+  SFX.tankerArrive();
+  if (calloutsOn()) callout({ title: getLang() === 'fr' ? 'C-17 ! VISE LES SOLDATS' : 'C-17! SHOOT THE SOLDIERS', priority: 2 });
+}
+function freeC17Step(frameMs, waiting) {
+  if (planeFlying() && !_fuelCrash) _fcDue -= frameMs;
+  const hurry = _fcCount === 0 && !_endless && (G.questionsAnswered || 0) >= Math.floor((levelCfg?.questionCount || 10) * 0.4);
+  if ((_fcDue <= 0 || hurry) && freeC17s().length < FREE_C17_MAX && !tankerHold()) {
+    spawnOneFreeC17();
+    _fcDue = FREE_C17_NEXT_MIN_MS + Math.random() * (FREE_C17_NEXT_MAX_MS - FREE_C17_NEXT_MIN_MS);
+  }
+  updateFreeC17s(_frameStep, {
+    cw: canvas.width, ch: canvas.height, shift: freeShift(),
+    speed: baseSpeed(getPlayerSize()) * FREE_C17_SPEED, paused: waiting, release: dropFreeSoldier,
+  });
+  drawFreeC17s(ctx);
+}
+// A soldier leaves a free C-17's ramp: it glides a little to the side of
+// the plane's course, then stays at its place in the sky (game.js shifts it
+// with the world).
+function dropFreeSoldier(x, y, i, k, h) {
+  if (G.enemies.filter(e => e.active && e.type === 'soldier').length >= MAX_SOLDIERS) return;
+  if (i === 0) SFX.airdropRelease();
+  const spread = Math.min(canvas.width * 0.2, 220);
+  const lane = x + Math.cos(h) * (1 - i) * spread * 0.6 + (Math.random() - 0.5) * spread * 0.3;
+  G.enemies.push(spawnEnemy(canvas.width, 'soldier', { x, y, lane, gunDelay: 80 + i * 55 }));
 }
 // Jumps per visit: 1, 2 from level 15 (the youngest players: always 1).
 function c17Drops() {
@@ -8157,6 +8235,11 @@ function c17Arrived() {
 function updateAndDrawC17(frameMs) {
   if (!_c17On) return;
   const waiting = answeringQuestion() || _correctionWaiting;
+  if (_free) {
+    freeC17Step(frameMs, waiting);
+    for (const e of G.enemies) if (e.type === 'soldier') e.held = waiting;
+    return;
+  }
   // A short game: it comes at 40 % of the questions at the latest.
   if (!_endless && (G.questionsAnswered || 0) >= Math.floor((levelCfg?.questionCount || 10) * 0.4)) hurryC17();
   const ev = updateC17(_frameStep, frameMs, {

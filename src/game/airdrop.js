@@ -175,6 +175,7 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
     drop.planeX = cw * 0.5;
     drop.planeTimer += step;
     const { size: planeSize, y: planeY } = getCarrierPose(cw, ch, drop.planeTimer);
+    drop.planeY = planeY;   // in the carrier's frame (free flight: game.js turns it)
     // Do not remove the held final frame until the bottom of its full sprite
     // (including the aircraft tail) has crossed above the canvas.
     const visiblePlaneY = drop.planeTimer >= PLANE_ANIM_END
@@ -382,6 +383,27 @@ function drawTimedPickup(ctx, type, x, y, scale, timer) {
     ctx.fill();
   }
   ctx.restore();
+}
+
+// Off-screen markers (free flight, game.js): where the A400M is (in its
+// own frame) and the animated pictures shown in the markers' circles.
+export function airdropCarrierPos() {
+  return drop?.planeActive && drop.planeY != null ? { x: drop.planeX, y: drop.planeY } : null;
+}
+export function drawCarrierIcon(ctx, x, y, size) {
+  drawFrame(ctx, 'airdrop-plane-exit', Math.floor((drop?.planeTimer || 0) / 5) % DROP_FRAMES, x, y, size * 1.25, size * 1.25);
+}
+export function drawCrateIcon(ctx, x, y, size) {
+  if (!drop) return;
+  if (drop.state === AIRDROP_STATE.PICKUP && drop.reward?.type === 'life') {
+    drawMysteryItem(ctx, 'life', drop.timer / 5, x, y, size);
+  } else if (drop.state === AIRDROP_STATE.PICKUP) {
+    const key = { coins: 'airdrop-coin', xp: 'exp-spin', xray: 'airdrop-xray', nuke: 'nuke-pivot', support: 'ship-b2' }[drop.reward?.type] || 'airdrop-coin';
+    drawFrame(ctx, key, drop.reward?.type === 'xp' ? Math.floor(drop.timer / 5) % 10 : Math.floor(drop.timer / 6) % 12, x, y, size, size);
+  } else {
+    // the crate under its parachute, swinging a little
+    drawFrame(ctx, 'airdrop-parachute-final', 0, x, y, size * 0.89, size, { rotate: Math.sin((drop.fallTimer || 0) * 0.05) * 0.12 });
+  }
 }
 
 // The A400M carrier: game.js draws it last, above everything (the player's

@@ -123,6 +123,13 @@ export function rollItem({ livesFull = false, nukeBusy = false } = {}) {
 export const mysteryBoxVisible = () => !!(S?.box && !S.box.opened);
 export function mysteryBoxTarget() { return mysteryBoxVisible() ? { x: S.box.x, y: S.box.y } : null; }
 export const mysteryLootPos = () => (S?.box ? S.box : S?.item ? S.item : null);
+// Off-screen markers (free flight, game.js): 'box' or 'item', and the same
+// turning picture as on the map.
+export const mysteryLootKind = () => (S?.box ? 'box' : S?.item ? 'item' : null);
+export function drawLootIcon(ctx, x, y, size) {
+  if (S?.box) drawSprite(ctx, 'box', (S.box.t / FPS) * SPIN_FPS, x, y, size);
+  else if (S?.item) drawSprite(ctx, S.item.key, (S.item.t / FPS) * SPIN_FPS, x, y, size);
+}
 export const mysteryBusy = () => !!(S && (S.box || S.item || S.reveal));
 
 // A new box flies in from one side of the sky.
