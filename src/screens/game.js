@@ -1833,8 +1833,10 @@ function freeSteer(input) {
     turnMult: _moveSensitivity * Math.min(1.4, _turnRate()),
     speedMult: (ability.moveSpeed || 1) * (aircraftTurboActive() ? SR71_TURBO_SPEED_MULT : 1),
     playerSize: getPlayerSize(),
-    windX: _cutsceneActive ? 0 : windForce(),
-    windY: _cutsceneActive ? 0 : windForceY(),
+    // No wind push in free flight: a gust made the plane slide sideways
+    // (longer during questions, which slow the game), away from where its
+    // nose points. The plane always flies where it points; the gusts stay
+    // visible (weather-fx.js).
   });
 }
 

@@ -152,7 +152,7 @@ export function moveLoot(o, step, cw, ch, player, size = 32, near = 0.3, far = 1
 
 // ── Enemy planes ───────────────────────────────────────────────────────────
 // Each one gets e.fly = { h (heading, 0 = up), mode, k, age, seen, ... }.
-// They NEVER follow the player: when it appears, each plane picks its own
+// Most of them do not follow the player: when it appears, each plane picks its own
 // course, one that crosses the screen near the player (a little to one
 // side) as the camera flies, and keeps it. Once it has crossed, it may make
 // ONE turn (a gentle one, or a half turn for the agile ones), banking into it
@@ -160,6 +160,9 @@ export function moveLoot(o, step, cw, ch, player, size = 32, near = 0.3, far = 1
 // their line when they lock and charge straight along it (turning away makes
 // them miss); the Apache holds a spot of the map (not of the screen) for its
 // burst, then leaves. Formations fly their straight line through the screen.
+// Some lone planes (CHASE: chance and length depend on the type) DO tail the
+// player for a while (5 to 30 s), banking after it from behind, then break
+// off with a turn and leave.
 const TURN = { basic: 0.9, turner: 1.25, interceptor: 0.85, fast: 1.4, tank: 2 };   // rad / s at full bank
 const SPEED = { basic: 0.95, turner: 1.0, interceptor: 1.1, fast: 1.15, tank: 0.9 };
 // Chance of a half turn (instead of a gentle one) after crossing the screen.
@@ -167,6 +170,15 @@ const HALF_TURN = { basic: 0.08, turner: 0.35, interceptor: 0.15, fast: 0.3 };
 const TURN_CHANCE = 0.7;      // chance of one turn after crossing the screen
 const MAX_UNSEEN_S = 14;      // never came on the screen: gone
 const ROLL = 0.06;            // how fast a plane rolls into / out of a turn
+// Lone planes that tail the player: chance, and how long (seconds, min - max).
+const CHASE = {
+  basic:       { chance: 0.2,  s: [5, 10] },
+  turner:      { chance: 0.35, s: [8, 15] },
+  interceptor: { chance: 0.5,  s: [10, 30] },
+  fast:        { chance: 0.4,  s: [5, 12] },
+  tank:        { chance: 0.15, s: [15, 30] },
+};
+const CHASE_TURN = 0.8;       // share of the type's turn rate while tailing
 
 function aimHeading(e, x, y) { return Math.atan2(x - e.x, -(y - e.y)); }
 
@@ -217,6 +229,8 @@ export function placeFreeEnemies(spawned, env) {
       const side = Math.random() < 0.5 ? -1 : 1;
       const t = e.kamikaze ? player : passPoint(player, size, side);
       e.fly = { h: courseTo(e.x, e.y, t.x, t.y, v0 * k), mode: 'in', k, age: 0, side, tr: 0, seen: false, near: Infinity };
+      const c = !e.kamikaze && e.pathType !== 'apache-ambush' && CHASE[e.type];
+      if (c && Math.random() < c.chance) e.fly.chase = c.s[0] + Math.random() * (c.s[1] - c.s[0]);
       if (e.pathType === 'apache-ambush') {
         // Its spot: a place of the map near the player now (it stays there).
         const a = Math.random() * Math.PI * 2;
@@ -328,7 +342,23 @@ export function updateFreeEnemies(enemies, env) {
       apacheStep(e, env, step, dist, visible);
     } else {
       const sp = v0 * f.k;
-      if (f.mode === 'in') {
+      if (f.mode === 'in' && f.chase && visible) {
+        f.mode = 'chase'; f.chaseLeft = f.chase * sps;
+      }
+      if (f.mode === 'chase') {
+        // Tails the player: aims at a point behind it, a little to its side,
+        // and banks after it (never a snap turn). Then breaks off.
+        const b = dirOf(F.heading), r = dirOf(F.heading + Math.PI / 2);
+        const tx = player.x - b.x * env.playerSize * 2.2 + r.x * env.playerSize * 0.8 * f.side;
+        const ty = player.y - b.y * env.playerSize * 2.2 + r.y * env.playerSize * 0.8 * f.side;
+        f.left = angDiff(courseTo(e.x, e.y, tx, ty, sp), f.h);
+        dh = bankedTurn(e, (TURN[e.type] || 1.1) * CHASE_TURN, step);
+        f.chaseLeft -= step;
+        if (f.chaseLeft <= 0) {
+          f.left = f.side * (0.7 + Math.random() * 0.7);
+          f.mode = 'turn';
+        }
+      } else if (f.mode === 'in') {
         // Its own course: it only watches when it has crossed (the player
         // gets farther again), then maybe makes its one turn.
         if (f.seen) {
@@ -348,7 +378,7 @@ export function updateFreeEnemies(enemies, env) {
         f.tr *= Math.max(0, 1 - ROLL * step);   // rolls level
       }
       moveAlong(e, sp, step);
-      if (f.seen && !visible && dist > diag * 0.6) e.active = false;
+      if (f.seen && !visible && dist > diag * (f.mode === 'chase' ? 1.1 : 0.6)) e.active = false;
     }
     if (!f.seen && f.age > MAX_UNSEEN_S * sps) e.active = false;
     if (e.pathType !== 'apache-ambush') { setHeading(e); bankFrom(e, dh, step); }

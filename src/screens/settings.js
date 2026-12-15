@@ -38,9 +38,11 @@ export function setFlightMode(mode) {
 
 // Pictures of the two modes: a plane on a looping arrow (free) or on a
 // straight arrow (straight).
+// Arrows of each mode around the game's T-6 (first frame of its flight sheet).
+const T6_ICON = '<span class="jx-flight-plane" aria-hidden="true"></span>';
 const FLIGHT_ICON = {
-  free: `<svg viewBox="0 0 40 36"><path d="M20 5a13 13 0 1 1-12.4 9" fill="none" stroke="#3a1d00" stroke-width="5" stroke-linecap="round"/><path d="M20 5a13 13 0 1 1-12.4 9" fill="none" stroke="#fff3dc" stroke-width="2.6" stroke-linecap="round"/><path d="M3.5 13.5l4.3 4.6 3.6-5.3z" fill="#fff3dc" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/><path d="M20 9l3 8 7 3-7 2-1 6 2 2h-8l2-2-1-6-7-2 7-3z" fill="#ffd84a" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
-  straight: `<svg viewBox="0 0 40 36"><path d="M20 33V8" stroke="#3a1d00" stroke-width="5" stroke-linecap="round"/><path d="M20 33V8" stroke="#fff3dc" stroke-width="2.6" stroke-linecap="round"/><path d="M13 10l7-8 7 8z" fill="#fff3dc" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/><path d="M20 13l3 7 7 3-7 2-1 5 2 2h-8l2-2-1-5-7-2 7-3z" fill="#ffd84a" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+  free: `<svg viewBox="0 0 40 36"><path d="M20 4a14 14 0 1 1-13.3 9.6" fill="none" stroke="#3a1d00" stroke-width="5" stroke-linecap="round"/><path d="M20 4a14 14 0 1 1-13.3 9.6" fill="none" stroke="#fff3dc" stroke-width="2.6" stroke-linecap="round"/><path d="M2.6 12.6l4.3 4.6 3.6-5.3z" fill="#fff3dc" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/></svg>${T6_ICON}`,
+  straight: `<svg viewBox="0 0 40 36"><path d="M20 34V8" stroke="#3a1d00" stroke-width="5" stroke-linecap="round"/><path d="M20 34V8" stroke="#fff3dc" stroke-width="2.6" stroke-linecap="round"/><path d="M13 10l7-8 7 8z" fill="#fff3dc" stroke="#3a1d00" stroke-width="1.4" stroke-linejoin="round"/></svg>${T6_ICON}`,
 };
 
 /** The lobby's PILOTAGE button: the chosen mode's picture and name. */
