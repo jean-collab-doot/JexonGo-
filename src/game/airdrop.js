@@ -176,6 +176,7 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
     drop.planeTimer += step;
     const { size: planeSize, y: planeY } = getCarrierPose(cw, ch, drop.planeTimer);
     drop.planeY = planeY;   // in the carrier's frame (free flight: game.js turns it)
+    drop.planeSize = planeSize;
     // Do not remove the held final frame until the bottom of its full sprite
     // (including the aircraft tail) has crossed above the canvas.
     const visiblePlaneY = drop.planeTimer >= PLANE_ANIM_END
@@ -388,7 +389,7 @@ function drawTimedPickup(ctx, type, x, y, scale, timer) {
 // Off-screen markers (free flight, game.js): where the A400M is (in its
 // own frame) and the animated pictures shown in the markers' circles.
 export function airdropCarrierPos() {
-  return drop?.planeActive && drop.planeY != null ? { x: drop.planeX, y: drop.planeY } : null;
+  return drop?.planeActive && drop.planeY != null ? { x: drop.planeX, y: drop.planeY, size: drop.planeSize } : null;
 }
 export function drawCarrierIcon(ctx, x, y, size) {
   drawFrame(ctx, 'airdrop-plane-exit', Math.floor((drop?.planeTimer || 0) / 5) % DROP_FRAMES, x, y, size * 1.25, size * 1.25);

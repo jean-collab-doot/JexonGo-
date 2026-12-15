@@ -24,8 +24,9 @@ import { setTankerBanner } from './tanker-ui.js';
 import {
   resetC17, scheduleC17, scheduleFirstC17, hurryC17, c17OnScreen, callC17Now, updateC17, drawC17,
   C17_NEXT_MIN_MS, C17_NEXT_MAX_MS,
-  freeC17s, resetFreeC17, spawnFreeC17, updateFreeC17s, drawFreeC17s, drawC17Icon,
+  freeC17s, resetFreeC17, spawnFreeC17, updateFreeC17s, drawFreeC17s, drawC17Icon, c17Pose,
 } from '../game/c17.js';
+import { resetTrails, emitTrail, updateTrails, drawTrails } from '../game/wing-trails.js';
 import { coopRole } from '../online/coop-realtime.js';
 import { $, showScreen } from '../utils/dom.js';
 import { newQuestion, withChoices } from '../game/math-engine.js';
@@ -1860,9 +1861,7 @@ function freeFlightStep() {
   shiftAll(G.missiles);
   shiftAll(G.enemyMissiles);
   shiftAll(_leakDrops);
-  shiftAll(_wingWind.l);
   if (_ctl?.zone) { _ctl.zone.x += s.x; _ctl.zone.y += s.y; }   // the lesson's circle stays in the sky
-  shiftAll(_wingWind.r);
   // First games: how to turn (the first practice has its own lessons).
   if (!_freeTipShown && !_guidedRun && calloutsOn()) {
     _freeTipShown = true;
@@ -1897,55 +1896,52 @@ function freeAimFrom(x, y, speed, target = freeTarget(G.enemies, G.player)) {
   return target ? leadAngle(x, y, target, speed) : freeHeading();
 }
 
-// Wind threads off both wing tips while the plane turns: they stay in the
-// air (the world moves them) so they stream behind the plane, longer and
-// brighter in a hard turn.
-const WING_WIND_LIFE = 30;   // steps a point lasts
-const _wingWind = { l: [], r: [], acc: 0 };
-function drawWingWind(px, py) {
-  const step = _frameStep || 1;
-  const turn = Math.abs(freeTurn());
-  const power = Math.max(0, Math.min(1, (turn - 0.1) / 0.6));
-  for (const side of [_wingWind.l, _wingWind.r]) {
-    for (const p of side) p.life -= step / WING_WIND_LIFE;
-    while (side.length && side[0].life <= 0) side.shift();
-  }
-  if (power > 0 && !_cutsceneActive) {
-    const sz = getPlayerSize(), h = freeHeading();
-    const rx = Math.cos(h), ry = Math.sin(h);      // toward the right wing
-    const fx = Math.sin(h), fy = -Math.cos(h);     // forward
-    const span = sz * 0.46, back = sz * 0.06;
-    _wingWind.l.push({ x: px - rx * span - fx * back, y: py - ry * span - fy * back, life: 1, p: power });
-    _wingWind.r.push({ x: px + rx * span - fx * back, y: py + ry * span - fy * back, life: 1, p: power });
-    for (const side of [_wingWind.l, _wingWind.r]) if (side.length > 50) side.shift();
-  }
-  if (_wingWind.l.length < 2) return;
+// Wing-tip trails of every plane (game/wing-trails.js): little white pixel
+// squares off both wing tips, all the time. Tips measured on the pictures
+// (half the wing span, and how far ahead of the centre, as a share of the
+// drawn size): T-6 0.41 / +0.03, tanker 0.50 / -0.16, A400M 0.35 / +0.11,
+// C-17 0.38 / -0.02, small enemies about 0.2-0.26.
+const TRAIL_SPAN = { basic: 0.26, fast: 0.2, turner: 0.24, interceptor: 0.26, tank: 0.3, mirage: 0.24, boss: 0.42 };
+const TRAIL_DRIFT = 1.05;   // straight mode: px per 60 fps step, the scenery's speed
+function updateAndDrawWingTrails(px, py, frameMs) {
+  const s = _free ? freeShift() : { x: 0, y: TRAIL_DRIFT * (_frameStep || 1) };
+  updateTrails(frameMs, s.x, s.y);
   const unit = Math.max(1, canvas.width / (canvas.clientWidth || canvas.width));
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const side of [_wingWind.l, _wingWind.r]) {
-    // Two threads per wing: a bright one and a thin one just inside it.
-    for (const [w, a, off] of [[2.6, 0.75, 0], [1.3, 0.45, 3.5]]) {
-      for (let i = 1; i < side.length; i++) {
-        const p0 = side[i - 1], p1 = side[i];
-        const k = p1.life * p1.p;
-        if (k <= 0.02) continue;
-        const ox = off ? (p1.y - p0.y) : 0, oy = off ? (p0.x - p1.x) : 0;
-        const len = Math.hypot(ox, oy) || 1;
-        const sx = ox / len * off * unit * (side === _wingWind.l ? -1 : 1);
-        const sy = oy / len * off * unit * (side === _wingWind.l ? -1 : 1);
-        ctx.globalAlpha = a * k;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = w * unit * (0.4 + p1.life * 0.6);
-        ctx.beginPath();
-        ctx.moveTo(p0.x + (off ? sx : 0), p0.y + (off ? sy : 0));
-        ctx.lineTo(p1.x + (off ? sx : 0), p1.y + (off ? sy : 0));
-        ctx.stroke();
-      }
+  const gap = 4 * unit;
+  if (!_cutsceneActive) {
+    // The player's plane (narrower while it leans in a free-flight turn).
+    if (!_playerDestroyed && !_fuelCrash) {
+      const ps = getPlayerSize(), turn = _free ? Math.abs(freeTurn()) : 0;
+      emitTrail(G.player, px, py, _free ? freeHeading() : 0, ps * 0.41 * (1 - turn * 0.16), ps * 0.03, turn, gap);
     }
+    // Enemy planes on the screen (not the helicopters nor the paratroopers).
+    for (const e of G.enemies) {
+      if (!e.active || e.type === 'soldier' || e.type === 'apache' || e.pathType === 'apache-ambush' || e.holdEntry) continue;
+      const size = getEnemyDrawSize(e);
+      if (!onScreen(e, canvas.width, canvas.height, size)) continue;
+      const nose = e.type === 'boss' ? 0 : (e.headingAngle || 0) + Math.PI;   // the bosses' pictures point up
+      emitTrail(e, e.x, e.y, nose, size * (TRAIL_SPAN[e.type] || 0.25), 0, Math.min(1, Math.abs(e.bankVis || 0)), gap);
+    }
+    // The tanker (free flight: in its own turned frame around the player).
+    if (fuelOn() && tankerOnScreen()) {
+      const t = tankerCenter();
+      const a = _free ? escortAngle() : 0;
+      const c = _free ? toScreen(t.x, t.y, G.player.x, G.player.y, a) : t;
+      emitTrail('tanker', c.x, c.y, a, t.w * 0.5, -t.h * 0.16, 0, gap);
+    }
+    // The A400M of the airdrop.
+    const air = airdropCarrierPos();
+    if (air) {
+      const env = _free ? freeAirdropEnv() : null;
+      const c = env ? env.toScreen(air.x, air.y) : air;
+      emitTrail('a400m', c.x, c.y, _free ? _freeAirA : 0, air.size * 0.35, air.size * 0.11, 0, gap);
+    }
+    // The C-17s.
+    const c17 = c17Pose();
+    if (c17) emitTrail('c17', c17.x, c17.y, 0, c17.size * 0.38, -c17.size * 0.02, 0, gap);
+    for (const c of freeC17s()) emitTrail(c, c.x, c.y, c.h, c.size * 0.38, -c.size * 0.02, 0, gap);
   }
-  ctx.restore();
+  drawTrails(ctx, unit);
 }
 
 // Markers on the screen edge toward what is off the screen: an arrow and a
@@ -4699,8 +4695,8 @@ function frame(ts = 0) {
   }
 
   if (_fuelCrash) drawFuelCrash(ts || performance.now());
+  updateAndDrawWingTrails(playerDrawX, playerDrawY, frameMs);
   if (!_playerDestroyed && !_fuelCrash) {
-    if (_free) drawWingWind(playerDrawX, playerDrawY);
     // The plane with its shadow below it (game/readability.js).
     withPlaneShadow(ctx, getPlayerSize(), () => {
       if (_free) {
@@ -9100,7 +9096,7 @@ export function initGame(levelNum, onComplete) {
   setBackgroundFree(_free);
   setCloudsFree(_free);
   _freeBase = 1; _freeQ = 0; _freeTipShown = false;
-  _wingWind.l = []; _wingWind.r = [];
+  resetTrails();
   _freeAirA = Math.random() * Math.PI * 2;
   document.getElementById('s-game')?.classList.toggle('free-flight', _free && isTouchMobile());
   _aimAngle = _aimTarget = 0;
