@@ -1,6 +1,7 @@
 // ── PARALLAX BACKGROUND ──────────────────────────────────────────────────────
 import { getImage, biomeBgKey } from './sprites.js';
 import { isTouchMobile } from '../utils/device.js';
+import { map25dReady, drawMap25d } from './map25d.js';
 
 function _bgSpeed() {
   if (isTouchMobile()) return 0.1;
@@ -45,7 +46,7 @@ export function initBackground(biome, levelNum) {
 }
 
 // ── Free flight (game/free-flight.js) ───────────────────────────────────────
-// The map is repeated in every direction, every other copy mirrored, so its
+// The 2.5D city map (game/map25d.js) once loaded. Else: the map is repeated in every direction, every other copy mirrored, so its
 // edges always meet themselves: no visible cut. Drawn at a whole-number
 // scale without smoothing (crisp pixels), from one cached copy.
 let _free = false;
@@ -67,6 +68,8 @@ function freeTile(img) {
 }
 
 function drawFreeBackground(ctx, canvas) {
+  // The 2.5D city map (game/map25d.js); the biome picture until it is ready.
+  if (map25dReady()) { drawMap25d(ctx, canvas.width, canvas.height, _fx, _fy, performance.now(), isTouchMobile()); return; }
   const l = _layers[0];
   const img = l && getImage(l.key);
   if (!img || img.naturalWidth <= 0) return;

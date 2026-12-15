@@ -63,6 +63,7 @@ import {
   freeCanFire, noseOf, freeTarget, leadAngle, drawEdgeArrow, baseSpeed, angDiff, dirOf,
 } from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
+import { loadMap25d } from '../game/map25d.js';
 import { getLevel } from '../data/levels.js';
 import { SFX as SOUND } from '../audio/sound.js';
 import { preloadBiome, drawFrame, hasTurnArt, shipSpriteKey, SPRITE_DEFS, AIRCRAFT_SPRITE, preloadSprite, biomeBgKey } from '../game/sprites.js';
@@ -1917,7 +1918,7 @@ function updateFreeButtons() {
     if (b.classList.contains('hidden') === show) b.classList.toggle('hidden', !show);
     if (!show && _freeBtn[side]) { _freeBtn[side] = false; b.classList.remove('is-down'); }
   }
-  if (show && ++_freeBtnTick % 6 === 1) placeFreeButtons();
+  if (show && ++_freeBtnTick % 2 === 1) placeFreeButtons();
 }
 
 // Each button sits above the question panel when the panel is under it
@@ -1931,7 +1932,15 @@ function placeFreeButtons() {
   const hr = host.getBoundingClientRect();
   const panelOn = q && !q.classList.contains('question-inactive') && !q.classList.contains('shooting-hidden')
     && !q.classList.contains('correction-active') && q.style.visibility !== 'hidden';
-  const qr = panelOn ? q.getBoundingClientRect() : null;
+  // Where the panel will stand (its layout box: the slide-in animation
+  // does not count, so the buttons are already above it when it arrives).
+  let qr = null;
+  if (panelOn) {
+    const r = q.getBoundingClientRect();
+    const par = q.offsetParent?.getBoundingClientRect();
+    qr = par ? { left: par.left + q.offsetLeft, right: par.left + q.offsetLeft + q.offsetWidth, top: par.top + q.offsetTop, height: q.offsetHeight }
+      : { left: r.left, right: r.right, top: r.top, height: r.height };
+  }
   for (const [id, side] of [['free-left', 'left'], ['free-right', 'right']]) {
     const b = document.getElementById(id);
     if (!b) continue;
@@ -1945,6 +1954,8 @@ function placeFreeButtons() {
     const keep = b.classList.contains('is-down') ? _freeBtnBottom[side] : 0;
     const next = Math.round(Math.min(hr.height * 0.62, Math.max(need, keep, 22)));
     if (next !== _freeBtnBottom[side]) {
+      // Up at once (never over the answers), down with a glide.
+      b.style.transition = next > _freeBtnBottom[side] ? 'none' : '';
       _freeBtnBottom[side] = next;
       host.style.setProperty(side === 'left' ? '--free-l-bottom' : '--free-r-bottom', `${next}px`);
     }
@@ -9202,6 +9213,8 @@ export function initGame(levelNum, onComplete) {
         ],
       }), 30000).catch(() => {}).then(() => ensureMapLoaded(levelCfg.biome, levelCfg.num)),
       withTimeout(SFX.preloadGame(), 30000).catch(() => {}),
+      // Free flight: the 2.5D city map (game/map25d.js).
+      _free ? withTimeout(loadMap25d(canvas.width, canvas.height, isTouchMobile()), 30000).catch(() => {}) : null,
     ]).then(() => {
       cancelAnimationFrame(_loadRaf);
       if (!_isActiveSid(sid)) { loader?.remove(); return; }
