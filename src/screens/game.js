@@ -9213,8 +9213,8 @@ export function initGame(levelNum, onComplete) {
         ],
       }), 30000).catch(() => {}).then(() => ensureMapLoaded(levelCfg.biome, levelCfg.num)),
       withTimeout(SFX.preloadGame(), 30000).catch(() => {}),
-      // Free flight: the 2.5D city map (game/map25d.js).
-      _free ? withTimeout(loadMap25d(canvas.width, canvas.height, isTouchMobile()), 30000).catch(() => {}) : null,
+      // The level's 2.5D map (game/map25d.js), free flight and straight mode.
+      withTimeout(loadMap25d(levelCfg.biome, levelCfg.num, canvas.width, canvas.height, isTouchMobile()), 30000).catch(() => {}),
     ]).then(() => {
       cancelAnimationFrame(_loadRaf);
       if (!_isActiveSid(sid)) { loader?.remove(); return; }

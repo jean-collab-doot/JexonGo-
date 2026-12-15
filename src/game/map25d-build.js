@@ -1,13 +1,51 @@
-// Slices of one 256 x 256 chunk of the 2.5D map (game/map25d.js): run in a
-// worker (map25d-worker.js), or on the page if workers are not available.
-// Returns the slices stacked in one picture: { width, height, pixels,
-// slices[k] = { sy, x, y, w, h } } (null when the chunk is flat).
+// Slices and shore foam of one 256 x 256 chunk of the 2.5D map
+// (game/map25d.js): run in a worker (map25d-worker.js), or on the page if
+// workers are not available. Returns everything stacked in one picture:
+// { width, height, pixels, slices[k] = { sy, x, y, w, h }, foam } (null when
+// the chunk has neither volume nor shore).
+//   foam = { sy, x, y, w, h }: FOAM_FRAMES pictures of the foam, one under the
+//   other (frame f at sy + f * h), at half size (x, y, w, h in half pixels).
 export const SLICES = 15;
 export const CHUNK = 256;
+export const FOAM_FRAMES = 8;
 
-export function buildChunkData(w, h, solData, heights, cx, cy) {
+// Foam of the shore band (rivage: 255 at the shore, darker out at sea):
+// white where sin(phase + 1.3 d) > 0.55 with d = (255 - r) / 40, so the
+// foam lines roll toward the beach; opacity 0.35 + 0.5 r / 255.
+function buildFoam(w, h, rivage, x0, y0, cw, ch) {
+  const fw = Math.ceil(cw / 2), fh = Math.ceil(ch / 2);
+  const r2 = new Uint8Array(fw * fh);
+  let bx0 = fw, by0 = fh, bx1 = -1, by1 = -1;
+  for (let y = 0; y < fh; y++) {
+    for (let x = 0; x < fw; x++) {
+      // The strongest shore value of the 2 x 2 pixels.
+      let r = 0;
+      for (let j = 0; j < 2; j++) {
+        const yy = y * 2 + j;
+        if (yy >= ch) break;
+        for (let i = 0; i < 2; i++) {
+          const xx = x * 2 + i;
+          if (xx >= cw) break;
+          const v = rivage[(y0 + yy) * w + x0 + xx];
+          if (v > r) r = v;
+        }
+      }
+      if (!r) continue;
+      r2[y * fw + x] = r;
+      if (x < bx0) bx0 = x;
+      if (y < by0) by0 = y;
+      if (x > bx1) bx1 = x;
+      if (y > by1) by1 = y;
+    }
+  }
+  if (bx1 < 0) return null;
+  return { r2, fw, x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 };
+}
+
+export function buildChunkData(w, h, solData, heights, cx, cy, rivage = null) {
   const x0 = cx * CHUNK, y0 = cy * CHUNK;
   const cw = Math.min(CHUNK, w - x0), ch = Math.min(CHUNK, h - y0);
+  const foam = rivage ? buildFoam(w, h, rivage, x0, y0, cw, ch) : null;
   // Mean colour of the objects (height > 0) over 7 x 7 pixels, from summed
   // tables over the chunk and a 3-pixel border (wrapping around the map).
   const B = 3, aw = cw + B * 2, ah = ch + B * 2;
@@ -25,7 +63,7 @@ export function buildChunkData(w, h, solData, heights, cx, cy) {
       SR[o] = SR[up] + r; SG[o] = SG[up] + g; SB[o] = SB[up] + b; SN[o] = SN[up] + n;
     }
   }
-  if (!any) return null;
+  if (!any && !foam) return null;
   // Bounding box of each slice (the pixels at least that high), so the
   // pictures stay small: boxes of each exact height, then merged downward.
   const box = Array.from({ length: SLICES + 2 }, () => [cw, ch, -1, -1]);
@@ -48,7 +86,7 @@ export function buildChunkData(w, h, solData, heights, cx, cy) {
     a[2] = Math.max(a[2], b[2]); a[3] = Math.max(a[3], b[3]);
   }
   // All the slices stacked in ONE picture (one canvas per chunk): slice k
-  // at rows top[k]..top[k] + its height.
+  // at rows top[k]..top[k] + its height; the foam frames below them.
   const top = [];
   let atlasW = 1, atlasH = 0;
   for (let k = 1; k <= SLICES; k++) {
@@ -58,6 +96,8 @@ export function buildChunkData(w, h, solData, heights, cx, cy) {
     atlasH += bx[3] - bx[1] + 1;
     atlasW = Math.max(atlasW, bx[2] - bx[0] + 1);
   }
+  const foamTop = atlasH;
+  if (foam) { atlasH += foam.h * FOAM_FRAMES; atlasW = Math.max(atlasW, foam.w); }
   if (!atlasH) return null;
   const out = new Uint8ClampedArray(atlasW * atlasH * 4);
   const sum = (T, xa, ya, xb, yb) => T[yb * (aw + 1) + xb] - T[ya * (aw + 1) + xb] - T[yb * (aw + 1) + xa] + T[ya * (aw + 1) + xa];
@@ -85,11 +125,26 @@ export function buildChunkData(w, h, solData, heights, cx, cy) {
       }
     }
   }
+  if (foam) {
+    for (let f = 0; f < FOAM_FRAMES; f++) {
+      const phase = Math.PI * 2 * f / FOAM_FRAMES;
+      for (let y = 0; y < foam.h; y++) {
+        for (let x = 0; x < foam.w; x++) {
+          const r = foam.r2[(foam.y + y) * foam.fw + foam.x + x];
+          if (!r || Math.sin(phase + 1.3 * (255 - r) / 40) <= 0.55) continue;
+          const o = ((foamTop + f * foam.h + y) * atlasW + x) * 4;
+          out[o] = 255; out[o + 1] = 255; out[o + 2] = 255;
+          out[o + 3] = Math.round(255 * (0.35 + 0.5 * r / 255));
+        }
+      }
+    }
+  }
   const slices = new Array(SLICES + 1).fill(null);
   for (let k = 1; k <= SLICES; k++) {
     if (top[k] === undefined) continue;
     const bx = box[k];
     slices[k] = { sy: top[k], x: bx[0], y: bx[1], w: bx[2] - bx[0] + 1, h: bx[3] - bx[1] + 1 };
   }
-  return { width: atlasW, height: atlasH, pixels: out, slices };
+  const foamInfo = foam ? { sy: foamTop, x: foam.x, y: foam.y, w: foam.w, h: foam.h } : null;
+  return { width: atlasW, height: atlasH, pixels: out, slices, foam: foamInfo };
 }

@@ -1,30 +1,59 @@
-// 2.5D CITY MAP (free flight). New York, level 21 art, used for now by every
-// free-flight game (game/background.js). It repeats in every direction.
-// The files (assets/Maps/JexonGo_Map_Ville/ny_2_5d):
-//   sol.webp       the ground (2187 x 1653)
-//   hauteurs.png   height of each pixel, grey value / 17 = number of slices (0-15)
-//   ombres.png     shadows, already computed
-//   eau_masque.png white = water
-//   vagues_0-7     256 x 256 animated waves (8 frames)
-// Drawing order: ground + shadows, animated waves, the land again on top
-// (so the waves only show on the water), then slices 1 to 15. Slice k holds the pixels whose height is at
-// least k: the roof colour where height == k, else a wall colour (the
-// object's mean colour over 7 x 7 pixels, darker low down). Slice k is
-// drawn k pixels higher and spread a little from the screen centre
-// (0.004 x k), so towers and trees have volume and lean as the map moves.
-// The slices are built in 256 x 256 chunks, only for the chunks seen, and
-// the last ones used are kept (never 15 full-size pictures: too much memory
-// on a phone). Slow devices build fewer chunks per frame.
+// 2.5D MAPS: one per level (game/background.js), in free flight and in the
+// straight mode. They repeat in every direction.
+// The files (assets/Maps/2_5d/<map>/, made from the art folders
+// plans_2_5D of each biome):
+//   sol.webp       the ground
+//   details.webp   small details drawn right over the ground
+//   ombres.webp    shadows, already computed
+//   hauteurs.webp  height of each pixel, grey value / 17 = number of slices (0-15)
+//   eau.webp       white = water
+//   rivage.webp    shore band of the water (255 at the shore): the foam
+//   (space maps: only sol and ombres, no volume and no water)
+// and assets/Maps/2_5d/vagues/vagues_00-15.png, 256 x 256 waves shared by
+// every map.
+// Drawing order: ground + details + shadows, animated waves, the land again
+// on top (so the waves only show on the water), the shore foam, then slices
+// 1 to 15. Slice k holds the pixels whose height is at least k: the roof
+// colour where height == k, else a wall colour (the object's mean colour over
+// 7 x 7 pixels, darker low down). Slice k is drawn k pixels higher and spread
+// a little from the screen centre (0.004 x k), so towers, trees and rocks
+// have volume and lean as the map moves.
+// The slices and the foam are built in 256 x 256 chunks, only for the chunks
+// seen, in a worker, and the last ones used are kept (never 15 full-size
+// pictures: too much memory on a phone).
+// The whole map is drawn MAP_ZOOM times bigger, as if the plane flew close
+// to the ground. Its speed on screen does not change.
 
-import { buildChunkData, SLICES, CHUNK } from './map25d-build.js';
+import { buildChunkData, SLICES, CHUNK, FOAM_FRAMES } from './map25d-build.js';
 
-const BASE = '/assets/Maps/JexonGo_Map_Ville/ny_2_5d/';
-const LEAN = 0.004;          // spread from the screen centre, per slice
-const WAVE_MS = 120;         // one wave picture
-const WAVE_DRIFT = 0.006;    // px per ms the waves slide
+const ROOT = '/assets/Maps/2_5d/';
+export const MAP_ZOOM = 1.5;   // map pixels -> screen pixels (1 = the picture's own size)
+const LEAN = 0.004;            // spread from the screen centre, per slice
+const WAVE_FRAMES = 16;
+const WAVE_MS = 90;            // one wave picture
+const WAVE_DRIFT = 0.006;      // px per ms the waves slide
+const FOAM_MS = 1400;          // one roll of the shore foam
+
+// Maps of each biome: levels first..first + 9. One city map (New York) for
+// every city level; arctic level 33 has none (the one of level 32).
+const FIRST = { ocean: 1, desert: 11, city: 21, arctic: 31, space: 41 };
+const PREFIX = { ocean: 'ocean', desert: 'desert', city: 'new-york', arctic: 'arctic', space: 'space' };
+const MISSING = { 33: 32 };
+
+/** The map of a level, e.g. 'ocean-lv03'. */
+export function map25dIdFor(biome, levelNum) {
+  const b = FIRST[biome] ? biome : 'ocean';
+  if (b === 'city') return 'new-york-lv21';
+  const first = FIRST[b];
+  let n = Number.isInteger(levelNum) ? levelNum : first;
+  if (n < first || n > first + 9) n = first + ((Math.max(1, n) - 1) % 10);
+  n = MISSING[n] || n;
+  return `${PREFIX[b]}-lv${String(n).padStart(2, '0')}`;
+}
 
 let M = null;
-let _loading = null;
+let _loading = null, _loadingId = null, _token = 0;
+let _waves = null;
 
 function loadImg(src) {
   return new Promise((resolve, reject) => {
@@ -34,6 +63,23 @@ function loadImg(src) {
     img.onerror = () => reject(new Error(`map25d: ${src}`));
     img.src = src;
   });
+}
+
+// The wave pictures, once for every map (as canvases: drawn as tiles,
+// cheaper than a pattern fill).
+function loadWaves() {
+  if (!_waves) {
+    _waves = Promise.all(Array.from({ length: WAVE_FRAMES }, (_, i) =>
+      loadImg(`${ROOT}vagues/vagues_${String(i).padStart(2, '0')}.png`)))
+      .then(imgs => imgs.map(img => {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext('2d').drawImage(img, 0, 0);
+        return c;
+      }))
+      .catch(err => { _waves = null; throw err; });
+  }
+  return _waves;
 }
 
 function pixels(img) {
@@ -46,58 +92,91 @@ function pixels(img) {
 
 export const map25dReady = () => !!M;
 
-/** Downloads and prepares the map (once), and builds the chunks of the
- * first view (cw x ch). Resolves even if it fails: the game then keeps the
- * biome picture. */
-export function loadMap25d(cw = 800, ch = 600, isTouch = false) {
-  if (M) return Promise.resolve(true);
-  if (_loading) return _loading;
+// Frees the map in use (its worker and its chunk pictures).
+function dropMap() {
+  if (!M) return;
+  M.worker?.terminate();
+  for (const c of M.chunks.values()) c.atlas?.close?.();
+  M = null;
+}
+
+/** Downloads and prepares the map of the level (kept while the same map is
+ * played again), and builds the chunks of the first view (cw x ch).
+ * Resolves even if it fails: the game then keeps the biome picture. */
+export function loadMap25d(biome, levelNum, cw = 800, ch = 600, isTouch = false) {
+  const id = map25dIdFor(biome, levelNum);
+  if (M && M.id === id) return Promise.resolve(true);
+  if (_loading && _loadingId === id) return _loading;
+  dropMap();
+  const token = ++_token;
+  const flat = biome === 'space';
+  const base = `${ROOT}${id}/`;
+  _loadingId = id;
   _loading = Promise.all([
-    loadImg(BASE + 'sol.webp'), loadImg(BASE + 'ombres.png'), loadImg(BASE + 'hauteurs.png'),
-    loadImg(BASE + 'eau_masque.png'),
-    ...Array.from({ length: 8 }, (_, i) => loadImg(`${BASE}vagues_${i}.png`)),
-  ]).then(([sol, shadows, heightsImg, maskImg, ...waves]) => {
+    loadImg(base + 'sol.webp'), loadImg(base + 'ombres.webp'),
+    ...(flat ? [] : [
+      loadImg(base + 'details.webp'), loadImg(base + 'hauteurs.webp'),
+      loadImg(base + 'eau.webp'), loadImg(base + 'rivage.webp'), loadWaves(),
+    ]),
+  ]).then(([sol, shadows, details, heightsImg, maskImg, shoreImg, waves]) => {
+    if (token !== _token) return false;   // another level was asked for meanwhile
     const w = sol.naturalWidth, h = sol.naturalHeight;
-    const solData = pixels(sol);
-    const hv = pixels(heightsImg);
-    const heights = new Uint8Array(w * h);
-    for (let i = 0; i < heights.length; i++) heights[i] = Math.min(SLICES, Math.round(hv[i * 4] / 17));
-    // The ground with its shadows, drawn crisp every frame; and the same
-    // without the water ("land", clear where the mask is white): ground,
-    // then the waves over the whole screen, then the land on top = waves
-    // only on the water, without a costly mask every frame. (The shadows
-    // lie under the waves on the water: the same look.)
+    // The ground (+ details) with its shadows, drawn crisp every frame.
     const ground = document.createElement('canvas');
     ground.width = w; ground.height = h;
     const gg = ground.getContext('2d', { alpha: false, willReadFrequently: true });
     gg.drawImage(sol, 0, 0);
+    const common = {
+      id, w, h, ground, flat, cols: Math.ceil(w / CHUNK), rows: Math.ceil(h / CHUNK),
+      chunks: new Map(), pending: new Set(), worker: null, onChunk: null,
+      // Phones keep fewer chunks (a map has about 7 x 7).
+      maxChunks: isTouch ? 40 : 72,
+    };
+    if (flat) {
+      gg.drawImage(shadows, 0, 0);
+      M = common;
+      return true;
+    }
+    gg.drawImage(details, 0, 0);
+    const solData = gg.getImageData(0, 0, w, h).data;   // the colours of the slices
     gg.drawImage(shadows, 0, 0);
+    const hv = pixels(heightsImg);
+    const heights = new Uint8Array(w * h);
+    for (let i = 0; i < heights.length; i++) heights[i] = Math.min(SLICES, Math.round(hv[i * 4] / 17));
+    // The same ground without the water ("land", clear where the mask is
+    // white): ground, then the waves over the whole screen, then the land on
+    // top = waves only on the water, without a costly mask every frame.
     const mv = pixels(maskImg);
+    const sv = pixels(shoreImg);
+    const rivage = new Uint8Array(w * h);
     const ld = gg.getImageData(0, 0, w, h);
-    for (let i = 0; i < w * h; i++) if (mv[i * 4] > 127) ld.data[i * 4 + 3] = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (mv[i * 4] > 127) { ld.data[i * 4 + 3] = 0; rivage[i] = sv[i * 4]; }
+    }
     const land = document.createElement('canvas');
     land.width = w; land.height = h;
     land.getContext('2d').putImageData(ld, 0, 0);
-    M = {
-      w, h, ground, land, waves, solData, heights,
-      cols: Math.ceil(w / CHUNK), rows: Math.ceil(h / CHUNK),
-      chunks: new Map(), patterns: [],   // patterns: the wave pictures as canvases
-      pending: new Set(), worker: null, onChunk: null,
-      // Phones keep fewer chunks (the map has 9 x 7 = 63).
-      maxChunks: isTouch ? 40 : 63,
-    };
+    M = { ...common, land, waves, solData, heights, rivage };
     startWorker();
     // The chunks of the first view, before the game starts (2.5 s at most).
     return prepareView(cw, ch, 0, 0);
-  }).catch(err => { console.warn(err); _loading = null; return false; });
+  }).catch(err => {
+    console.warn(err);
+    return false;
+  }).finally(() => {
+    if (token === _token) { _loading = null; _loadingId = null; }
+  });
   return _loading;
 }
 
 function prepareView(cw, ch, ox, oy) {
   return new Promise(resolve => {
-    const done = () => { M.onChunk = null; resolve(true); };
+    const done = () => { if (M) M.onChunk = null; resolve(true); };
     const check = () => {
-      const list = viewChunks(cw, ch, ox, oy, 0);
+      if (!M) { done(); return; }
+      const z = zoomFor(cw);
+      const [x, y] = corner(cw, ch, ox, oy, z);
+      const list = viewChunks(cw, ch, x, y, 0, z);
       const budget = { n: 99 };
       if (list.every(c => getChunk(c.cx, c.cy, budget))) done();
     };
@@ -109,14 +188,15 @@ function prepareView(cw, ch, ox, oy) {
 
 // ── Chunks: built by the worker (or here if there is none) ─────────────────
 function chunkFromData(data) {
-  const chunk = { slices: [], atlas: null };
+  const chunk = { slices: [], foam: null, atlas: null };
   if (!data) return chunk;
-  if (data.bitmap) { chunk.atlas = data.bitmap; chunk.slices = data.slices; return chunk; }
+  chunk.slices = data.slices;
+  chunk.foam = data.foam || null;
+  if (data.bitmap) { chunk.atlas = data.bitmap; return chunk; }
   const c = document.createElement('canvas');
   c.width = data.width; c.height = data.height;
   c.getContext('2d').putImageData(new ImageData(data.pixels, data.width, data.height), 0, 0);
   chunk.atlas = c;
-  chunk.slices = data.slices;
   return chunk;
 }
 
@@ -134,13 +214,13 @@ function startWorker() {
   try {
     const wk = new Worker(new URL('./map25d-worker.js', import.meta.url), { type: 'module' });
     wk.onmessage = (e) => {
-      if (!M) return;
+      if (!M || M.worker !== wk) { e.data.data?.bitmap?.close?.(); return; }
       storeChunk(e.data.key, chunkFromData(e.data.data));
       M.onChunk?.();
     };
-    wk.onerror = () => { M.worker = null; M.pending.clear(); };
-    // The worker gets its own copy of the map's colours and heights.
-    wk.postMessage({ type: 'init', w: M.w, h: M.h, sol: M.solData, heights: M.heights });
+    wk.onerror = () => { if (M && M.worker === wk) { M.worker = null; M.pending.clear(); } };
+    // The worker gets its own copy of the map's colours, heights and shore.
+    wk.postMessage({ type: 'init', w: M.w, h: M.h, sol: M.solData, heights: M.heights, rivage: M.rivage });
     M.worker = wk;
   } catch (_) { M.worker = null; }
 }
@@ -159,45 +239,44 @@ function getChunk(cx, cy, budget, drawn = true) {
   }
   if (budget.n <= 0) return null;
   budget.n--;
-  storeChunk(key, chunkFromData(buildChunkData(M.w, M.h, M.solData, M.heights, cx, cy)));
+  storeChunk(key, chunkFromData(buildChunkData(M.w, M.h, M.solData, M.heights, cx, cy, M.rivage)));
   return M.chunks.get(key);
 }
 
+// Map pixels -> screen pixels (bigger on very large screens).
+const zoomFor = (cw) => MAP_ZOOM * Math.max(1, Math.round(cw / 1600));
+
+// Where the map's corner is on the screen: offset (0, 0) = the map's centre
+// in the middle of the screen.
+function corner(cw, ch, ox, oy, z) {
+  return [Math.round(ox + (cw - M.w * z) / 2), Math.round(oy + (ch - M.h * z) / 2)];
+}
+
 // Draws a whole-map picture repeated to cover the screen.
-function tiled(ctx, img, ox, oy, s, cw, ch) {
-  const W = M.w * s, H = M.h * s;
+function tiled(ctx, img, ox, oy, z, cw, ch) {
+  const W = M.w * z, H = M.h * z;
   const x0 = ((ox % W) + W) % W - W, y0 = ((oy % H) + H) % H - H;
   for (let y = y0; y < ch; y += H) for (let x = x0; x < cw; x += W) ctx.drawImage(img, x, y, W, H);
 }
 
 // Waves over the whole screen (the land covers them right after).
-function drawWaves(ctx, ox, oy, s, cw, ch, now) {
-  const frame = Math.floor(now / WAVE_MS) % M.waves.length;
-  if (!M.patterns[frame]) {
-    // Each wave picture once as a canvas (drawn as tiles, cheaper than a
-    // pattern fill).
-    const img = M.waves[frame];
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth; c.height = img.naturalHeight;
-    c.getContext('2d').drawImage(img, 0, 0);
-    M.patterns[frame] = c;
-  }
-  const tile = M.patterns[frame];
+function drawWaves(ctx, ox, oy, z, cw, ch, now) {
+  const tile = M.waves[Math.floor(now / WAVE_MS) % M.waves.length];
   const drift = now * WAVE_DRIFT;
-  const T = tile.width * s, TH = tile.height * s;
+  const T = tile.width * z, TH = tile.height * z;
   const tx = Math.round(ox + drift), ty = Math.round(oy + drift * 0.5);
   const x0 = ((tx % T) + T) % T - T, y0 = ((ty % TH) + TH) % TH - TH;
   for (let y = y0; y < ch; y += TH) for (let x = x0; x < cw; x += T) ctx.drawImage(tile, x, y, T, TH);
 }
 
 // Chunks on screen (a little more for the lean, plus `more`), by their
-// place in the repeated map, the closest to the middle first.
-function viewChunks(cw, ch, ox, oy, more) {
-  const s = Math.max(1, Math.round(cw / 1600));
-  const span = CHUNK * s;
-  const pad = SLICES * s + Math.max(cw, ch) * LEAN * SLICES * 0.5 + more;
+// place in the repeated map, the closest to the middle first. ox, oy: the
+// map's corner on the screen.
+function viewChunks(cw, ch, ox, oy, more, z) {
+  const span = CHUNK * z;
+  const pad = SLICES * z + Math.max(cw, ch) * LEAN * SLICES * 0.5 + more;
   const list = [];
-  const W = M.w * s, H = M.h * s;
+  const W = M.w * z, H = M.h * z;
   // Each copy of the map that touches the screen, then its chunks that do.
   const tx0 = ((ox % W) + W) % W - W, ty0 = ((oy % H) + H) % H - H;
   for (let ty = ty0 - H; ty < ch + pad; ty += H) {
@@ -220,33 +299,43 @@ function viewChunks(cw, ch, ox, oy, more) {
   return list;
 }
 
-/** Draws the map. ox, oy: where the map's corner is on the screen (it
- * repeats). lite: slow device (fewer new chunks per frame). */
+/** Draws the map. ox, oy: how far the map has moved on the screen (0, 0 =
+ * its centre in the middle of the screen; it repeats). lite: slow device
+ * (fewer new chunks per frame without a worker). */
 export function drawMap25d(ctx, cw, ch, ox, oy, now, lite = false) {
   if (!M) return false;
-  const s = Math.max(1, Math.round(cw / 1600));
-  ox = Math.round(ox); oy = Math.round(oy);
+  const z = zoomFor(cw);
+  [ox, oy] = corner(cw, ch, ox, oy, z);
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  tiled(ctx, M.ground, ox, oy, s, cw, ch);
-  drawWaves(ctx, ox, oy, s, cw, ch, now);
-  tiled(ctx, M.land, ox, oy, s, cw, ch);
-  const span = CHUNK * s;
+  tiled(ctx, M.ground, ox, oy, z, cw, ch);
+  if (M.flat) { ctx.restore(); return true; }
+  drawWaves(ctx, ox, oy, z, cw, ch, now);
+  tiled(ctx, M.land, ox, oy, z, cw, ch);
+  const span = CHUNK * z;
   const budget = { n: lite ? 1 : 2 };
   // The chunks a little past the screen are asked for ahead of time.
-  for (const c of viewChunks(cw, ch, ox, oy, span)) getChunk(c.cx, c.cy, budget, false);
-  const list = viewChunks(cw, ch, ox, oy, 0);
+  for (const c of viewChunks(cw, ch, ox, oy, span, z)) getChunk(c.cx, c.cy, budget, false);
+  const list = viewChunks(cw, ch, ox, oy, 0, z);
   for (const c of list) c.chunk = getChunk(c.cx, c.cy, budget);
+  // The shore foam (half-size pictures, drawn twice as big).
+  const frame = Math.floor((now % FOAM_MS) / FOAM_MS * FOAM_FRAMES);
+  const z2 = z * 2;
+  for (const c of list) {
+    const f = c.chunk?.foam;
+    if (!f) continue;
+    ctx.drawImage(c.chunk.atlas, 0, f.sy + frame * f.h, f.w, f.h, c.px + f.x * z2, c.py + f.y * z2, f.w * z2, f.h * z2);
+  }
   const mx = cw / 2, my = ch / 2;
   for (let k = 1; k <= SLICES; k++) {
     const sk = 1 + LEAN * k;
     ctx.save();
-    ctx.translate(mx * (1 - sk), my * (1 - sk) - k * s);
+    ctx.translate(mx * (1 - sk), my * (1 - sk) - k * z);
     ctx.scale(sk, sk);
     for (const c of list) {
       const sl = c.chunk?.slices[k];
       if (!sl) continue;
-      ctx.drawImage(c.chunk.atlas, 0, sl.sy, sl.w, sl.h, c.px + sl.x * s, c.py + sl.y * s, sl.w * s, sl.h * s);
+      ctx.drawImage(c.chunk.atlas, 0, sl.sy, sl.w, sl.h, c.px + sl.x * z, c.py + sl.y * z, sl.w * z, sl.h * z);
     }
     ctx.restore();
   }

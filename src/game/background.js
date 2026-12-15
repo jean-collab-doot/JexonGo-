@@ -12,6 +12,7 @@ let _layers      = [];
 let _lastCanvasW = 0;
 let _lastCanvasH = 0;
 let _activeBiome   = 'ocean';
+let _sy = 0;   // straight mode: how far the 2.5D map has scrolled down
 
 function buildScaledLayer(layer, img, width) {
   const height = Math.max(1, Math.ceil(img.naturalHeight * (width / img.naturalWidth)));
@@ -43,10 +44,11 @@ export function initBackground(biome, levelNum) {
   }];
   _lastCanvasW = 0;
   _lastCanvasH = 0;
+  _sy = 0;
 }
 
 // ── Free flight (game/free-flight.js) ───────────────────────────────────────
-// The 2.5D city map (game/map25d.js) once loaded. Else: the map is repeated in every direction, every other copy mirrored, so its
+// The level's 2.5D map (game/map25d.js) once loaded. Else: the map is repeated in every direction, every other copy mirrored, so its
 // edges always meet themselves: no visible cut. Drawn at a whole-number
 // scale without smoothing (crisp pixels), from one cached copy.
 let _free = false;
@@ -68,7 +70,7 @@ function freeTile(img) {
 }
 
 function drawFreeBackground(ctx, canvas) {
-  // The 2.5D city map (game/map25d.js); the biome picture until it is ready.
+  // The level's 2.5D map (game/map25d.js); the biome picture until it is ready.
   if (map25dReady()) { drawMap25d(ctx, canvas.width, canvas.height, _fx, _fy, performance.now(), isTouchMobile()); return; }
   const l = _layers[0];
   const img = l && getImage(l.key);
@@ -97,6 +99,7 @@ function drawFreeBackground(ctx, canvas) {
 
 export function updateBackground(step = 1) {
   if (_free) return;
+  _sy += _bgSpeed() * step;
   for (const l of _layers) {
     l.y += l.speed * step;
   }
@@ -104,6 +107,9 @@ export function updateBackground(step = 1) {
 
 export function drawBackground(ctx, canvas) {
   if (_free) { drawFreeBackground(ctx, canvas); return; }
+  // Straight mode: the level's 2.5D map scrolling down at the same speed as
+  // the old picture; that picture until the map is ready.
+  if (map25dReady()) { drawMap25d(ctx, canvas.width, canvas.height, 0, Math.round(_sy), performance.now(), isTouchMobile()); return; }
   const cw = canvas.width;
   const ch = canvas.height;
 
