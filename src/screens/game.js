@@ -162,6 +162,19 @@ const AIRCRAFT_SKILLS = {
 const SR71_TURBO_SPEED_MULT = 1.55;
 const F16_EVADE_RADIUS = 90;
 let _turboUntil = 0;
+// ANSWER TURBO (user asked): every 3 correct answers in a row, 5 s of turbo,
+// in free flight and straight mode: the map and the plane go faster, the
+// plane's trail turns to flames, the screen goes a little red (burning more
+// fuel), and the plane can ram the normal enemy planes: they explode, no life
+// lost. Not the special planes (the An-225, the tanker, the C-17s, the A400M
+// and the bosses: they are not rammed).
+const BOOST_EVERY = 3;       // correct answers in a row
+const BOOST_MS = 5000;       // game time (it runs slower while a question waits)
+const BOOST_SPEED = 1.6;     // map and plane speed during the turbo
+let _boostLeft = 0;          // ms of turbo left
+let _boostK = 0;             // 0..1, eases in and out (speed, red screen, flames)
+const boostOn = () => _boostLeft > 0;
+const boostMult = () => 1 + (BOOST_SPEED - 1) * _boostK;
 let _turboReadyAt = 0;
 let _turboButtonHandler = null;
 let _lastTurboHudSecond = -1;
@@ -1787,7 +1800,7 @@ const JS_RADIUS    = 72;     // max joystick drag radius (px on screen)
 function _moveSpeed() {
   const turboSpeed = aircraftTurboActive() ? SR71_TURBO_SPEED_MULT : 1;
   return (isTouchMobile() ? 4.4 : MOVE_SPEED) * (AIRCRAFT[G.activeAircraft]?.ability?.moveSpeed || 1) * turboSpeed
-    * _moveSensitivity;
+    * _moveSensitivity * boostMult();
 }
 
 // ── FREE FLIGHT (pilotage libre, game/free-flight.js) ──────────────────────
@@ -1847,7 +1860,7 @@ function freeSteer(input) {
   steerFree({
     step: _frameStep, input,
     turnMult: _moveSensitivity * Math.min(1.4, _turnRate()),
-    speedMult: (ability.moveSpeed || 1) * (aircraftTurboActive() ? SR71_TURBO_SPEED_MULT : 1),
+    speedMult: (ability.moveSpeed || 1) * (aircraftTurboActive() ? SR71_TURBO_SPEED_MULT : 1) * boostMult(),
     playerSize: getPlayerSize(),
     // No wind push in free flight: a gust made the plane slide sideways
     // (longer during questions, which slow the game), away from where its
@@ -1936,12 +1949,12 @@ function trailHook(owner, l, r) {
   const turn = owner === G.player ? (_free ? Math.abs(freeTurn()) : 0)
     : Math.min(1, Math.abs(owner?.bankVis || owner?.bossBank || owner?.turnRate || 0));
   const vel = !_free && owner?.type === 'boss' ? { x: 0, y: -2 * TRAIL_DRIFT } : null;
-  emitPts(key, l, r, turn, 4 * _trailUnit, vel);
+  emitPts(key, l, r, turn, 4 * _trailUnit, vel, owner === G.player && _boostK > 0.3);
 }
 // At the start of the frame's planes: the air moves, then the squares are
 // drawn under every plane.
 function updateAndDrawWingTrails(frameMs) {
-  const s = _free ? freeShift() : { x: 0, y: TRAIL_DRIFT * (_frameStep || 1) };
+  const s = _free ? freeShift() : { x: 0, y: TRAIL_DRIFT * (_frameStep || 1) * boostMult() };
   updateTrails(frameMs, s.x, s.y, _frameStep || 1);
   _trailSeen.clear();
   _trailUnit = Math.max(1, canvas.width / (canvas.clientWidth || canvas.width));
@@ -1966,10 +1979,14 @@ const MARK = {
   box: '#ffb13b', item: '#ff5fa2', can: '#5ee87a', crate: '#b98cff',
   c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', mate: '#7dd3fc', boss: '#ff3b6b', soldier: '#ff7a3d', an225: '#ff4040',
 };
+const METERS_PER_PLANE = 15;
 function drawFreeArrows(now) {
   const box = { left: 0, top: canvas.height * 0.08, right: canvas.width, bottom: canvas.height - (_canvasQboxH() || 0) };
   const p = G.player;
-  const mark = (o, color, icon) => drawEdgeMarker(ctx, o, p, box, color, now, icon);
+  // Under each marker: how far it is, in meters (a plane length = 15 m).
+  const ps = getPlayerSize();
+  const meters = o => `${Math.round(Math.hypot(o.x - p.x, o.y - p.y) / ps * METERS_PER_PLANE)} m`;
+  const mark = (o, color, icon) => drawEdgeMarker(ctx, o, p, box, color, now, icon, meters(o));
   // The C-17's soldiers: the nearest ones only.
   const soldiers = G.enemies
     .filter(e => e.active && e.type === 'soldier' && !onScreen(e, canvas.width, canvas.height, -10))
@@ -3932,6 +3949,7 @@ function frame(ts = 0) {
   _freeQ += (questionFocusTarget - _freeQ) * (1 - Math.exp(-frameMs / (questionFocusTarget ? 380 : 150)));
   _frameStep = _freeBase * resumeScale * (1 - _freeQ * (1 - FREE_QUESTION_SPEED)) * introSlowScale(frameMs);
   _lastFrameTs = ts;
+  boostStep(frameMs);
   tuneAdaptivePerformance(ts);
 
   if (!_cutsceneActive && !_levelEnding && !_tutorialActive) {
@@ -3958,7 +3976,7 @@ function frame(ts = 0) {
   if (_free) freeFlightStep();
 
   // ── Background ─────────────────────────────────────────────────────────
-  updateBackground(_frameStep);
+  updateBackground(_frameStep * boostMult());
   drawBackground(ctx, canvas);
 
   // ── Weather overlay ────────────────────────────────────────────────────
@@ -3991,7 +4009,7 @@ function frame(ts = 0) {
   // Keep the cloud layer alive during cutscenes as well as active gameplay.
   // Boss entrance/dialogue frames return early below, so drawing clouds only
   // in the gameplay branch made them disappear for the whole boss animation.
-  updateClouds(_frameStep, canvas.width, canvas.height);
+  updateClouds(_frameStep * (_free ? 1 : boostMult()), canvas.width, canvas.height);
   drawClouds(ctx);
   // Readability (game/readability.js): the world a little darker and less
   // colourful, so the planes and shots drawn next stand out.
@@ -4802,6 +4820,7 @@ function frame(ts = 0) {
   updateAim();
   if (!_playerDestroyed) drawAimLine(playerDrawX, playerDrawY);
   if (!_playerDestroyed && _introFly) drawIntroFlyArrow(playerDrawX, playerDrawY);
+  drawBoostScreen();
   if (_free && !_playerDestroyed) drawFreeArrows(ts || performance.now());
   if (!_playerDestroyed && _ctl) drawCtlTutorial(playerDrawX, playerDrawY);
   if (_aimLesson) drawAimLessonTarget();
@@ -6546,6 +6565,41 @@ function playerImmune(now = performance.now()) {
   return _correctionWaiting || answeringQuestion() || now < _answerImmuneUntil || tankerHold();
 }
 
+// ── Answer turbo (see BOOST_EVERY) ──────────────────────────────────────────
+function startBoost() {
+  _boostLeft = BOOST_MS;
+  SFX.missionBoost?.();
+  if (calloutsOn()) callout({ title: 'TURBO !', priority: 2 });
+}
+function boostStep(frameMs) {
+  // Game time: slower while a question waits, stopped in cutscenes.
+  if (_boostLeft > 0 && !_cutsceneActive && !_playerDestroyed) {
+    _boostLeft = Math.max(0, _boostLeft - frameMs * (1 - _freeQ * (1 - FREE_QUESTION_SPEED)));
+  }
+  if (_playerDestroyed || _levelEnding) _boostLeft = 0;
+  _boostK += ((boostOn() ? 1 : 0) - _boostK) * (1 - Math.exp(-frameMs / (boostOn() ? 180 : 450)));
+  if (_boostK < 0.002) _boostK = 0;
+}
+// The screen goes a little red, redder on the edges (the engine burns hard).
+let _boostGrad = null, _boostGradKey = '';
+function drawBoostScreen() {
+  if (_boostK <= 0) return;
+  const w = canvas.width, h = canvas.height, key = `${w}x${h}`;
+  if (_boostGradKey !== key) {
+    _boostGradKey = key;
+    _boostGrad = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.hypot(w, h) * 0.55);
+    _boostGrad.addColorStop(0, 'rgba(255,70,20,0.13)');
+    _boostGrad.addColorStop(0.6, 'rgba(255,55,15,0.3)');
+    _boostGrad.addColorStop(1, 'rgba(255,30,0,0.6)');
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = _boostK * (0.85 + 0.15 * Math.sin(performance.now() / 90));
+  ctx.fillStyle = _boostGrad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
 function onEnemyMissileHit() {
   if (G.lives <= 0 || _invincible > 0) return;
   if (playerImmune()) return;
@@ -6602,7 +6656,16 @@ function onEnemyMissileHit() {
 }
 
 function onEnemyAircraftCollision(enemy) {
-  if (!enemy?.active || G.lives <= 0 || _invincible > 0) return;
+  if (!enemy?.active || G.lives <= 0) return;
+  // Answer turbo: the plane rams a normal enemy plane, which explodes; no
+  // life lost. Bosses are not rammed.
+  if (boostOn() && enemy.type !== 'boss' && !enemy.turncoat && !_playerDestroyed) {
+    onMissileHit(enemy, { damage: 999, type: 'default' });
+    spawnExplosion(G.particles, enemy.x, enemy.y, '#ff8a1f', 22);
+    shakeFrames = Math.max(shakeFrames, 10);
+    return;
+  }
+  if (_invincible > 0) return;
   if (playerImmune()) return;   // immune (question / 3 s after answering)
   // Mystery box shield: blocks this collision, the attacker is destroyed.
   if (mysteryShieldBlock(G.player.x, G.player.y, getPlayerSize())) {
@@ -7412,6 +7475,7 @@ function handleAnswer(choice, btn) {
     const xpBefore = gameXpBreakdown().total;   // for the callout's "+N EXP"
     G.sessionXP += answerXp;
     G.streak++;
+    if (G.streak % BOOST_EVERY === 0 && !lastQuestion && !isTutorialActive() && !_guidedRun) startBoost();
     if (_endless) _endless.best = Math.max(_endless.best, G.streak);
     G.bestAnswerStreak = Math.max(G.bestAnswerStreak || 0, G.streak);
     save('bestAnswerStreak', G.bestAnswerStreak);
@@ -9250,6 +9314,8 @@ export function initGame(levelNum, onComplete) {
   _answerImmuneUntil = 0;
   _turboUntil = 0;
   _turboReadyAt = 0;
+  _boostLeft = 0;
+  _boostK = 0;
   _skillPausedAt = 0;
   _lastTurboHudSecond = -1;
   _nextRegenAt = performance.now() + PC21_REGEN_INTERVAL_MS;

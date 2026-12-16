@@ -569,7 +569,9 @@ export function leadAngle(sx, sy, e, speed) {
 // A marker: the same arrow as the enemy's, and behind it a circle of the
 // item's colour with the item's own animated picture (drawIcon(ctx, x, y,
 // size) draws it centred). Nothing when the thing is on the screen.
-export function drawEdgeMarker(ctx, o, player, box, color, now, drawIcon) {
+// label: a text under the marker, inside the screen (the distance, white,
+// in the game's pixel font).
+export function drawEdgeMarker(ctx, o, player, box, color, now, drawIcon, label = '') {
   if (o.x > box.left && o.x < box.right && o.y > box.top && o.y < box.bottom) return;
   const dx = o.x - player.x, dy = o.y - player.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -590,6 +592,21 @@ export function drawEdgeMarker(ctx, o, player, box, color, now, drawIcon) {
   ctx.restore();
   // The arrow, just beyond the circle, pointing at the thing.
   drawEdgeArrow(ctx, { x: cx + ux, y: cy + uy }, { x: cx, y: cy }, box, color, now, r + 9);
+  if (label) {
+    const fs = isTouchMobile() ? 7 : 9;
+    const lx = Math.round(cx - ux * (r + fs + 4)), ly = Math.round(cy - uy * (r + fs + 4));
+    ctx.save();
+    ctx.font = `${fs}px 'Press Start 2P', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10, 16, 40, .9)';
+    ctx.strokeText(label, lx, ly);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, lx, ly);
+    ctx.restore();
+  }
 }
 
 export function drawEdgeArrow(ctx, o, player, box, color, now, at = 0) {

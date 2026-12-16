@@ -20,7 +20,8 @@ export function resetTrails() { T.clear(); }
 // screen ({ x, y }); turn: 0..1 how hard it turns; gap: px between squares;
 // vel: its squares' own drift in px per step, on top of the air's (the
 // straight-mode bosses hold their place nose down: their trail goes back).
-export function emitPts(key, l, r, turn = 0, gap = 4, vel = null) {
+// hot: the turbo (game.js): the squares are flames (yellow, orange, red).
+export function emitPts(key, l, r, turn = 0, gap = 4, vel = null, hot = false) {
   let t = T.get(key);
   if (!t) { t = { l: [], r: [], seen: 0 }; T.set(key, t); }
   t.seen = _tick;
@@ -28,8 +29,8 @@ export function emitPts(key, l, r, turn = 0, gap = 4, vel = null) {
   if (last && Math.hypot(l.x - last.x, l.y - last.y) < gap) return;   // not far enough yet
   const p = Math.min(1, 0.8 + turn * 0.2);
   const vx = vel?.x || 0, vy = vel?.y || 0;
-  t.l.push({ x: l.x, y: l.y, life: 1, p, vx, vy });
-  t.r.push({ x: r.x, y: r.y, life: 1, p, vx, vy });
+  t.l.push({ x: l.x, y: l.y, life: 1, p: hot ? 1 : p, vx, vy, hot });
+  t.r.push({ x: r.x, y: r.y, life: 1, p: hot ? 1 : p, vx, vy, hot });
   if (t.l.length > MAX_PTS) { t.l.shift(); t.r.shift(); }
 }
 
@@ -51,7 +52,8 @@ export function updateTrails(ms, dx, dy, step = 1) {
 export function drawTrails(ctx, unit = 1) {
   ctx.save();
   for (const pass of [0, 1]) {          // 0: a dark edge (seen on white clouds), 1: the white square
-    ctx.fillStyle = pass ? '#ffffff' : '#1b2a44';
+    let cur = pass ? '#ffffff' : '#1b2a44';
+    ctx.fillStyle = cur;
     for (const t of T.values()) {
       for (const side of [t.l, t.r]) {
         for (const p of side) {
@@ -60,6 +62,10 @@ export function drawTrails(ctx, unit = 1) {
           // 4 px squares near the wing, then 3, then 2 at the end of the trail
           const s = Math.max(1, Math.round((p.life > 0.66 ? 4 : p.life > 0.33 ? 3 : 2) * unit));
           const e = pass ? 0 : Math.max(1, Math.round(unit));
+          if (pass) {
+            const c = p.hot ? (p.life > 0.66 ? '#ffe066' : p.life > 0.33 ? '#ff8a1f' : '#ff3b1f') : '#ffffff';
+            if (c !== cur) ctx.fillStyle = cur = c;
+          }
           ctx.globalAlpha = pass ? Math.min(0.95, a) : a * 0.35;
           ctx.fillRect(Math.round(p.x - s / 2) - e, Math.round(p.y - s / 2) - e, s + 2 * e, s + 2 * e);
         }
