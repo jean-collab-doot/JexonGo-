@@ -86,8 +86,7 @@ html body #btn-lobby-flight { top: 142px; right: 12px; transform-origin: 100% 0;
 @media (min-width: 700px) and (pointer: coarse) and (orientation: landscape) {
   html body #btn-lobby-flight { top: 126px; transform-origin: 100% 0; }
 }
-/* Co-op flies straight: the button is hidden there. */
-#s-menu.is-multi .jx-flight-btn { display: none; }
+/* Co-op flies free or straight too: the button stays in the MULTI lobby. */
 @media (prefers-reduced-motion: reduce) { .jx-flight-btn.is-switch .jx-flight-ico { animation: none; } }
 
 /* Full-screen windows (before / after a game, leaderboard). */

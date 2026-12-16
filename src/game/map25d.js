@@ -36,21 +36,22 @@ const WAVE_MS = 90;            // one wave picture
 const WAVE_DRIFT = 0.006;      // px per ms the waves slide
 const FOAM_MS = 1400;          // one roll of the shore foam
 
-// Maps of each biome: levels first..first + 9. One city map (New York) for
-// every city level; arctic level 33 has none (the one of level 32).
+// Maps of each biome: levels first..first + 9. Each city level has its own
+// city; arctic level 33 has none (the one of level 32).
 const FIRST = { ocean: 1, desert: 11, city: 21, arctic: 31, space: 41 };
-const PREFIX = { ocean: 'ocean', desert: 'desert', city: 'new-york', arctic: 'arctic', space: 'space' };
+const PREFIX = { ocean: 'ocean', desert: 'desert', arctic: 'arctic', space: 'space' };
+const CITY = ['new-york', 'washington', 'charlotte', 'charleston', 'miami', 'dallas', 'san-diego', 'los-angeles', 'san-francisco', 'seattle'];
 const MISSING = { 33: 32 };
 
 /** The map of a level, e.g. 'ocean-lv03'. */
 export function map25dIdFor(biome, levelNum) {
   const b = FIRST[biome] ? biome : 'ocean';
-  if (b === 'city') return 'new-york-lv21';
   const first = FIRST[b];
   let n = Number.isInteger(levelNum) ? levelNum : first;
   if (n < first || n > first + 9) n = first + ((Math.max(1, n) - 1) % 10);
   n = MISSING[n] || n;
-  return `${PREFIX[b]}-lv${String(n).padStart(2, '0')}`;
+  const name = b === 'city' ? CITY[n - first] : PREFIX[b];
+  return `${name}-lv${String(n).padStart(2, '0')}`;
 }
 
 let M = null;

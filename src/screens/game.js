@@ -1797,6 +1797,12 @@ function _moveSpeed() {
 // of the screen. Chosen with the lobby's LIBRE / DROIT button (and in the
 // new-player intro); co-op always flies straight (shared screen positions).
 let _free = false;          // this game is flown freely
+// Free flight: where the screen's top-left corner is in the world, in player
+// sizes (the same on a phone and a computer). Co-op sends the plane's world
+// place with it, so the teammate shows at the right place on each screen.
+let _freeCam = { x: 0, y: 0 };
+const freeWorldOf = (x, y) => { const ps = getPlayerSize(); return { x: _freeCam.x + x / ps, y: _freeCam.y + y / ps }; };
+const freeScreenOf = (wx, wy) => { const ps = getPlayerSize(); return { x: (wx - _freeCam.x) * ps, y: (wy - _freeCam.y) * ps }; };
 let _freeWanted = true;     // the setting (read with the control sensitivity)
 let _freeBase = 1;          // frame step before the slow motion
 let _freeQ = 0;             // 0 -> 1 while a question waits (slow motion)
@@ -1823,6 +1829,13 @@ function freeInput() {
   return 0;
 }
 
+// Turn toward a point of the screen (-1..1).
+function steerToward(x, y) {
+  const dx = x - G.player.x, dy = y - G.player.y;
+  if (Math.hypot(dx, dy) < getPlayerSize()) return 0;
+  return Math.max(-1, Math.min(1, angDiff(Math.atan2(dx, -dy), freeHeading()) / 0.35));
+}
+
 // Where the plane rests on the screen: exactly the middle, always (the
 // camera follows it there, game/free-flight.js cameraFree).
 function freeRest() {
@@ -1846,13 +1859,14 @@ function freeSteer(input) {
 // One frame of free flight: steer, move the camera, move the world.
 function freeFlightStep() {
   const busy = _cutsceneActive || _playerDestroyed || _fuelCrash || _correctionWaiting;
-  freeSteer(busy ? 0 : freeInput());
+  freeSteer(_spectating && _coop?.seen && !_cutsceneActive ? steerToward(_coop.x, _coop.y) : busy ? 0 : freeInput());
   if (_cutsceneActive) flyOnlyFree(_frameStep);
   else {
     const rest = freeRest();
     cameraFree({ player: G.player, step: _frameStep, restX: rest.x, restY: rest.y });
   }
   const s = freeShift();
+  { const ps = getPlayerSize(); _freeCam.x -= s.x / ps; _freeCam.y -= s.y / ps; }
   shiftBackground(s.x * FREE_MAP_PARALLAX, s.y * FREE_MAP_PARALLAX);
   shiftClouds(s.x, s.y, canvas.width, canvas.height);
   if (_cutsceneActive) return;
@@ -1950,7 +1964,7 @@ function withTrail(owner, draw) {
 // nor for the coins.
 const MARK = {
   box: '#ffb13b', item: '#ff5fa2', can: '#5ee87a', crate: '#b98cff',
-  c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', boss: '#ff3b6b', soldier: '#ff7a3d', an225: '#ff4040',
+  c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', mate: '#7dd3fc', boss: '#ff3b6b', soldier: '#ff7a3d', an225: '#ff4040',
 };
 function drawFreeArrows(now) {
   const box = { left: 0, top: canvas.height * 0.08, right: canvas.width, bottom: canvas.height - (_canvasQboxH() || 0) };
@@ -1966,6 +1980,10 @@ function drawFreeArrows(now) {
   for (const an of _anPlanes) mark(an, MARK.an225, (c, x, y, s) => drawFrame(c, 'enemy-an225', 20, x, y, s * 1.35, s * 1.35, { rotate: Math.PI + (an.headingAngle || 0) }));
   const boss = G.enemies.find(e => e.active && e.type === 'boss' && !e.holdEntry);
   if (boss) mark(boss, MARK.boss, (c, x, y, s) => drawFrame(c, boss.spriteKey || 'enemy-boss-new', 0, x, y, s * 1.3, s * 1.3));
+  // The teammate (online co-op): never lost on the map.
+  if (_coop && _coop.seen && !_coop.left) {
+    mark({ x: _coop.x, y: _coop.y }, MARK.mate, (c, x, y, s) => drawAircraftCrisp(c, _coop.aircraft, x, y, s * 1.15, 0, 1, _coop.h || 0));
+  }
   if (fuelOn() && tankerOnScreen()) {
     const t = tankerCenter();
     mark(toScreen(t.x, t.y, p.x, p.y, _tkH), MARK.tanker, (c, x, y, s) => drawTankerIcon(c, x, y, s, now));
@@ -5282,6 +5300,18 @@ function ensureCoopHandlers() {
     } else {
       _coop.vx = _coop.vy = 0;
     }
+    // Free flight on both sides: the teammate's place in the world.
+    const world = _free && Number.isFinite(msg.wx) && Number.isFinite(msg.wy);
+    if (world) {
+      if (_coop.world && _coop.seen && dt > 30 && dt < 1500) {
+        _coop.wvx = (msg.wx - _coop.wtx) / dt;
+        _coop.wvy = (msg.wy - _coop.wty) / dt;
+      } else _coop.wvx = _coop.wvy = 0;
+      if (!_coop.world || !_coop.seen) { _coop.wx = msg.wx; _coop.wy = msg.wy; }
+      _coop.wtx = msg.wx; _coop.wty = msg.wy;
+      _coop.h = Number(msg.h) || 0;
+    }
+    _coop.world = world;
     _coop.stateAt = at;
     _coop.tx = nx;
     _coop.ty = ny;
@@ -5391,6 +5421,11 @@ function startCoop() {
     turnRight: 0, turnLeft: 0,
   };
   _coop.hp = _coop.maxHp;
+  // Free flight: both planes start side by side in the world (host left).
+  if (_free && _coop.mode === 'online') {
+    const ps = getPlayerSize(), side = coopRole() === 'guest' ? 0.75 : -0.75;
+    _freeCam = { x: side - G.player.x / ps, y: -G.player.y / ps };
+  }
   // Bot: same ability as the plane in the hangar (see updateCoopBotAbility).
   _coop.ability = _coop.mode === 'bot' ? (AIRCRAFT[_coop.aircraft]?.ability || null) : null;
   _coop.nextRegen = performance.now() + PC21_REGEN_INTERVAL_MS;
@@ -5726,14 +5761,23 @@ function updateAndDrawCoop(now) {
   } else if (!_coop.left && now >= _coop.nextSend) {
     const x = +(G.player.x / canvas.width).toFixed(4);
     const y = +(G.player.y / canvas.height).toFixed(4);
-    const moved = x !== _coop.sentX || y !== _coop.sentY;
+    const moved = _free || x !== _coop.sentX || y !== _coop.sentY;   // free: always moving
     if (moved || coopStatusKey() !== _coop.sentStatus || now - (_coop.sentAt || 0) >= COOP_IDLE_SEND_MS) {
       sendCoopStateNow(now);
     }
     _coop.nextSend = now + COOP_SEND_MS;
   }
   if (!_coop.seen) return;
-  if (_coop.mode !== 'bot') {
+  if (_coop.mode !== 'bot' && _coop.world) {
+    // Free flight: follow its predicted place in the world, then put it on
+    // this screen (it can be off the screen: a marker shows where).
+    const ahead = Math.min(COOP_PREDICT_MAX_MS * 2, now - (_coop.stateAt || now));
+    const k = Math.min(1, 0.25 * _frameStep);
+    _coop.wx += (_coop.wtx + (_coop.wvx || 0) * ahead - _coop.wx) * k;
+    _coop.wy += (_coop.wty + (_coop.wvy || 0) * ahead - _coop.wy) * k;
+    const sp = freeScreenOf(_coop.wx, _coop.wy);
+    _coop.x = sp.x; _coop.y = sp.y;
+  } else if (_coop.mode !== 'bot') {
     // Follow the predicted position (last update + speed x time since it).
     const ahead = Math.min(COOP_PREDICT_MAX_MS, now - (_coop.stateAt || now));
     const px = Math.max(0, Math.min(canvas.width, _coop.tx + (_coop.vx || 0) * ahead));
@@ -5755,7 +5799,9 @@ function updateAndDrawCoop(now) {
   const skillOn = coopSkillActive(now);
   const ghost = skillOn && _coop.ability?.skill === 'stealth';
   ctx.globalAlpha = stale || _coop.down ? 0.3 : blink ? 0.35 : ghost ? 0.3 + 0.12 * Math.sin(now / 90) : 1;
-  if (_coop.turnRight > 0) {
+  if (_coop.world) {
+    drawAircraftCrisp(ctx, _coop.aircraft, _coop.x, _coop.y, size, _shipFrame, ctx.globalAlpha, _coop.h || 0);
+  } else if (_coop.turnRight > 0) {
     drawFrame(ctx, `ship-${_coop.aircraft}-turn-right`, _coop.turnRight, _coop.x, _coop.y, size, size);
   } else if (_coop.turnLeft > 0) {
     drawFrame(ctx, `ship-${_coop.aircraft}-turn-left`, _coop.turnLeft, _coop.x, _coop.y, size, size);
@@ -7660,7 +7706,9 @@ function sendCoopStateNow(now = performance.now()) {
   if (!_coop || _coop.mode !== 'online' || _coop.left || !canvas || !G.player) return;
   const x = +(G.player.x / canvas.width).toFixed(4);
   const y = +(G.player.y / canvas.height).toFixed(4);
+  const w = _free ? freeWorldOf(G.player.x, G.player.y) : null;
   wsSend({ type: 'coop_state', x, y, aircraft: G.activeAircraft,
+    ...(w ? { wx: +w.x.toFixed(3), wy: +w.y.toFixed(3), h: +freeHeading().toFixed(2) } : {}),
     lives: Math.max(0, G.lives), maxLives: _maxLives, down: _spectating,
     heal: _coop.down ? _coop.healCount : 0,
     tk: tankerSyncId(), ta: _tk.attached >= 0 ? 1 : 0 });
@@ -8513,7 +8561,7 @@ function myBaskets() {
 // The teammate does not hold the refuel up: no teammate, a bot, or one who is
 // down (waiting to be revived), gone or not seen yet.
 function tankerPartnerAbsent() {
-  return !_coop || _coop.mode !== 'online' || _coop.left || !_coop.seen || _coop.down;
+  return _free || !_coop || _coop.mode !== 'online' || _coop.left || !_coop.seen || _coop.down;
 }
 function tankerPartnerReady() { return tankerPartnerAbsent() || !!_coop.tankerAttached; }
 
@@ -9287,7 +9335,8 @@ export function initGame(levelNum, onComplete) {
   } else hideEndlessHud();
 
   loadControlSensitivity();
-  _free = _freeWanted && !G.coopSession;
+  _free = _freeWanted;   // co-op too (each player's LIBRE / DROIT choice)
+  _freeCam = { x: 0, y: 0 };
   resetFree(_free);
   setBackgroundFree(_free);
   setCloudsFree(_free);
