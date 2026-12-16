@@ -4,7 +4,7 @@
 #s-game .fuel-gauge { display: none; }
 #s-game .fuel-gauge.is-on {
   --fg: #5ee87a;
-  position: absolute; right: max(8px, env(safe-area-inset-right)); top: calc(100% + 14px); z-index: 5;
+  position: absolute; right: max(8px, env(safe-area-inset-right)); top: calc(100% + 8px); z-index: 5;   /* same top as the shot meter on the left */
   display: inline-flex; align-items: center; gap: 7px;
   padding: 6px 10px 6px 7px;
   border: 3px solid var(--fg); border-radius: 999px;

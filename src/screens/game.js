@@ -64,7 +64,7 @@ import {
   resetFree, steerFree, cameraFree, flyOnlyFree, shiftAll, escortAngle, setEscortAngle, toScreen, toFrame,
   withFrame, onScreen, spawnAround, spawnAhead, moveLoot, placeFreeEnemies, updateFreeEnemies,
   freeCanFire, noseOf, freeTarget, leadAngle, drawEdgeArrow, baseSpeed, angDiff, dirOf,
-  crossCourse, drawEdgeMarker,
+  crossCourse, drawEdgeMarker, edgeDist,
 } from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import { loadMap25d } from '../game/map25d.js';
@@ -1968,7 +1968,7 @@ function drawFreeArrows(now) {
   if (boss) mark(boss, MARK.boss, (c, x, y, s) => drawFrame(c, boss.spriteKey || 'enemy-boss-new', 0, x, y, s * 1.3, s * 1.3));
   if (fuelOn() && tankerOnScreen()) {
     const t = tankerCenter();
-    mark(toScreen(t.x, t.y, p.x, p.y, escortAngle()), MARK.tanker, (c, x, y, s) => drawTankerIcon(c, x, y, s, now));
+    mark(toScreen(t.x, t.y, p.x, p.y, _tkH), MARK.tanker, (c, x, y, s) => drawTankerIcon(c, x, y, s, now));
   }
   const carrier = airdropCarrierPos();
   const air = carrier && freeAirdropEnv();
@@ -5062,6 +5062,7 @@ function targetPointForShot(source, shot) {
 
 function firePlayerShootingPlan() {
   if (_fuelCrash || _tk.attached >= 0) return false;   // engine stopped / on the tanker: no shots
+  if (mysteryAimItem()) return false;   // blowtorch / laser item: no missile
   const plan = activeShootingPlan();
   const shots = Array.isArray(plan?.missiles) && plan.missiles.length
     ? plan.missiles
@@ -5859,6 +5860,7 @@ function updatePlayerAutoFire(now = performance.now()) {
   if (_cutsceneActive || _transitioning || _correctionWaiting || !G.enemies.some(e => e.active)) {
     return;
   }
+  if (mysteryAimItem()) return;   // blowtorch / laser item: it does the work, no missile
   if (!_nextPlayerShotAt) _nextPlayerShotAt = now + cadenceMs;
   if (now < _nextPlayerShotAt) return;
   const fired = machineGunActive ? fireAirdropMachineGun()
@@ -8515,36 +8517,54 @@ function tankerPartnerAbsent() {
 }
 function tankerPartnerReady() { return tankerPartnerAbsent() || !!_coop.tankerAttached; }
 
-// Free flight: the tanker flies in its own frame, turned toward
-// escortAngle() (it follows the player's heading slowly). It comes from a
-// random side, takes the lead and waits in front; while the player flies
-// straight behind it, it slows down a little until the basket is on the
-// plane's nose (_tkGap: how far the basket still is).
-let _tkGap = 0, _tkBasket = 0;
-function tankerFreeEnv(ms, qOpen) {
+// Free flight: the tanker flies its own straight course (_tkH), at about
+// half the player's speed; it does not follow the player. It comes from off
+// the screen (a marker shows where), the player catches it up and puts the
+// nose in a basket. Connected, the two fly together (the tanker holds the
+// basket on the nose); then it speeds up and goes away on its course.
+// _tkW: its centre on the screen.
+const TANKER_FREE_SPEED = 0.45;       // x the player's speed
+const TANKER_FREE_WAIT_MS = 25000;    // time to catch it and connect
+let _tkH = 0, _tkW = null, _tkLeaveMs = 0;
+function tankerFreeNose() {
+  const ps = getPlayerSize(), p = G.player, h = freeHeading();
+  return { x: p.x + Math.sin(h) * ps * 0.42, y: p.y - Math.cos(h) * ps * 0.42 };
+}
+function tankerFreePlace() {
+  const ps = getPlayerSize(), p = G.player, h = freeHeading();
+  _tkH = h + (Math.random() - 0.5) * 2;
+  const a = h + (Math.random() - 0.5) * 1.6, d = dirOf(a);
+  const far = edgeDist(p.x, p.y, d.x, d.y, canvas.width, canvas.height) + ps * 2.2;
+  _tkW = { x: p.x + d.x * far, y: p.y + d.y * far };
+  _tkLeaveMs = 0;
+}
+function tankerFreeEnv(ms) {
   if (!_free) return null;
-  const ps = getPlayerSize(), p = G.player, a = escortAngle();
-  const h = freeHeading();
-  const noseS = { x: p.x + Math.sin(h) * ps * 0.42, y: p.y - Math.cos(h) * ps * 0.42 };
-  const nose = toFrame(noseS.x, noseS.y, p.x, p.y, a);
+  const p = G.player, ps = getPlayerSize();
+  if (!_tkW) tankerFreePlace();
   const phase = tankerPhase();
-  if (_tk.attached >= 0 || phase === 'refuel') _tkGap = 0;
-  else if (phase === 'wait') {
-    const aligned = Math.abs(angDiff(h, a)) < 0.3 && Math.abs(freeTurn()) < 0.35;
-    if (aligned && !qOpen) _tkGap -= ps * 0.7 * ms / 1000;
-    else if (!aligned) _tkGap += ps * 0.6 * ms / 1000;
-    _tkGap = Math.max(0, Math.min(ps * 2.6, _tkGap));
+  const noseS = tankerFreeNose();
+  if (_tk.attached >= 0 || phase === 'refuel') {
+    // together: the basket stays on the nose
+    _tkH += angDiff(freeHeading(), _tkH) * Math.min(1, ms / 400);
+    const nose = toFrame(noseS.x, noseS.y, p.x, p.y, _tkH);
+    const off = basketOffset(Math.max(0, _tk.attached));
+    _tkW = toScreen(nose.x - off.x, nose.y - off.y, p.x, p.y, _tkH);
+  } else {
+    const sh = freeShift(), v = Math.hypot(sh.x, sh.y), d = dirOf(_tkH);
+    let k = TANKER_FREE_SPEED;
+    if (phase === 'leave') { _tkLeaveMs += ms; k += Math.min(1.8, _tkLeaveMs / 1000); }
+    _tkW.x += sh.x + d.x * v * k;
+    _tkW.y += sh.y + d.y * v * k;
   }
-  const off = basketOffset(_tkBasket);
-  return { cx: nose.x - off.x, cy: nose.y - _tkGap - off.y, y: p.y, reach: Math.hypot(canvas.width, canvas.height) * 0.6, nose };
+  const c = toFrame(_tkW.x, _tkW.y, p.x, p.y, _tkH);
+  const reach = Math.hypot(canvas.width, canvas.height) * 0.6 + ps * 3;
+  const gone = phase === 'leave' && (_tkLeaveMs > 9000 || Math.hypot(_tkW.x - p.x, _tkW.y - p.y) > reach);
+  return { cx: c.x, cy: c.y, waitMs: TANKER_FREE_WAIT_MS, gone, nose: toFrame(noseS.x, noseS.y, p.x, p.y, _tkH) };
 }
 
 function tankerArrived(sendNow = false) {
-  if (_free) {
-    setEscortAngle(freeHeading() + (Math.random() - 0.5) * 4.4);
-    _tkGap = getPlayerSize() * 2.6;
-    _tkBasket = Math.random() < 0.5 ? 0 : 1;
-  }
+  if (_free) _tkW = null;   // placed off the screen on its next update
   if (!tankerOnScreen()) callTankerNow();
   SFX.tankerArrive();
   if (tankerIsOnlineHost()) { _tk.id += 1; if (sendNow) sendCoopStateNow(); }
@@ -8592,20 +8612,22 @@ function updateAndDrawTanker(_frameMs, now) {
   _tkLastNow = now;
   const ps = getPlayerSize();
   const qOpen = tankerQuestionOpen();
-  const tkFree = tankerFreeEnv(frameMs, qOpen);
+  const tkFree = tankerFreeEnv(frameMs);
   const ev = updateTanker(frameMs, {
     flying: planeFlying() && !_fuelCrash && !c17OnScreen(), width: canvas.width, height: canvas.height, playerSize: ps, now,
     paused: qOpen, free: tkFree,
   });
   if (ev === 'arrive') tankerArrived(true);
   if (ev === 'missed' || ev === 'gone') { if (_tk.attached >= 0) tankerDetach(0); }
+  if (ev === 'gone') _tkW = null;
   const phase = tankerPhase();
   const nose = tkFree ? tkFree.nose : { x: G.player.x, y: G.player.y - ps * 0.42 };
   if (phase === 'wait') {
     if (_tk.attached < 0) {
       if (_tk.pause > 0) _tk.pause -= frameMs;
-      else if (!_fuelCrash && !_playerDestroyed && !qOpen) {
-        const i = basketTouched(nose, ps, _free ? [_tkBasket] : myBaskets());
+      // free flight: from behind it (not head-on)
+      else if (!_fuelCrash && !_playerDestroyed && !qOpen && (!_free || Math.abs(angDiff(freeHeading(), _tkH)) < 1)) {
+        const i = basketTouched(nose, ps, _free ? [0, 1] : myBaskets());
         if (i >= 0) {
           _tk.attached = i;
           _tk.mateWait = MATE_WAIT_MS;
@@ -8658,7 +8680,7 @@ function updateAndDrawTanker(_frameMs, now) {
   const partnerIdx = _coop?.mode === 'online' && _coop.tankerAttached ? (tankerIsGuest() ? 0 : 1) : -1;
   _tkDraw = {
     now, playerSize: ps, gentle: gentleFx(),
-    targets: after === 'wait' && _tk.attached < 0 ? (_free ? [_tkBasket] : myBaskets()) : [],
+    targets: after === 'wait' && _tk.attached < 0 ? (_free ? [0, 1] : myBaskets()) : [],
     flowing: after === 'refuel' ? [_tk.attached, partnerIdx].filter(i => i >= 0) : [],
     arrowFrom: after === 'wait' && _tk.attached < 0 && !qOpen ? nose : null,
   };
@@ -8668,8 +8690,10 @@ function updateAndDrawTanker(_frameMs, now) {
 let _tkDraw = null;
 function drawTankerLayer() {
   if (!_tkDraw || !tankerOnScreen()) return;
-  if (_free) withFrame(ctx, G.player.x, G.player.y, escortAngle(), () => drawTanker(ctx, _tkDraw));
-  else drawTanker(ctx, _tkDraw);
+  withTrail('tanker', () => {
+    if (_free) withFrame(ctx, G.player.x, G.player.y, _tkH, () => drawTanker(ctx, _tkDraw));
+    else drawTanker(ctx, _tkDraw);
+  });
 }
 
 // The plane falling: it spins and drops, with small explosions and smoke.

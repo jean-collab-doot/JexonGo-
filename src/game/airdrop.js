@@ -1,6 +1,8 @@
 import { G, addSessionCoins, addSessionXp } from '../state.js';
 import { FULL_UNLOCK } from '../utils/test-mode.js';
 import { drawFrame } from './sprites.js';
+import { getPlayerSize } from './aircraft-draw.js';
+import { isTouchMobile } from '../utils/device.js';
 import { drawMysteryItem } from './mystery.js';
 import { SFX } from '../audio/sound.js';
 import { airdropChanceMult, airdropItemDurationMs } from '../data/upgrades.js';
@@ -53,8 +55,15 @@ function updateParachuteMotion(step, cw) {
     + Math.sin(drop.fallTimer * 0.006) * Math.min(12, cw * 0.016);
 }
 
-function getCarrierPose(cw, ch, timer) {
+// The A400M's size: phones and tablets a little smaller (about the C-17's
+// size); the computer keeps the same size.
+function carrierSize(cw, ch) {
   const size = Math.min(460, cw * 1.08);
+  return isTouchMobile() ? Math.min(size, getPlayerSize() * 4.2, ch * 0.55) : size;
+}
+
+function getCarrierPose(cw, ch, timer) {
+  const size = carrierSize(cw, ch);
   const startY = ch + size * 0.55;
   // Finish the spritesheet animation around the position shown at release,
   // then move the frozen final frame all the way through the top edge.
@@ -218,7 +227,7 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
     SFX.airdropRelease();
     drop.timer = 0;
     // Continue from the exact parachute position in the final carrier frame.
-    const planeSize = Math.min(460, cw * 1.08);
+    const planeSize = carrierSize(cw, ch);
     drop.x = drop.planeX;
     drop.baseX = drop.planeX;
     drop.y = ch * 0.02 + planeSize * RELEASE_CRATE_Y_OFFSET;
@@ -232,7 +241,7 @@ export function updateAirdrop(step, cw, ch, magnetRadius = 0, free = null) {
     updateParachuteMotion(step, cw);
     // Keep falling until the whole crate has left the bottom of the screen;
     // if the player never breaks it, the drop is simply lost.
-    const crateHalfHeight = Math.min(460, cw * 1.08) * DROP_HEIGHT_SCALE / 2;
+    const crateHalfHeight = carrierSize(cw, ch) * DROP_HEIGHT_SCALE / 2;
     if (free ? drop.onT > FREE_CRATE_LIFE : drop.y - crateHalfHeight > screenH) {
       drop.state = AIRDROP_STATE.DONE;
       drop.timer = 0;
@@ -435,7 +444,7 @@ export function drawAirdrop(ctx, cw, ch) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   if (drop.state === AIRDROP_STATE.DESCEND || drop.state === AIRDROP_STATE.LANDED) {
-    const planeSize = Math.min(460, cw * 1.08);
+    const planeSize = carrierSize(cw, ch);
     // The carrier sheet already completes deployment; hold the fully opened
     // parachute and preserve its measured dimensions during the descent.
     drawFrame(
@@ -450,7 +459,7 @@ export function drawAirdrop(ctx, cw, ch) {
     }
   } else if (drop.state === AIRDROP_STATE.OPEN) {
     const frame = Math.min(11, Math.floor(drop.timer / 6));
-    const planeSize = Math.min(460, cw * 1.08);
+    const planeSize = carrierSize(cw, ch);
     drawFrame(
       ctx, 'airdrop-open', frame, drop.x, drop.y,
       planeSize * EXPLOSION_WIDTH_SCALE,

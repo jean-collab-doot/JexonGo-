@@ -280,24 +280,28 @@ function burst(x, y, color) {
   }
 }
 
-// Jamming: the enemies spin and drift at random, never aim or fire, and
-// explode when two of them crash.
+// Jamming: the enemies spin and drift at random, never aim or fire, never
+// follow the player (they do not know where the player is), and explode when
+// two of them crash. Touching one still costs a life (game.js).
 function jamStep(step, env) {
-  // free flight: only the planes on the screen (the others are far away)
-  const live = G.enemies.filter(e => e.active && !e.turncoat && e.type !== 'boss'
-    && (!env.free || (e.x > -20 && e.x < env.width + 20 && e.y > -20 && e.y < env.height + 20)));
+  const live = G.enemies.filter(e => e.active && !e.turncoat && e.type !== 'boss');
+  // free flight: they stay in the world (it moves under the player), they
+  // do not stick to the screen
+  if (env.free) env.shiftList(live.filter(e => e.mysJam));
   for (const e of live) {
     if (!e.mysJam) {
-      e.mysJam = { vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.3) * 1.6, spin: Math.random() * 6, had: Number.isFinite(e.headingAngle), prev: e.headingAngle };
+      e.mysJam = { vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 1.8, spin: Math.random() * 6, had: Number.isFinite(e.headingAngle), prev: e.headingAngle };
     }
     const j = e.mysJam;
-    if (Math.random() < 0.02 * step) { j.vx = (Math.random() - 0.5) * 3.2; j.vy = (Math.random() - 0.4) * 1.8; }
+    if (Math.random() < 0.02 * step) { j.vx = (Math.random() - 0.5) * 3.2; j.vy = (Math.random() - 0.5) * 1.8; }
     e.x += j.vx * step;
     e.y += j.vy * step;
-    if (e.x < 24) { e.x = 24; j.vx = Math.abs(j.vx); }
-    if (e.x > env.width - 24) { e.x = env.width - 24; j.vx = -Math.abs(j.vx); }
-    if (e.y < 30) { e.y = 30; j.vy = Math.abs(j.vy); }
-    if (e.y > env.skyBottom - 30) { e.y = env.skyBottom - 30; j.vy = -Math.abs(j.vy); }
+    if (!env.free) {
+      if (e.x < 24) { e.x = 24; j.vx = Math.abs(j.vx); }
+      if (e.x > env.width - 24) { e.x = env.width - 24; j.vx = -Math.abs(j.vx); }
+      if (e.y < 30) { e.y = 30; j.vy = Math.abs(j.vy); }
+      if (e.y > env.skyBottom - 30) { e.y = env.skyBottom - 30; j.vy = -Math.abs(j.vy); }
+    }
     j.spin += 0.16 * step;
     e.headingAngle = j.spin;
     e.bankVis = 0;
@@ -450,7 +454,8 @@ export function updateMystery(step, env) {
   // While a question waits for its answer, every effect stops (the items'
   // time too) and starts again once it is answered.
   if (env.paused) {
-    endJam();   // the jammed planes fly normally meanwhile, jammed again after
+    // the jammed planes stay jammed (they must never find the player), only
+    // the item's time stops
     S.hudPaused = true;
   } else S.hudPaused = false;
   if (S.noSpawn > 0 && !env.paused) S.noSpawn -= step;
@@ -468,8 +473,8 @@ export function updateMystery(step, env) {
       S.lightningGap = 9;
     }
   }
+  if (itemActive('jam')) jamStep(step, env);   // questions too: still lost
   if (!env.paused) {
-    if (itemActive('jam')) jamStep(step, env);
     if (itemActive('torch')) torchStep(step, env);
     if (itemActive('laser')) laserStep(step, env);
     burnStep(step, env);

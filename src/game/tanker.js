@@ -10,6 +10,7 @@
 // without smoothing.
 import { accent } from '../utils/accent.js';
 import { reportPlaneDraw } from './sprites.js';
+import { isTouchMobile } from '../utils/device.js';
 
 const SRC = '/assets/planes/Fuel%20plane/mrtt-hoses.webp';
 const PIC_W = 393, PIC_H = 387;
@@ -85,7 +86,8 @@ export const tankerWaitLeft = () => T.waitLeft;
 function sizeFor(width, height, playerSize) {
   // About 3 times the player's plane, never taller than 45 % of the screen
   // (landscape phones).
-  const k = Math.min((playerSize * 3.1) / PIC_W, (height * 0.45) / PIC_H);
+  // Phones and tablets: a little smaller (about the C-17's size).
+  const k = Math.min((playerSize * (isTouchMobile() ? 2.6 : 3.1)) / PIC_W, (height * 0.45) / PIC_H);
   T.k = k; T.w = PIC_W * k; T.h = PIC_H * k;
   T.holdY = Math.max(T.h * 0.5 + height * 0.06, height * 0.27);
 }
@@ -106,8 +108,8 @@ const easeIn = t => t * t * t;
 // 'ready' (in place, the 10 s to connect start), 'missed' (nobody connected:
 // it leaves), 'gone' (left the screen), or ''.
 // free: free flight (game.js), in the tanker's own turned frame: { cx, cy }
-// its centre while it waits, { y, reach } the player and how far the screen
-// edge is (it comes in from behind and leaves ahead).
+// its centre (game.js flies it on its own course), waitMs the time to
+// connect, gone: it is far away after leaving.
 export function updateTanker(ms, { flying, width, height, playerSize, now, paused = false, free = null }) {
   let ev = '';
   if (T.phase === 'scheduled') {
@@ -122,6 +124,15 @@ export function updateTanker(ms, { flying, width, height, playerSize, now, pause
   const bob = free ? 0 : Math.sin(now / 1300) * 3;
   T.x = free ? free.cx : width / 2 + sway;
   if (free) T.holdY = free.cy;
+  if (free) {
+    T.y = free.cy;
+    if (T.phase === 'enter' && T.t >= TANKER_ENTER_MS) { T.phase = 'wait'; T.t = 0; T.waitLeft = free.waitMs || TANKER_WAIT_MS; ev = ev || 'ready'; }
+    else if (T.phase === 'wait') {
+      if (!paused) T.waitLeft -= ms;
+      if (T.waitLeft <= 0) { leaveTanker(); ev = 'missed'; }
+    } else if (T.phase === 'leave' && free.gone) { T.phase = 'idle'; ev = 'gone'; }
+    return ev;
+  }
   if (T.phase === 'enter') {
     const p = Math.min(1, T.t / TANKER_ENTER_MS);
     const fromY = free ? free.y + free.reach + T.h * 0.6 : height + T.h * 0.6;
