@@ -2,7 +2,7 @@ import { G, addSessionCoins, addSessionXp } from '../state.js';
 import { FULL_UNLOCK } from '../utils/test-mode.js';
 import { drawFrame } from './sprites.js';
 import { getPlayerSize } from './aircraft-draw.js';
-import { isTouchMobile } from '../utils/device.js';
+import { isTouchMobile, isPhone } from '../utils/device.js';
 import { drawMysteryItem } from './mystery.js';
 import { SFX } from '../audio/sound.js';
 import { airdropChanceMult, airdropItemDurationMs } from '../data/upgrades.js';
@@ -475,7 +475,8 @@ export function drawAirdrop(ctx, cw, ch) {
     const isCoin = drop.reward?.type === 'coins';
     // the EXP turns on itself (its 10-picture strip), the rest as before
     const frame = isExp ? Math.floor(drop.timer / 5) % 10 : (isHeart || isCoin) ? 0 : Math.floor(drop.timer / 6) % 12;
-    const scale = Math.min(460, cw * 1.08) / 460;
+    // phones: the rewards a lot smaller (the EXP was bigger than the plane)
+    const scale = Math.min(460, cw * 1.08) / 460 * (isPhone() ? 0.62 : 1);
     const pickupSize = {
       coins: [52, 52],
       xp: [72, 73],

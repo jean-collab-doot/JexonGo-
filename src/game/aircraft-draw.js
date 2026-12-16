@@ -40,9 +40,10 @@ function getPlayerSize() {
   if (_cachedPlayerSizeW !== w) {
     _cachedPlayerSizeW = w;
     if (isTouchMobile()) {
-      const min = isPhone() ? 48 : 58;   // tablets: ~20% smaller than before (72-96)
-      const max = isPhone() ? 62 : 78;
-      _cachedPlayerSize = Math.round(_clamp(w * 0.18, min, max));
+      // phones: a little smaller (user asked, 2026-12-16: 54 px on a 390 px phone, was 62)
+      const min = isPhone() ? 44 : 58;   // tablets: ~20% smaller than before (72-96)
+      const max = isPhone() ? 54 : 78;
+      _cachedPlayerSize = Math.round(_clamp(w * (isPhone() ? 0.15 : 0.18), min, max));
     } else {
       const narrow = w <= 520;
       _cachedPlayerSize = narrow ? 64 : 90;   // computers: ~20% smaller than before (112)
@@ -69,9 +70,10 @@ function getTouchEnemySize() {
   const w = _layoutWidth();
   if (_cachedEnemySizeW !== w) {
     _cachedEnemySizeW = w;
-    const min = isPhone() ? 58 : 90;
-    const max = isPhone() ? 76 : 120;
-    _cachedEnemySize = Math.round(_clamp(w * 0.22, min, max));
+    // phones: smaller (62 px on a 390 px phone, was 76)
+    const min = isPhone() ? 48 : 90;
+    const max = isPhone() ? 62 : 120;
+    _cachedEnemySize = Math.round(_clamp(w * (isPhone() ? 0.16 : 0.22), min, max));
   }
   return _cachedEnemySize;
 }
@@ -80,7 +82,7 @@ export function getEnemyDrawSize(enemy) {
   if (enemy?.a330Boss || enemy?.b52Boss || enemy?.kawasakiBoss || enemy?.c5Boss || enemy?.spaceShuttleBoss) {
     const w = _layoutWidth();
     const size = isTouchMobile()
-      ? _clamp(w * 0.40, 115, 170)
+      ? (isPhone() ? _clamp(w * 0.34, 100, 150) : _clamp(w * 0.40, 115, 170))
       : _clamp(w * 0.34, 180, 300);
     // Never bigger than the playfield allows: on a short / landscape screen
     // the width-based size alone pushed the boss half off the top.
