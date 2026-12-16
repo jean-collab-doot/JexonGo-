@@ -12,8 +12,10 @@
   box-shadow: 0 0 6px color-mix(in srgb, var(--fg) 45%, transparent);
   pointer-events: none;
 }
-/* Boss levels: under the boss health bar. */
-#s-game:has(#boss-health-wrap:not(.hidden)) .fuel-gauge.is-on { top: calc(100% + 64px); }
+/* Boss levels: the boss health bar covers the top of the play area: the
+   shot meter row and the gauge both go just under it, on the same line. */
+#s-game:has(#boss-health-wrap:not(.hidden)) .fuel-gauge.is-on { top: calc(100% + 36px); }
+#s-game:has(#boss-health-wrap:not(.hidden)) #hud-under { top: calc(100% + 48px); }
 #s-game .fuel-gauge-icon {
   width: 16px; height: 16px; flex: none;
   image-rendering: pixelated; image-rendering: crisp-edges;

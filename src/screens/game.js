@@ -102,7 +102,7 @@ import { resetWingmen, startWingmenEntry, wingmenIn, updateWingmen, wingmanPos, 
 import { resetCombo, comboCorrect, comboMistake, cashCombo, comboState, gameXpBreakdown, WAVE_SIZE, FAST_SECONDS } from '../systems/xp-combo.js';
 import {
   setHudXp, setHudCoins, setComboBadge, hideComboBadge, comboBadgeDrop, comboStepReached, resetComboFx,
-  calloutAnswer, calloutCash, calloutExpMax, calloutKill, calloutMistake, calloutHit, calloutNuke, callout,
+  calloutAnswer, calloutCash, calloutExpMax, calloutKill, calloutMistake, calloutHit, calloutNuke, calloutBoost, callout,
 } from './combo-fx.js';
 import { load, save } from '../utils/storage.js';
 import { t, getLang } from '../i18n.js';
@@ -6568,8 +6568,9 @@ function playerImmune(now = performance.now()) {
 // ── Answer turbo (see BOOST_EVERY) ──────────────────────────────────────────
 function startBoost() {
   _boostLeft = BOOST_MS;
-  SFX.missionBoost?.();
-  if (calloutsOn()) callout({ title: 'TURBO !', priority: 2 });
+  SFX.boostFlame?.();
+  // Just after the answer's own callout ("BRAVO !"), which would hide it.
+  setTimeout(() => { if (boostOn() && calloutsOn()) calloutBoost(); }, 700);
 }
 function boostStep(frameMs) {
   // Game time: slower while a question waits, stopped in cutscenes.

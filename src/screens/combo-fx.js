@@ -349,6 +349,11 @@ export function calloutNuke({ xp = 0, coins = 0 } = {}) {
   });
 }
 
+// The answer turbo (game.js startBoost): "BOOST !" in flames.
+export function calloutBoost() {
+  callout({ title: 'BOOST !', tone: 'fire', priority: 3, now: true });
+}
+
 // New game: nothing left on screen.
 export function resetComboFx() {
   _maxShown = false;

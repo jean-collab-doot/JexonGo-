@@ -69,7 +69,7 @@
   #jx-callouts { top: 21%; }
   /* Good moments happen while the question waits at the bottom: big. A
      mistake shows during the correction: it stays left of the answers. */
-  .jx-callout.is-good { --co-w: min(36vw, 560px); }
+  .jx-callout.is-good, .jx-callout.is-fire { --co-w: min(36vw, 560px); }
   .jx-callout.is-soft { --co-w: min(23vw, 330px); }
 }
 .jx-callout {
@@ -110,6 +110,19 @@
 .jx-callout.is-soft .jx-callout-title { color: #ffb4a2; text-shadow: 0 4px 0 #6b2a1e, 3px 0 0 #6b2a1e, -2px 0 0 #6b2a1e, 0 -2px 0 #6b2a1e; }
 .jx-callout.is-soft .jx-callout-value { color: #ffe0d8; text-shadow: 0 3px 0 #6b2a1e, 2px 0 0 #6b2a1e, -2px 0 0 #6b2a1e; }
 .jx-callout.is-soft .jx-callout-sub { color: #fff1ec; text-shadow: 0 2px 0 #6b2a1e, 1px 0 0 #6b2a1e, -1px 0 0 #6b2a1e; }
+
+/* The answer turbo: "BOOST !" in flames (yellow to red, flickering). */
+.jx-callout.is-fire .jx-callout-title {
+  color: #ffe066;
+  text-shadow: 0 4px 0 #8a1600, 3px 0 0 #8a1600, -2px 0 0 #8a1600, 0 -2px 0 #8a1600,
+    0 -6px 14px rgba(255, 120, 20, .85), 0 0 26px rgba(255, 60, 0, .6);
+  animation: coFire .32s steps(2) infinite;
+}
+@keyframes coFire {
+  0%   { color: #ffe066; transform: skewX(-7deg) translateY(0); }
+  50%  { color: #ff9a1f; transform: skewX(-7deg) translateY(-2px) scale(1.03); }
+  100% { color: #ffe066; transform: skewX(-7deg) translateY(0); }
+}
 
 @keyframes coIn {
   0%   { opacity: 0; transform: translateX(-40px) scale(.55); }

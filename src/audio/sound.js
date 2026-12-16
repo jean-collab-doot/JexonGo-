@@ -1417,6 +1417,27 @@ export const SFX = {
     _after(1150, () => [1568, 2093, 2637].forEach((f, i) =>
       _after(i * 45, () => _tone(_ac(), f, 'sine', 0.22, 0.08))));
   },
+  // The answer turbo: a soft flame whoosh with a few crackles (not loud).
+  boostFlame() {
+    try {
+      const ctx = _ac(), now = ctx.currentTime, dur = 1.3;
+      const vol = Math.max(0.0005, 0.14 * _sfxVol);
+      const src = ctx.createBufferSource();
+      src.buffer = _noiseBuffer(ctx);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(350, now);
+      f.frequency.exponentialRampToValueAtTime(1700, now + 0.25);
+      f.frequency.exponentialRampToValueAtTime(500, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(vol, now + 0.12);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(f); f.connect(g); g.connect(_fxOut(ctx));
+      src.start(now, Math.random() * 1.5); src.stop(now + dur);
+      for (let i = 0; i < 6; i++) _after(90 + i * 140 + Math.random() * 60, () => _noise(_ac(), 0.03, 0.05));
+    } catch (_) {}
+  },
   // The plane boosts off the top of the screen at the end of a won level.
   missionBoost() {
     _sweep(300, 4200, 0.8, 0.4, 0.9);
