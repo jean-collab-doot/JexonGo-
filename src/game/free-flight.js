@@ -160,10 +160,10 @@ export function moveLoot(o, step, cw, ch, player, size = 32) {
 // Some lone planes (CHASE: chance and length depend on the type) DO tail the
 // player for a while (5 to 30 s), banking after it from behind, then break
 // off with a turn and leave.
-const TURN = { basic: 0.9, turner: 1.25, interceptor: 0.85, fast: 1.4, tank: 2 };   // rad / s at full bank
-const SPEED = { basic: 0.95, turner: 1.0, interceptor: 1.1, fast: 1.15, tank: 0.9 };
+const TURN = { basic: 0.9, turner: 1.25, interceptor: 0.85, fast: 1.4, tank: 2, an225: 0.45 };   // rad / s at full bank
+const SPEED = { basic: 0.95, turner: 1.0, interceptor: 1.1, fast: 1.15, tank: 0.9, an225: 0.6 };
 // Chance of a half turn (instead of a gentle one) after crossing the screen.
-const HALF_TURN = { basic: 0.08, turner: 0.35, interceptor: 0.15, fast: 0.3 };
+const HALF_TURN = { basic: 0.08, turner: 0.35, interceptor: 0.15, fast: 0.3, an225: 0 };
 const TURN_CHANCE = 0.7;      // chance of one turn after crossing the screen
 const MAX_UNSEEN_S = 14;      // never came on the screen: gone
 const ROLL = 0.06;            // how fast a plane rolls into / out of a turn
@@ -206,6 +206,40 @@ function passPoint(player, size, side) {
 export function crossCourse(x, y, player, size, speed) {
   const t = passPoint(player, size, Math.random() < 0.5 ? -1 : 1);
   return courseTo(x, y, t.x, t.y, speed);
+}
+
+// ── The boss (game.js) ───────────────────────────────────────────────────
+// A big plane that always chases the player: it aims at a point on the
+// player's tail and turns toward it like a real plane (rolls in, turns at
+// most BOSS_TURN, rolls out). It turns slower than the player (110°/s), so
+// the player can turn inside it and get behind it. Its speed: the player's,
+// more when it is far, less when it sits on the tail (it stays behind).
+export const BOSS_TURN = 0.75;          // rad / s at full bank
+const BOSS_SPEED = { far: 1.3, near: 1.08, tail: 0.92 };
+export function bossChase(e, env) {
+  const { step, player, playerSize, size } = env;
+  const b = e.bf || (e.bf = { h: (e.headingAngle || 0) + Math.PI, tr: 0 });
+  e.x += F.sx; e.y += F.sy;             // the world moves under the camera
+  const back = dirOf(F.heading);
+  const d = playerSize * 2.2 + size * 0.45;
+  const tx = player.x - back.x * d, ty = player.y - back.y * d;
+  const dTail = Math.hypot(tx - e.x, ty - e.y);
+  const dist = Math.hypot(player.x - e.x, player.y - e.y);
+  let k = dTail > size * 3 ? BOSS_SPEED.far : dTail > size ? BOSS_SPEED.near : BOSS_SPEED.tail;
+  if (dist < size * 0.55 + playerSize * 0.5) k = Math.min(k, 0.8);   // never through the player
+  const sp = F.v0 * k;
+  const left = angDiff(courseTo(e.x, e.y, tx, ty, sp), b.h);
+  const want = Math.max(-BOSS_TURN, Math.min(BOSS_TURN, left * 2.2)) / stepsPerSec();
+  b.tr += (want - b.tr) * Math.min(1, ROLL * step);
+  let dh = b.tr * step;
+  if (Math.abs(dh) > Math.abs(left)) dh = left;
+  b.h += dh;
+  e.x += Math.sin(b.h) * sp * step;
+  e.y += -Math.cos(b.h) * sp * step;
+  e.headingAngle = b.h + Math.PI;
+  // Its bank (its sheet, > 0: banking left): full at BOSS_TURN.
+  const rate = step ? dh / step : 0;
+  e.bossBankWant = Math.max(-1, Math.min(1, -rate * stepsPerSec() / BOSS_TURN));
 }
 
 // New enemies of one spawn: placed off the screen around the player.

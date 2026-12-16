@@ -9,6 +9,7 @@
 // wing pods (frame 1: in, frame 10: out, 9-10 loop: the hoses wave). Drawn
 // without smoothing.
 import { accent } from '../utils/accent.js';
+import { reportPlaneDraw } from './sprites.js';
 
 const SRC = '/assets/planes/Fuel%20plane/mrtt-hoses.webp';
 const PIC_W = 393, PIC_H = 387;
@@ -192,6 +193,8 @@ export function drawTanker(ctx, { now, playerSize, targets = [], flowing = [], a
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, (f % COLS) * PIC_W, Math.floor(f / COLS) * PIC_H, PIC_W, PIC_H, left, top, T.w, T.h);
+    // its wing-tip trails (game/wing-trails.js)
+    reportPlaneDraw(ctx, 'tanker', img, (f % COLS) * PIC_W, Math.floor(f / COLS) * PIC_H, PIC_W, PIC_H, left + T.w / 2, top + T.h / 2, T.w, T.h);
     ctx.restore();
   }
   // Fuel running down the hose(s).

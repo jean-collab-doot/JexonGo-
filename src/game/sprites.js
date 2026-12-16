@@ -92,20 +92,17 @@ export const SPRITE_DEFS = {
   'enemy-fast-bank':   { path: '/assets/enemies/planes/enemy-fast-bank.png',   frames: 10, frameCols: 5, frameRows: 2 },
   'enemy-turner-bank': { path: '/assets/enemies/planes/enemy-turner-bank.png', frames: 10, frameCols: 5, frameRows: 2 },
   'enemy-boss-new':  { path: '/assets/enemies/planes/enemy-boss-normalized.png',  frames: 12, frameCols: 4, frameRows: 3 },
-  'boss-a330': { path: '/assets/enemies/Boss/A330%20MRTT/A330_MRTT.webp', frames: 1 },
-  'boss-b52': { path: '/assets/enemies/Boss/B52/B52_Tourelle_Avant_4_Animations/b52-turret-center-right-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-b52-left': { path: '/assets/enemies/Boss/B52/B52_Tourelle_Avant_4_Animations/b52-turret-center-left-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-b52-left-return': { path: '/assets/enemies/Boss/B52/B52_Tourelle_Avant_4_Animations/b52-turret-left-center-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-b52-right-return': { path: '/assets/enemies/Boss/B52/B52_Tourelle_Avant_4_Animations/b52-turret-right-center-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-kawasaki-c2': { path: '/assets/enemies/Boss/Kawasaki_C2/kawasaki-c2-center-right-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-kawasaki-c2-left': { path: '/assets/enemies/Boss/Kawasaki_C2/kawasaki-c2-center-left-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-kawasaki-c2-left-return': { path: '/assets/enemies/Boss/Kawasaki_C2/kawasaki-c2-left-center-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-kawasaki-c2-right-return': { path: '/assets/enemies/Boss/Kawasaki_C2/kawasaki-c2-right-center-24-512.webp', frames: 24, frameCols: 4, frameRows: 6 },
-  'boss-c5-galaxy': { path: '/assets/enemies/Boss/C5_Galaxy/Lockheed_C5_Galaxy_Antarctic_Machine_Gun.webp', frames: 1 },
-  // STS: 10-frame engine-thrust loop (from "New enemy boss/12 plans droit",
-  // magenta removed). No turret art, so both keys share the same sheet.
-  'boss-space-shuttle': { path: '/assets/enemies/Boss/Space_Shuttle_STS/space-shuttle-engine-10.png', frames: 10, frameCols: 5, frameRows: 2 },
-  'boss-space-shuttle-left': { path: '/assets/enemies/Boss/Space_Shuttle_STS/space-shuttle-engine-10.png', frames: 10, frameCols: 5, frameRows: 2 },
+  // The bosses (user's v2 sheets, magenta removed, plane centred, 320 px
+  // cells): 0-9 bank left (0 = level), 10-19 bank right, 20-29 the loop
+  // (B-52 / C-5 / C-2: the turret sweeping; A330 and STS: vortices / engine
+  // flames growing, then 28-29 looping). See bossSheetFrame (aircraft-draw.js).
+  'boss-a330':         { path: '/assets/enemies/Boss/A330%20MRTT/mrtt-boss.webp', frames: 30, frameCols: 5, frameRows: 6 },
+  'boss-b52':          { path: '/assets/enemies/Boss/B52/b52-v2.webp', frames: 30, frameCols: 5, frameRows: 6 },
+  'boss-kawasaki-c2':  { path: '/assets/enemies/Boss/Kawasaki_C2/c2-v2.webp', frames: 30, frameCols: 5, frameRows: 6 },
+  'boss-c5-galaxy':    { path: '/assets/enemies/Boss/C5_Galaxy/c5-v2.webp', frames: 30, frameCols: 5, frameRows: 6 },
+  'boss-space-shuttle':{ path: '/assets/enemies/Boss/Space_Shuttle_STS/sts-v2.webp', frames: 30, frameCols: 5, frameRows: 6 },
+  // An-225 (game.js: it drops nuclear bombs): same layout, 256 px cells.
+  'enemy-an225':       { path: '/assets/enemies/planes/an225.webp', frames: 30, frameCols: 5, frameRows: 6 },
   // FX — death / hit
   'enemy-death': { path: '/assets/enemies/enemy-explosion.png', frames: 7 },
   // FX
@@ -279,12 +276,13 @@ export const ENEMY_SPRITE = {
   turner: 'enemy-mirage-new',
   interceptor: 'enemy-f14-v4',
   soldier: 'enemy-soldier',
+  an225: 'enemy-an225',
   boss:  'enemy-boss-new',
 };
 
 // Biome → sprite keys required before gameplay starts
 const SHIP_KEYS   = ['ship-t6','ship-pc21','ship-c130','ship-a10','ship-f16','ship-f18','ship-f22','ship-f35','ship-b2','ship-sr71','ship-f117'];
-const ENEMY_KEYS  = ['enemy-basic-new','enemy-fast-new','enemy-tank-new','enemy-apache-new','enemy-mirage-new','enemy-f14-v4','enemy-f15-v1','enemy-typhoon-v1','c17-fly','c17-drop','enemy-soldier','enemy-fast-bank','enemy-turner-bank','enemy-boss-new','boss-a330','boss-b52','boss-b52-left','boss-b52-left-return','boss-b52-right-return','boss-kawasaki-c2','boss-kawasaki-c2-left','boss-kawasaki-c2-left-return','boss-kawasaki-c2-right-return','boss-c5-galaxy','boss-space-shuttle','boss-space-shuttle-left','enemy-death'];
+const ENEMY_KEYS  = ['enemy-basic-new','enemy-fast-new','enemy-tank-new','enemy-apache-new','enemy-mirage-new','enemy-f14-v4','enemy-f15-v1','enemy-typhoon-v1','c17-fly','c17-drop','enemy-soldier','enemy-fast-bank','enemy-turner-bank','enemy-boss-new','boss-a330','boss-b52','boss-kawasaki-c2','boss-c5-galaxy','boss-space-shuttle','enemy-an225','enemy-death'];
 const FX_KEYS     = ['bolt','missile-fire','missile-ice','missile-nuke','nuke-pivot','missile-ray','explosion-fire','explosion-ice','explosion-nuke','explosion-ray','spark','fire-ball'];
 const CLOUD_KEYS = Array.from({ length: 12 }, (_, i) => `cloud-${i + 1}`);
 const AIRDROP_KEYS = ['airdrop-plane', 'airdrop-plane-exit', 'airdrop-crate', 'airdrop-parachute-final', 'airdrop-open', 'airdrop-plan-icon', 'airdrop-coin', 'map-coin-spin', 'airdrop-exp', 'exp-spin', 'airdrop-heart', 'airdrop-xray'];
@@ -312,10 +310,10 @@ export function preloadShips(activeAircraft = 't6') {
 
 const BOSS_SPRITES_BY_LEVEL = {
   10: ['boss-a330'],
-  20: ['boss-b52', 'boss-b52-left', 'boss-b52-left-return', 'boss-b52-right-return'],
-  30: ['boss-kawasaki-c2', 'boss-kawasaki-c2-left', 'boss-kawasaki-c2-left-return', 'boss-kawasaki-c2-right-return'],
+  20: ['boss-b52'],
+  30: ['boss-kawasaki-c2'],
   40: ['boss-c5-galaxy'],
-  50: ['boss-space-shuttle', 'boss-space-shuttle-left'],
+  50: ['boss-space-shuttle'],
 };
 
 /** Preload every sprite required for a biome. Missing files are warned, never thrown. */
@@ -401,6 +399,57 @@ export function preloadSprite(key) {
  * @param {number}  [opts.rotate=0]
  * @param {number}  [opts.alpha=1]
  */
+// ── Wing tips (game/wing-trails.js) ─────────────────────────────────────────
+// While an owner is set (game.js: the plane about to be drawn), every plane
+// picture drawn on the game canvas reports where its two wing tips land on
+// the screen. The tips are measured once on the picture itself (the widest
+// opaque columns), so each plane, each frame and each size is exact.
+const PLANE_RE = /^(ship-|boss-|enemy-(?!apache|soldier|death|tank)|c17-(fly|drop)|airdrop-plane|tanker)/;
+const _tips = new Map();
+let _hook = null, _hookCtx = null, _owner = null, _tipCanvas = null;
+export function setPlaneDrawHook(ctx, fn) { _hookCtx = ctx; _hook = fn; }
+export function setPlaneOwner(owner) { _owner = owner; }
+// The two tips of one picture (a rectangle of img), as shares of its size
+// from its centre ({ l: [u, v], r: [u, v] }), or null (not loaded yet).
+function tipsOf(img, sx, sy, sw, sh) {
+  const id = `${img.src}|${sx}|${sy}|${sw}|${sh}`;
+  if (_tips.has(id)) return _tips.get(id);
+  if (!img.complete || !img.naturalWidth) return null;
+  const k = Math.min(1, 160 / Math.max(sw, sh));
+  const W = Math.max(8, Math.round(sw * k)), H = Math.max(8, Math.round(sh * k));
+  if (!_tipCanvas) _tipCanvas = document.createElement('canvas');
+  _tipCanvas.width = W; _tipCanvas.height = H;
+  const g = _tipCanvas.getContext('2d', { willReadFrequently: true });
+  g.clearRect(0, 0, W, H);
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+  let data;
+  try { data = g.getImageData(0, 0, W, H).data; } catch { _tips.set(id, null); return null; }
+  const solid = (x, y) => data[(y * W + x) * 4 + 3] > 110;
+  const colY = x => { let n = 0, t = 0; for (let y = 0; y < H; y++) if (solid(x, y)) { n++; t += y; } return n ? t / n : -1; };
+  let xl = -1, xr = -1;
+  for (let x = 0; x < W && xl < 0; x++) if (colY(x) >= 0) xl = x;
+  for (let x = W - 1; x >= 0 && xr < 0; x--) if (colY(x) >= 0) xr = x;
+  let res = null;
+  if (xl >= 0 && xr > xl) {
+    // The tip: the mean height of the outermost two columns on each side.
+    const yl = (colY(xl) + Math.max(0, colY(xl + 1))) / (colY(xl + 1) >= 0 ? 2 : 1);
+    const yr = (colY(xr) + Math.max(0, colY(xr - 1))) / (colY(xr - 1) >= 0 ? 2 : 1);
+    res = { l: [(xl + 0.5) / W - 0.5, (yl + 0.5) / H - 0.5], r: [(xr + 0.5) / W - 0.5, (yr + 0.5) / H - 0.5] };
+  }
+  _tips.set(id, res);
+  return res;
+}
+// Called by every draw of a picture: (cx, cy, w, h) in the ctx's current
+// frame (its transform: turns, leaning, the C-17's frame...).
+export function reportPlaneDraw(ctx, key, img, sx, sy, sw, sh, cx, cy, w, h) {
+  if (!_hook || !_owner || ctx !== _hookCtx || !PLANE_RE.test(key)) return;
+  const t = tipsOf(img, sx, sy, sw, sh);
+  if (!t) return;
+  const m = ctx.getTransform();
+  const at = ([u, v]) => { const x = cx + u * w, y = cy + v * h; return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f }; };
+  _hook(_owner, at(t.l), at(t.r));
+}
+
 // Crisp turned sprite (free flight: the player's plane turned in every
 // direction): the frame is first scaled once, smoothly, to its size on the
 // screen and kept; that copy is then turned without smoothing, so the pixel
@@ -435,6 +484,10 @@ export function drawFrameCrisp(ctx, key, frame, cx, cy, w, h, { rotate = 0, alph
   if (rotate) ctx.rotate(rotate);
   if (scaleX !== 1) ctx.scale(scaleX, 1);
   ctx.drawImage(c, -W / 2, -H / 2);
+  if (_owner) {
+    const fw = img.naturalWidth / cols, fh = img.naturalHeight / rows;
+    reportPlaneDraw(ctx, key, img, (f % cols) * fw, Math.floor(f / cols) * fh, fw, fh, 0, 0, W, H);
+  }
   ctx.restore();
 }
 
@@ -467,7 +520,9 @@ export function drawFrame(ctx, key, frame, cx, cy, w, h, { rotate = 0, alpha = 1
     ctx.translate(cx, cy);
     ctx.rotate(rotate);
     ctx.drawImage(img, bsx, bsy, bfw, bfh, -w / 2, -h / 2, w, h);
+    if (_owner) reportPlaneDraw(ctx, key, img, sx, sy, fw, fh, 0, 0, w, h);
     ctx.restore();
+    return;
   } else if (alpha !== 1) {
     ctx.save();
     ctx.globalAlpha *= alpha;
@@ -476,4 +531,5 @@ export function drawFrame(ctx, key, frame, cx, cy, w, h, { rotate = 0, alpha = 1
   } else {
     ctx.drawImage(img, bsx, bsy, bfw, bfh, cx - w / 2, cy - h / 2, w, h);
   }
+  if (_owner) reportPlaneDraw(ctx, key, img, sx, sy, fw, fh, cx, cy, w, h);
 }

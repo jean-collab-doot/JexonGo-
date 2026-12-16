@@ -1,11 +1,13 @@
 // Wing-tip trails: little white pixel squares left in the air by the two
 // wing tips of every plane of the game (the player's, the enemies, the
-// tanker, the A400M, the C-17s, the bosses), all the time, also in a
-// straight line, a little brighter in a turn. The squares stay in the air:
-// in free flight the world moves them (like the clouds), in straight mode
-// they drift down with the scenery, so they stream behind each plane.
-// game.js: updateTrails() once a frame, emitTrail() for each plane, then
-// drawTrails().
+// tanker, the A400M, the C-17s, the An-225, the bosses), all the time, also
+// in a straight line, a little brighter in a turn. The squares stay in the
+// air: in free flight the world moves them (like the clouds), in straight
+// mode they drift down with the scenery, so they stream behind each plane.
+// The tips come from the pictures themselves (game/sprites.js measures the
+// widest opaque columns of each frame), so they sit right on the wing ends.
+// game.js: updateTrails() at the start of the frame, then each plane drawn
+// calls emitPts() with its two tips on the screen, drawTrails() below them.
 
 const LIFE_MS = 1100;       // how long a square lasts (real time)
 const MAX_PTS = 60;         // squares per wing tip
@@ -14,35 +16,34 @@ let _tick = 0;
 
 export function resetTrails() { T.clear(); }
 
-// key: the plane (any object); x, y: its centre on the screen; nose: where
-// it points (0 = up, clockwise); half: half its wing span in px; fwd: the
-// tips are this many px ahead of the centre; turn: 0..1 how hard it turns;
-// gap: px between two squares.
-export function emitTrail(key, x, y, nose, half, fwd = 0, turn = 0, gap = 4) {
+// key: the plane (any object or name); l, r: its two wing tips on the
+// screen ({ x, y }); turn: 0..1 how hard it turns; gap: px between squares;
+// vel: its squares' own drift in px per step, on top of the air's (the
+// straight-mode bosses hold their place nose down: their trail goes back).
+export function emitPts(key, l, r, turn = 0, gap = 4, vel = null) {
   let t = T.get(key);
   if (!t) { t = { l: [], r: [], seen: 0 }; T.set(key, t); }
   t.seen = _tick;
-  const fx = Math.sin(nose), fy = -Math.cos(nose);   // forward
-  const rx = Math.cos(nose), ry = Math.sin(nose);    // toward the right wing
-  const lx = x - rx * half + fx * fwd, ly = y - ry * half + fy * fwd;
   const last = t.l[t.l.length - 1];
-  if (last && Math.hypot(lx - last.x, ly - last.y) < gap) return;   // not far enough yet
+  if (last && Math.hypot(l.x - last.x, l.y - last.y) < gap) return;   // not far enough yet
   const p = Math.min(1, 0.8 + turn * 0.2);
-  t.l.push({ x: lx, y: ly, life: 1, p });
-  t.r.push({ x: x + rx * half + fx * fwd, y: y + ry * half + fy * fwd, life: 1, p });
+  const vx = vel?.x || 0, vy = vel?.y || 0;
+  t.l.push({ x: l.x, y: l.y, life: 1, p, vx, vy });
+  t.r.push({ x: r.x, y: r.y, life: 1, p, vx, vy });
   if (t.l.length > MAX_PTS) { t.l.shift(); t.r.shift(); }
 }
 
-// ms: real time of this frame; dx, dy: how far the air moved on the screen.
-export function updateTrails(ms, dx, dy) {
+// ms: real time of this frame; dx, dy: how far the air moved on the screen;
+// step: the frame's step (the squares' own drift).
+export function updateTrails(ms, dx, dy, step = 1) {
   _tick++;
   const fade = ms / LIFE_MS;
   for (const [key, t] of T) {
     for (const side of [t.l, t.r]) {
-      for (const p of side) { p.life -= fade; p.x += dx; p.y += dy; }
+      for (const p of side) { p.life -= fade; p.x += dx + p.vx * step; p.y += dy + p.vy * step; }
       while (side.length && side[0].life <= 0) side.shift();
     }
-    if (!t.l.length && t.seen !== _tick) T.delete(key);
+    if (!t.l.length && t.seen < _tick - 1) T.delete(key);
   }
 }
 

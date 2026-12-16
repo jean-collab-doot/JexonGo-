@@ -87,6 +87,11 @@ export function getEnemyDrawSize(enemy) {
     const h = _spriteCanvasH || window.innerHeight;
     return Math.round(Math.min(size, h * 0.34, w * 0.9));
   }
+  // The An-225: a giant, about three times the player's plane.
+  if (enemy?.type === 'an225') {
+    const w = _layoutWidth(), h = _spriteCanvasH || window.innerHeight;
+    return Math.round(Math.min(getPlayerSize() * 3.3, w * 0.62, h * 0.4));
+  }
   if (enemy?.type === 'soldier') return isTouchMobile() ? getTouchEnemySize() * 0.86 : enemy.size * getEnemyScale();
   return isTouchMobile() ? getTouchEnemySize() : enemy.size * getEnemyScale();
 }
@@ -119,8 +124,16 @@ export function drawAircraftSpriteSized(ctx, aircraftId, cx, cy, size, frame, al
   ctx.restore();
 }
 
-// Width / height of one frame of the STS engine sheet (176 x 250).
-const STS_FRAME_RATIO = 176 / 250;
+// The bosses' sheets (sprites.js): 0-9 bank left, 10-19 bank right, 20-29
+// the loop. e.bossBank (-1..1, > 0: the left sheet, like sheetFrame below)
+// and e.bossLoop (0..9) are set by game.js.
+const isBossSheet = e => e?.a330Boss || e?.b52Boss || e?.kawasakiBoss || e?.c5Boss || e?.spaceShuttleBoss;
+function bossSheetFrame(e) {
+  const b = e.bossBank || 0;
+  const k = Math.min(9, Math.round(Math.abs(b) * 9));
+  if (k > 0) return (b > 0 ? 0 : 10) + k;
+  return 20 + Math.max(0, Math.min(9, Math.floor(e.bossLoop || 0)));
+}
 
 // The new F-14 / F-15 / Typhoon sheets: 0-9 bank left, 10-19 bank right,
 // 20-29 afterburner (the last two loop), F-14: 30-39 wings folding.
@@ -151,6 +164,12 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
   if (spawnAlpha < 1) {
     ctx.save();
     ctx.globalAlpha *= spawnAlpha;
+  }
+  if (isBossSheet(enemy)) {
+    drawFrame(ctx, enemy.spriteKey, bossSheetFrame(enemy), enemy.x, enemy.y, size, size,
+      { rotate: Math.PI + (Number.isFinite(enemy.headingAngle) ? enemy.headingAngle : 0) });
+    if (spawnAlpha < 1) ctx.restore();
+    return;
   }
   if (enemy.type === 'soldier' || enemy.sheetKey) {
     if (enemy.type === 'soldier') drawSoldier(ctx, enemy, size);
@@ -198,7 +217,7 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
       const current = Math.floor(enemy.animFrame || 0);
       const next = Math.min(11, current + 1);
       const blend = Math.max(0, Math.min(1, (enemy.animFrame || 0) - current));
-      const drawWidth = enemy.spaceShuttleBoss ? size * STS_FRAME_RATIO : size;
+      const drawWidth = size;
       drawFrame(ctx, enemy.spriteKey, current, enemy.x, enemy.y, drawWidth, size,
         { rotate: Math.PI + rotation, alpha: 1 - blend });
       if (blend > 0.001 && next !== current) {
@@ -206,11 +225,8 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
           { rotate: Math.PI + rotation, alpha: blend });
       }
     } else {
-      const drawWidth = enemy.spaceShuttleBoss ? size * STS_FRAME_RATIO : size;
-      // STS: its engine flames loop continuously (10 frames, ~11 fps).
-      const frame = enemy.spaceShuttleBoss
-        ? Math.floor(performance.now() / 90) % 10
-        : enemy.animFrame;
+      const drawWidth = size;
+      const frame = enemy.animFrame;
       drawFrame(ctx, enemy.spriteKey, frame, enemy.x, enemy.y, drawWidth, size,
         { rotate: Math.PI + rotation });
     }
@@ -222,34 +238,6 @@ export function drawEnemySprite(ctx, enemy, bankAngle = 0) {
     ctx.restore();
   } else {
     drawEnemyFrame();
-  }
-
-  // The C-5 source is a single pristine aircraft render. Its rear gun is
-  // animated separately so the body never shifts or changes between frames.
-  if (enemy.c5Boss) {
-    const turretX = enemy.x;
-    const turretY = enemy.y - size * 0.165;
-    const aim = (enemy.b52TurretAim || 0) / 23;
-    const angle = aim * 0.82;
-    const barrelLength = size * 0.042;
-    const barrelGap = size * 0.009;
-    ctx.save();
-    ctx.translate(turretX, turretY);
-    ctx.rotate(-angle);
-    ctx.fillStyle = '#17283a';
-    ctx.beginPath();
-    ctx.arc(0, 0, size * 0.026, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#d7e8f3';
-    ctx.lineWidth = Math.max(1.5, size * 0.006);
-    ctx.lineCap = 'round';
-    for (const offset of [-barrelGap, barrelGap]) {
-      ctx.beginPath();
-      ctx.moveTo(offset, size * 0.004);
-      ctx.lineTo(offset, barrelLength);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   if (spawnAlpha < 1) ctx.restore();

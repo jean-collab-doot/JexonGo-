@@ -124,6 +124,20 @@ export function spawnEnemy(canvasW, type, options = {}) {
     enemy.headingAngle = 0;
   }
 
+  // The An-225: one sheet with its banked turns and its engine vortices
+  // (like the new F-15). It flies on with long, gentle turns and never
+  // follows the player; game.js drops its bombs.
+  if (type === 'an225') {
+    enemy.sheetKey = 'enemy-an225';
+    enemy.burnT = 0;
+    enemy.pathType = 'random-turn';
+    enemy.turning = false;
+    enemy.turnTimer = randFloat(160, 320);
+    enemy.headingAngle = 0;
+    enemy.bombDrops = 0;
+    enemy.bombCd = 0;
+  }
+
   // A paratrooper of the C-17: glides from the plane's ramp (options.x, y) to
   // its own column (options.lane), comes down slowly and fires short bursts
   // (game.js). It stays in the air while a question waits.
@@ -159,7 +173,7 @@ export function spawnEnemy(canvasW, type, options = {}) {
 // ── Real turns (straight mode) ───────────────────────────────────────────
 // headingAngle: 0 = straight down, positive = toward the screen's left
 // (the kamikaze's convention). Max turn rate in rad / s, at full bank.
-const STRAIGHT_TURN = { turner: 0.75, basic: 0.55, fast: 0.9 };
+const STRAIGHT_TURN = { turner: 0.75, basic: 0.55, fast: 0.9, an225: 0.3 };
 const ROLL_RATE = 0.06;   // how fast a plane rolls into / out of its turn
 
 // Turns toward `want`: the turn rate grows (rolls in), then fades as the
@@ -269,7 +283,7 @@ export function updateEnemies(enemies, canvasW = 400, canvasH = 800, baseStep = 
           // +1: toward the screen's right. Away from a near edge, else either way.
           const dir = e.x < canvasW * 0.3 ? 1 : e.x > canvasW * 0.7 ? -1 : (Math.random() < 0.5 ? -1 : 1);
           // Sometimes back to straight down, else a new slanted heading.
-          const mag = Math.random() < 0.3 ? 0 : randFloat(0.22, e.type === 'turner' ? 0.6 : 0.45);
+          const mag = Math.random() < 0.3 ? 0 : e.type === 'an225' ? randFloat(0.08, 0.2) : randFloat(0.22, e.type === 'turner' ? 0.6 : 0.45);
           let want = -dir * mag;
           if (Math.abs(want - (e.headingAngle || 0)) < 0.08) want = -dir * 0.35;
           e.turnWant = want;

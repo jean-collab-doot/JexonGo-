@@ -29,8 +29,6 @@ export function scheduleFirstC17() { scheduleC17(C17_FIRST_MIN_MS + Math.random(
 export function hurryC17() { if (C.phase === 'scheduled' && C.count === 0) C.due = 0; }
 export const c17OnScreen = () => C.phase !== 'idle' && C.phase !== 'scheduled';
 export const c17Phase = () => C.phase;
-// Straight mode: where the C-17 is (its wing-tip trails, game.js).
-export const c17Pose = () => (c17OnScreen() ? { x: C.x, y: C.y, size: C.size } : null);
 export function callC17Now(drops = 1) {
   C.phase = 'enter'; C.t = 0; C.side = Math.random() < 0.5 ? -1 : 1;
   C.drops = drops; C.dropped = 0; C.count++; C.loop = 0; C.vx = 0;
