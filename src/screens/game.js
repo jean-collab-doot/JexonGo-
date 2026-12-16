@@ -1950,7 +1950,7 @@ function withTrail(owner, draw) {
 // nor for the coins.
 const MARK = {
   box: '#ffb13b', item: '#ff5fa2', can: '#5ee87a', crate: '#b98cff',
-  c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', boss: '#ff3b6b', soldier: '#ff7a3d',
+  c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', boss: '#ff3b6b', soldier: '#ff7a3d', an225: '#ff4040',
 };
 function drawFreeArrows(now) {
   const box = { left: 0, top: canvas.height * 0.08, right: canvas.width, bottom: canvas.height - (_canvasQboxH() || 0) };
@@ -1963,6 +1963,7 @@ function drawFreeArrows(now) {
     .slice(0, 4);
   for (const e of soldiers) mark(e, MARK.soldier, (c, x, y, s) => drawFrame(c, 'enemy-soldier', Math.floor(now / 120) % 6, x, y, s * 1.2, s * 1.2));
   for (const c17 of freeC17s()) mark(c17, MARK.c17, (c, x, y, s) => drawC17Icon(c, x, y, s, c17));
+  for (const an of _anPlanes) mark(an, MARK.an225, (c, x, y, s) => drawFrame(c, 'enemy-an225', 20, x, y, s * 1.35, s * 1.35, { rotate: Math.PI + (an.headingAngle || 0) }));
   const boss = G.enemies.find(e => e.active && e.type === 'boss' && !e.holdEntry);
   if (boss) mark(boss, MARK.boss, (c, x, y, s) => drawFrame(c, boss.spriteKey || 'enemy-boss-new', 0, x, y, s * 1.3, s * 1.3));
   if (fuelOn() && tankerOnScreen()) {
@@ -3191,7 +3192,7 @@ function onKeyDown(e) {
   // Test version only (not jexongo.app): A + N brings an An-225 now.
   if (_gameCheatHeld(['a', 'n']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
     _gameCT.delete('a'); _gameCT.delete('n');
-    if (_anOn && !G.enemies.some(e => e.active && e.type === 'an225')) spawnAn225();
+    if (_anOn && !_anPlanes.length) spawnAn225();
   }
   // Test version only (not jexongo.app): E + S empties the fuel tank (3 %).
   if (_gameCheatHeld(['e', 's']) && !/(^|\.)jexongo\.app$/.test(location.hostname)) {
@@ -4341,8 +4342,6 @@ function frame(ts = 0) {
         // and the end of the game (MISSION COMPLETE): enemies fly, none fires.
       } else if (e.type === 'soldier') {
         fireSoldierGun(e);
-      } else if (e.type === 'an225') {
-        an225Drop(e);
       } else if (e.type === 'interceptor') {
         // F-14 exclusive weapon: one straight red laser every 0.2 seconds
         // (12 simulation frames), in 3 s volleys separated by 3 s pauses
@@ -8180,30 +8179,55 @@ function setupC17(bossLevel) {
 }
 
 // ── An-225 (rare) ────────────────────────────────────────────────────────
-// A giant that flies on (gentle turns, it never follows the player) and
-// drops 1 to 3 nuclear bombs at once (the B-2's nuke picture). Each bomb
-// falls to a spot near the player (ahead of it in free flight), shown by a
-// red ring on the ground: get out of the ring before it explodes. The first
-// one after 20-45 s, then one every 45-90 s (not in boss levels, the
-// placement test, the new players' first game). The youngest: 1 bomb.
+// A giant that cannot be shot down (like the C-17 and the tanker: it is
+// not in G.enemies, so no weapon aims at it). It flies on (gentle turns, it
+// never follows the player) and drops 1 to 3 nuclear bombs at once: each
+// one spins up toward the screen and falls back down (like the B-2's nuke,
+// without the nuke blast) onto a spot near the player (ahead of it in free
+// flight), shown by a red dashed circle with a reddish centre: get out of
+// it before it explodes. The first one after 20-45 s, then one every
+// 45-90 s (not in boss levels, the placement test, the new players' first
+// game). The youngest: 1 bomb. Free flight: an edge marker like the C-17.
 const AN225_FIRST_MS = [20000, 45000], AN225_NEXT_MS = [45000, 90000];
-const AN225_FALL = 95;              // steps from the bomb bay to the ground
+const AN225_FALL = 110;             // steps from the bomb bay to the ground
+const AN225_RADIUS = 1.35;          // its blast: this many player sizes (bigger than a missile's)
 const AN225_DROPS = 2;              // drops per visit at most
 const F15_STRAIGHT_SPEED = 1.35;    // the new F-15 (straight mode): faster
-let _anOn = false, _anDue = 0, _anBombs = [], _anBlasts = [];
+let _anOn = false, _anDue = 0, _anBombs = [], _anBlasts = [], _anPlanes = [];
 const randIn = ([a, b]) => a + Math.random() * (b - a);
 function setupAn225(bossLevel) {
   _anOn = !bossLevel && !isTutorialActive() && !_guidedRun;
   _anDue = randIn(AN225_FIRST_MS);
-  _anBombs = []; _anBlasts = [];
+  _anBombs = []; _anBlasts = []; _anPlanes = [];
 }
 function an225Step(frameMs) {
   if (!_anOn) return;
   if (planeFlying() && !_fuelCrash) _anDue -= frameMs;
-  if (_anDue > 0) return;
-  if (G.enemies.some(e => e.active && e.type === 'an225') || tankerHold() || mysteryNoSpawn()) { _anDue = 3000; return; }
-  spawnAn225();
-  _anDue = randIn(AN225_NEXT_MS);
+  if (_anDue <= 0) {
+    if (_anPlanes.length || tankerHold() || mysteryNoSpawn()) _anDue = 3000;
+    else { spawnAn225(); _anDue = randIn(AN225_NEXT_MS); }
+  }
+  if (!_anPlanes.length) return;
+  // It flies (game/enemies.js in straight mode, game/free-flight.js in free
+  // flight), drops its bombs, and is drawn with its wing-tip trails.
+  if (_free) {
+    updateFreeEnemies(_anPlanes, {
+      step: _frameStep, tick, cw: canvas.width, ch: canvas.height, player: G.player, playerSize: getPlayerSize(),
+      speedMultFn: null, target: G.player, lockFrames: KAMIKAZE_LOCK_FRAMES,
+    });
+  } else {
+    updateEnemies(_anPlanes, canvas.width, canvas.height, _frameStep);
+  }
+  const calm = guidedBreakActive() || aimLessonHoldsFire() || _levelEnding || tankerHold();
+  for (const e of _anPlanes) {
+    const size = getEnemyDrawSize(e);
+    if (!_free && e.y > canvas.height + size) e.active = false;
+    if (!e.active) continue;
+    if (_free && !onScreen(e, canvas.width, canvas.height, size * 0.6)) continue;
+    if (!calm) an225Drop(e);
+    withTrail(e, () => withEnemyOutline(ctx, size, () => drawEnemySprite(ctx, e, 0)));
+  }
+  _anPlanes = _anPlanes.filter(e => e.active);
 }
 function spawnAn225() {
   const e = spawnEnemy(canvas.width, 'an225');
@@ -8218,7 +8242,7 @@ function spawnAn225() {
   }
   e.speed *= (levelCfg?.enemySpeedMult ?? 1) * ENEMY_MOVEMENT_SPEED_SCALE
     * (isTouchMobile() ? TOUCH_ENEMY_SPEED_MULT : 1) * screenEnemySpeedMult();
-  G.enemies.push(e);
+  _anPlanes.push(e);
   SFX.tankerArrive();
   if (calloutsOn()) callout({ title: getLang() === 'fr' ? 'AN-225 ! ATTENTION AUX BOMBES' : 'AN-225! WATCH OUT FOR THE BOMBS', priority: 2 });
 }
@@ -8241,10 +8265,10 @@ function an225Drop(e) {
   const cx = p.x + v.x * AN225_FALL * 0.85;
   const cy = _free ? p.y + v.y * AN225_FALL * 0.85 : p.y - TRAIL_DRIFT * AN225_FALL;
   const h = _free ? freeHeading() : 0, side = { x: Math.cos(h), y: Math.sin(h) };
-  const gap = ps * 1.6;
+  const gap = ps * AN225_RADIUS * 1.5;
   for (let i = 0; i < n; i++) {
     const o = (i - (n - 1) / 2) * gap + (Math.random() - 0.5) * ps * 0.5;
-    _anBombs.push({ sx: e.x, sy: e.y, tx: cx + side.x * o, ty: cy + side.y * o, t: -i * 6, T: AN225_FALL, r: ps * 1.1 });
+    _anBombs.push({ sx: e.x, sy: e.y, tx: cx + side.x * o, ty: cy + side.y * o, t: -i * 6, T: AN225_FALL, r: ps * AN225_RADIUS });
   }
   e.bombDrops = (e.bombDrops || 0) + 1;
   e.bombCd = 300;
@@ -8259,10 +8283,15 @@ function updateAndDrawAnBombs() {
     b.t += _frameStep;
     if (b.t < 0) continue;
     const p = Math.min(1, b.t / b.T);
-    // The red ring on the ground where it will land.
+    // Its blast zone on the ground: a red dashed circle, reddish in the
+    // middle, redder as the bomb comes.
     const pulse = 0.5 + 0.5 * Math.sin(b.t * 0.3);
     ctx.save();
-    ctx.fillStyle = `rgba(255,50,30,${0.08 + 0.14 * p})`;
+    const zone = ctx.createRadialGradient(b.tx, b.ty, 0, b.tx, b.ty, b.r);
+    zone.addColorStop(0, `rgba(255,40,30,${0.3 + 0.25 * p})`);
+    zone.addColorStop(0.55, `rgba(255,50,30,${0.12 + 0.12 * p})`);
+    zone.addColorStop(1, `rgba(255,50,30,${0.05 + 0.08 * p})`);
+    ctx.fillStyle = zone;
     ctx.beginPath(); ctx.arc(b.tx, b.ty, b.r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = `rgba(255,70,40,${0.5 + 0.4 * pulse})`;
     ctx.lineWidth = Math.max(2, ps * 0.045);
@@ -8270,13 +8299,15 @@ function updateAndDrawAnBombs() {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
-    // The bomb: from the bay down to the ground, smaller as it falls away.
-    const f = p * p;
-    const x = b.sx + (b.tx - b.sx) * f, y = b.sy + (b.ty - b.sy) * f;
-    const size = ps * (0.95 - 0.6 * p);
+    // The bomb, like the B-2's nuke: spinning, it grows as if it rose
+    // toward the screen, then shrinks back as it falls onto its spot.
+    const ease = p * p * (3 - 2 * p);
+    const x = b.sx + (b.tx - b.sx) * ease, y = b.sy + (b.ty - b.sy) * ease;
+    const lift = Math.sin(p * Math.PI);
+    const size = ps * (0.45 + 1.15 * lift);
     ctx.save();
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(nukeGlowSprite(), x - size * 0.7, y - size * 0.7, size * 1.4, size * 1.4);
+    ctx.globalAlpha = 0.45 + 0.35 * lift;
+    ctx.drawImage(nukeGlowSprite(), x - size * 0.75, y - size * 0.75, size * 1.5, size * 1.5);
     ctx.globalAlpha = 1;
     drawFrame(ctx, 'nuke-pivot', Math.floor(b.t / 3) % 12, x, y, size, size);
     ctx.restore();
