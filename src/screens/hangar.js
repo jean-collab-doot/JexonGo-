@@ -406,6 +406,7 @@ function renderMissilesTab(body) {
     <div class="jx-list">
       ${SHOOTING_PLANS.map(plan => renderShotPlanMiniCard(plan, lang)).join('')}
       ${MISSILE_TYPES.map(type => renderMissileOption(type, lang, activeMissileType, ownedMissiles)).join('')}
+      ${renderDefaultMissileOption(lang, activeMissileType)}
     </div>
   `;
 
@@ -415,6 +416,15 @@ function renderMissilesTab(body) {
     btn.addEventListener('click', () => buyOrEquipPlan(btn.dataset.planId, refreshAfterPurchase));
   });
 
+  // Back to the normal missile (free): no custom missile any more.
+  body.querySelector('[data-hangar-missile-default]')?.addEventListener('click', () => {
+    if (G.activeMissileType === 'default') return;
+    G.activeMissileType = 'default';
+    save('activeMissileType', 'default');
+    saveAll();
+    SFX.buy?.();
+    refreshAfterPurchase();
+  });
   body.querySelectorAll('[data-hangar-missile]').forEach(btn => {
     btn.addEventListener('click', () => buyOrEquipMissile(btn.dataset.hangarMissile || '', refreshAfterPurchase));
   });
@@ -428,6 +438,21 @@ function renderMissilesTab(body) {
 // After a purchase in the missile tab: the tab and the hangar coin counter.
 function refreshAfterPurchase() {
   renderHangar();
+}
+
+// The normal missile (the game's own rocket), free, at the bottom of the list.
+function renderDefaultMissileOption(lang, activeMissileType) {
+  const active = activeMissileType === 'default';
+  const status = active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT');
+  return `
+    <button class="jx-slot jx-slot-missile ${active ? 'is-active' : ''}" type="button" data-hangar-missile-default>
+      <span class="jx-slot-thumb" style="background-image:url('/assets/fx/Missile/rocket-straight.png')"></span>
+      <span class="jx-slot-missile-copy">
+        <strong>${lang === 'fr' ? 'Missile normal (défaut)' : 'Normal missile (default)'}</strong>
+        <em>${status}</em>
+      </span>
+    </button>
+  `;
 }
 
 function renderMissileOption(type, lang, activeMissileType, ownedMissiles) {
@@ -502,14 +527,25 @@ const AIRDROP_ITEM_ICONS = {
 // "Faster fire" icon: the in-game T-6 firing a real rocket in a loop.
 const SHOT_DEMO_ICON = '<span class="upg-shot-demo" aria-hidden="true"><i class="upg-shot-missile"></i><i class="upg-shot-plane"></i></span>';
 
+// The AMÉLIORER screen and the lobby show the same plane: a plane the player
+// owns, picked here, becomes the plane in the lobby at once; a plane picked in
+// the lobby is the one shown here. A plane not owned yet is only looked at.
+let _upgSeenActive = null;
 function stepUpgradePlane(dir) {
   const i = Math.max(0, AIRCRAFT_ORDER.indexOf(_upgradePlaneId));
   const n = AIRCRAFT_ORDER.length;
   _upgradePlaneId = AIRCRAFT_ORDER[(i + dir + n) % n];
+  if (G.unlockedAircraft.includes(_upgradePlaneId) && G.activeAircraft !== _upgradePlaneId) {
+    G.activeAircraft = _upgradePlaneId;
+    save('activeAircraft', G.activeAircraft);
+    _upgSeenActive = G.activeAircraft;
+    window.dispatchEvent(new CustomEvent('jexongo:plane-selected', { detail: { id: G.activeAircraft } }));
+  }
   renderHangarPanels();
 }
 
 function renderUpgradesTab(body) {
+  if (_upgSeenActive !== G.activeAircraft) { _upgSeenActive = G.activeAircraft; _upgradePlaneId = G.activeAircraft; }
   if (!AIRCRAFT[_upgradePlaneId]) _upgradePlaneId = G.activeAircraft;
   const id = _upgradePlaneId;
   const plane = AIRCRAFT[id];

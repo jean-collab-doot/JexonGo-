@@ -340,7 +340,7 @@ export function calloutHit() {
 // Practice: the title alone.
 export function calloutNuke({ xp = 0, coins = 0 } = {}) {
   callout({
-    title: bang(pick(words(['NUKE', 'BOUM'], ['NUKE', 'BOOM']))),
+    title: bang(pick(words(['KABOUM', 'BOUM'], ['KABOOM', 'BOOM']))),
     // Both gains big, one per line, in digits that read clearly.
     value: [xp > 0 ? `+${num(xp)} EXP` : '', coins > 0 ? `+${num(coins)} ${words('PIÈCES', 'COINS')}` : '']
       .filter(Boolean).join('<br>'),

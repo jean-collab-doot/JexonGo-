@@ -2567,6 +2567,12 @@ body::after {
   color: #7a5a2a;
   letter-spacing: 2px;
 }
+/* New player, not signed in yet: "you can win all this in 7 days". */
+.drs-label.is-preview {
+  font-size: clamp(9px, 2.6vw, 12px); line-height: 1.6; letter-spacing: 0;
+  color: #ffd84d; text-align: center; text-shadow: 0 2px 0 #3a1d00;
+  padding: 0 6px;
+}
 .drs-icon { font-size: 36px; }
 .drs-value {
   font-family: 'Press Start 2P', monospace;
@@ -9127,7 +9133,8 @@ body { position: fixed; inset: 0; overflow: hidden; }
   background: #1d6fa8 url('/assets/Maps/2_5d/ocean-lv03/sol.webp') 0 0 / 560px auto repeat;
   image-rendering: pixelated;
 }
-.obf-free .obf-map { animation: obfPan 6s linear infinite; }
+.obf-free .obf-map { animation: obfScroll 5s linear infinite, obfSway 4s ease-in-out infinite; }
+@keyframes obfSway { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10%); } 75% { transform: translateX(10%); } }
 @keyframes obfPan {
   0%   { transform: translate(0, 0); }
   25%  { transform: translate(-18%, 8%); }
@@ -9142,7 +9149,14 @@ body { position: fixed; inset: 0; overflow: hidden; }
   background: url('/assets/hangar/t6.webp') center / contain no-repeat;
   filter: drop-shadow(0 3px 0 rgba(0,0,0,.35));
 }
-.obf-free .obf-plane { animation: obfSpin 6s linear infinite; }
+/* Free: the T-6 really turns, right then left (its own roll pictures,
+   assets/ships/player/t6-weave-strip.webp: 20 right, then 20 left). */
+.obf-free .obf-plane {
+  background: url('/assets/ships/player/t6-weave-strip.webp') 0 0 / 4000% 100% no-repeat;
+  animation: obfWeave 4s steps(40) infinite;
+}
+@keyframes obfWeave { to { background-position: 102.5641% 0; } }
+.obf-free .obf-path { display: none; }
 @keyframes obfSpin { from { rotate: 0deg; } to { rotate: -360deg; } }
 .obf-path {
   position: absolute; left: 50%; top: 50%; width: 70%; aspect-ratio: 1; translate: -50% -50%;

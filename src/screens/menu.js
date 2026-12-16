@@ -774,7 +774,10 @@ export { _handleLogin as handleGoogleLogin };
 // ── DAILY REWARD POPUP ───────────────────────────────────────────────────────
 // viewOnly: today's reward is already claimed — the calendar is only shown,
 // with today ticked, and the button just closes it.
-export function showDailyReward(reward, streak, onClaim = null, viewOnly = false, nextAt = 0) {
+// preview: a new player who just finished the tutorial, not signed in yet:
+// the 7 days are shown with "you can win all this", and the button says to
+// sign in first (onClaim then opens the sign-in invitation).
+export function showDailyReward(reward, streak, onClaim = null, viewOnly = false, nextAt = 0, { preview = false } = {}) {
   const overlay  = $('daily-reward-overlay');
   const daysRow  = $('daily-days-row');
   const showcase = $('daily-reward-showcase');
@@ -830,6 +833,18 @@ export function showDailyReward(reward, streak, onClaim = null, viewOnly = false
 
   // Not signed in: the calendar is shown too; claiming needs an account
   // (the sign-in invitation: Google or an e-mail).
+  if (!G.playerRegistered && preview) {
+    const fr = getLang() === 'fr';
+    showcase.querySelector('.drs-label').classList.add('is-preview');
+    showcase.querySelector('.drs-label').textContent = fr
+      ? 'TU PEUX GAGNER TOUT ÇA SI TU JOUES PENDANT 7 JOURS !'
+      : 'YOU CAN WIN ALL THIS IF YOU PLAY FOR 7 DAYS!';
+    $('btn-daily-claim').textContent = fr ? 'CONNECTE-TOI D’ABORD' : 'SIGN IN FIRST';
+    const go = () => { overlay.classList.add('hidden'); onClaim?.({ claimed: false, preview: true }); };
+    $('btn-daily-claim').onclick = go;
+    overlay.addEventListener('click', e => { if (e.target === overlay) go(); }, { once: true });
+    return;
+  }
   if (!G.playerRegistered) {
     const fr = getLang() === 'fr';
     $('btn-daily-claim').textContent = fr ? 'CONNECTE-TOI POUR RÉCUPÉRER' : 'SIGN IN TO CLAIM';

@@ -1934,7 +1934,7 @@ function trailHook(owner, l, r) {
     _trailSeen.set(owner, [l]);
   }
   const turn = owner === G.player ? (_free ? Math.abs(freeTurn()) : 0)
-    : Math.min(1, Math.abs(owner?.bankVis || owner?.bossBank || 0));
+    : Math.min(1, Math.abs(owner?.bankVis || owner?.bossBank || owner?.turnRate || 0));
   const vel = !_free && owner?.type === 'boss' ? { x: 0, y: -2 * TRAIL_DRIFT } : null;
   emitPts(key, l, r, turn, 4 * _trailUnit, vel);
 }
@@ -4150,7 +4150,7 @@ function frame(ts = 0) {
       e.speed       *= levelCfg.enemySpeedMult * ENEMY_MOVEMENT_SPEED_SCALE
         * (isTouchMobile() ? TOUCH_ENEMY_SPEED_MULT * (e.type === 'fast' ? TOUCH_F5_EXTRA_SPEED : 1) : 1)
         * screenEnemySpeedMult()
-        * (!_free && e.model === 'f15' ? F15_STRAIGHT_SPEED : 1);
+        * (_free ? 1 : STRAIGHT_ENEMY_SPEED * (e.model === 'f15' ? F15_STRAIGHT_SPEED : 1));
       // Same cadence on phone, tablet and computer.
       e.fireRate     = Math.max(30, Math.floor(e.fireRate * levelCfg.enemyFireRateMult));
       e.fireCooldown = 45 + Math.floor(Math.random() * 45);
@@ -4712,7 +4712,7 @@ function frame(ts = 0) {
   withTrail('a400m', () => drawAirdrop(ctx, canvas.width, canvas.height));
   if (_mysteryOn) { const menv = mysteryEnv(); updateMystery(_frameStep, menv); drawMystery(ctx, menv); }
   withTrail('air', () => updateAndDrawAirSupport(ts || performance.now()));
-  withTrail('coop', () => updateAndDrawCoop(ts || performance.now()));
+  withTrail(_coop || 'coop', () => updateAndDrawCoop(ts || performance.now()));
 
   // Escort planes of the wingmen shot types (game/wingmen.js): they fly in
   // from both sides once the countdown is over (the loop starts again when
@@ -4935,11 +4935,7 @@ function frame(ts = 0) {
       const ta = t < 0.15 ? t / 0.15 : t > 0.62 ? (0.78 - t) / 0.16 : 1;
       ctx.save();
       ctx.globalAlpha = Math.max(0, ta);
-      ctx.textAlign    = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `bold ${Math.round(canvas.height * 0.11)}px sans-serif`;
-      ctx.fillStyle = t < 0.5 ? '#1a0000' : '#ff4400';
-      ctx.fillText('NUKE', canvas.width / 2, canvas.height / 2);
+      drawNukeBadge(t);
       ctx.restore();
     }
 
@@ -5309,7 +5305,7 @@ function ensureCoopHandlers() {
       } else _coop.wvx = _coop.wvy = 0;
       if (!_coop.world || !_coop.seen) { _coop.wx = msg.wx; _coop.wy = msg.wy; }
       _coop.wtx = msg.wx; _coop.wty = msg.wy;
-      _coop.h = Number(msg.h) || 0;
+      _coop.hTarget = Number(msg.h) || 0;
     }
     _coop.world = world;
     _coop.stateAt = at;
@@ -5752,12 +5748,72 @@ function updateCoopBot(now, size) {
   }
 }
 
+// Free flight: the bot is a real plane in the world. It flies forward at
+// the player's speed (faster to catch up), turns like a plane (roll
+// frames), hunts an enemy or comes back beside the player. It is never
+// pinned to the screen: it can be off the screen (a marker shows where).
+const COOP_BOT_TURN = 1.9;   // rad / s at full turn
+function updateCoopBotFree(now, size) {
+  const c = _coop, p = G.player, sh = freeShift();
+  c.x += sh.x; c.y += sh.y;   // the world moves under the player
+  if (c.h == null) c.h = freeHeading();
+  const v = Math.hypot(sh.x, sh.y);
+  const dt = (_frameStep || 1) / (isTouchMobile() ? 60 : 102);
+  const diag = Math.hypot(canvas.width, canvas.height);
+  const dp = Math.hypot(c.x - p.x, c.y - p.y);
+  const skill = coopBotSkill();
+  if (!c.side) c.side = Math.random() < 0.5 ? -1 : 1;
+  if (!c.down && (now >= c.nextThink || (c.targetEnemy && !c.targetEnemy.active))) {
+    c.nextThink = now + skill.thinkMs * (0.8 + Math.random() * 0.4);
+    const list = G.enemies.filter(e => e.active && !e.holdEntry && !e.turncoat && Math.hypot(e.x - p.x, e.y - p.y) < diag * 0.75)
+      .sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
+    c.targetEnemy = list.length && Math.random() < 0.8 ? list[Math.floor(Math.random() * Math.min(3, list.length))] : null;
+  }
+  const hunt = !c.down && c.targetEnemy?.active && dp < diag * 0.9 ? c.targetEnemy : null;
+  let gx, gy;
+  if (hunt) { gx = hunt.x; gy = hunt.y; }
+  else {
+    // beside the player, a little behind
+    const d = dirOf(freeHeading());
+    gx = p.x - d.y * c.side * size * 1.6 - d.x * size * 0.6;
+    gy = p.y + d.x * c.side * size * 1.6 - d.y * size * 0.6;
+  }
+  const gd = Math.hypot(gx - c.x, gy - c.y);
+  const want = gd > size * 0.3 ? Math.atan2(gx - c.x, -(gy - c.y)) : freeHeading();
+  const maxT = COOP_BOT_TURN * dt;
+  const turn = Math.max(-maxT, Math.min(maxT, angDiff(want, c.h)));
+  c.h += turn;
+  c.turnRate = maxT > 0 ? turn / maxT : 0;
+  // speed: the player's, more to catch up, a bit less when in place
+  let k = hunt ? 1.15 : gd > size * 3 ? 1.4 : gd > size ? 1.12 : 0.97;
+  if (c.down) k = 0.9;
+  if (c.ability?.turbo) k *= 1.2;
+  const d = dirOf(c.h);
+  c.x += d.x * v * k;
+  c.y += d.y * v * k;
+  // never on top of the player
+  if (dp < size * 0.9 && dp > 0.01) {
+    c.x += (c.x - p.x) / dp * size * 0.04 * (_frameStep || 1);
+    c.y += (c.y - p.y) / dp * size * 0.04 * (_frameStep || 1);
+  }
+  // fire at its target when it is on the screen, in front of its nose
+  if (!c.down && !_cutsceneActive && now >= c.nextShot && onScreen(c, canvas.width, canvas.height, -size * 0.3)) {
+    const target = (hunt && onScreen(hunt, canvas.width, canvas.height)) ? hunt : null;
+    if (target && Math.abs(angDiff(Math.atan2(target.x - c.x, -(target.y - c.y)), c.h)) < 0.7) {
+      c.nextShot = now + skill.shotMs * c.fire.rate * (0.85 + Math.random() * 0.3);
+      const ab = c.ability || {};
+      const shots = c.fire.shots + (ab.burst ? 1 : 0) + (ab.weapon === 'gau8' ? 1 : 0);
+      fireCoopShots(shots, target, ab.homing ? 0 : skill.aimError);
+    }
+  }
+}
+
 function updateAndDrawCoop(now) {
   if (!_coop || !canvas || !G.player) return;
   const size = getPlayerSize();
   const prevX = _coop.x;
   if (_coop.mode === 'bot') {
-    updateCoopBot(now, size);
+    if (_free) updateCoopBotFree(now, size); else updateCoopBot(now, size);
   } else if (!_coop.left && now >= _coop.nextSend) {
     const x = +(G.player.x / canvas.width).toFixed(4);
     const y = +(G.player.y / canvas.height).toFixed(4);
@@ -5777,6 +5833,11 @@ function updateAndDrawCoop(now) {
     _coop.wy += (_coop.wty + (_coop.wvy || 0) * ahead - _coop.wy) * k;
     const sp = freeScreenOf(_coop.wx, _coop.wy);
     _coop.x = sp.x; _coop.y = sp.y;
+    const want = _coop.hTarget ?? _coop.h ?? 0;
+    if (_coop.h == null) _coop.h = want;
+    const dh = angDiff(want, _coop.h) * Math.min(1, 0.2 * _frameStep);
+    _coop.h += dh;
+    _coop.turnRate = Math.max(-1, Math.min(1, dh / Math.max(1e-4, 0.03 * _frameStep)));
   } else if (_coop.mode !== 'bot') {
     // Follow the predicted position (last update + speed x time since it).
     const ahead = Math.min(COOP_PREDICT_MAX_MS, now - (_coop.stateAt || now));
@@ -5787,7 +5848,9 @@ function updateAndDrawCoop(now) {
     _coop.y += (py - _coop.y) * k;
   }
 
-  updateCoopTurn(_coop.x - prevX);
+  // free flight (teammate on its own course): the roll frames follow its turn
+  if (_free && (_coop.world || _coop.mode === 'bot')) updateCoopTurn(Math.abs(_coop.turnRate || 0) > 0.35 ? Math.sign(_coop.turnRate) : 0);
+  else updateCoopTurn(_coop.x - prevX);
   updateCoopBotAbility(now);
   coopCheckHits(now, size);
 
@@ -5799,8 +5862,12 @@ function updateAndDrawCoop(now) {
   const skillOn = coopSkillActive(now);
   const ghost = skillOn && _coop.ability?.skill === 'stealth';
   ctx.globalAlpha = stale || _coop.down ? 0.3 : blink ? 0.35 : ghost ? 0.3 + 0.12 * Math.sin(now / 90) : 1;
-  if (_coop.world) {
-    drawAircraftCrisp(ctx, _coop.aircraft, _coop.x, _coop.y, size, _shipFrame, ctx.globalAlpha, _coop.h || 0);
+  if (_free && (_coop.world || _coop.mode === 'bot')) {
+    // turned toward its heading, rolling in its turns (like the player's plane)
+    const a = ctx.globalAlpha, h = _coop.h || 0;
+    if (_coop.turnRight > 0) drawAircraftCrisp(ctx, _coop.aircraft, _coop.x, _coop.y, size, Math.floor(_coop.turnRight), a, h, 1, 'right');
+    else if (_coop.turnLeft > 0) drawAircraftCrisp(ctx, _coop.aircraft, _coop.x, _coop.y, size, Math.floor(_coop.turnLeft), a, h, 1, 'left');
+    else drawAircraftCrisp(ctx, _coop.aircraft, _coop.x, _coop.y, size, _shipFrame, a, h, 1 - Math.abs(_coop.turnRate || 0) * 0.16);
   } else if (_coop.turnRight > 0) {
     drawFrame(ctx, `ship-${_coop.aircraft}-turn-right`, _coop.turnRight, _coop.x, _coop.y, size, size);
   } else if (_coop.turnLeft > 0) {
@@ -6068,6 +6135,67 @@ function launchNuke({ spareBosses = false } = {}) {
   _nukeMissileFrom = { x: G.player.x, y: G.player.y - getPlayerSize() * 0.4 };
   _nukeMissileAnim = NUKE_MISSILE_FRAMES;
   SFX.nukeLaunch();
+}
+
+// The nuke's sign during the blast (instead of a plain word): a pixel
+// warning plate with yellow and black stripes, the radiation sign turning on
+// the left and the name in the game's pixel font, blinking yellow / red.
+// t: 0..1 of the blast.
+function drawNukeBadge(t) {
+  const W = canvas.width, H = canvas.height, fr = getLang() === 'fr';
+  const label = gentleFx() ? (fr ? 'MÉGA-BOMBE !' : 'MEGA BOMB!') : (fr ? 'BOMBE NUCLÉAIRE' : 'NUCLEAR STRIKE');
+  const fs = Math.round(Math.max(10, Math.min(W * 0.05, H * 0.055, 30)));
+  ctx.font = `${fs}px 'Press Start 2P', monospace`;
+  const tw = ctx.measureText(label).width;
+  const icon = fs * 2.4, pad = fs * 0.75, edge = Math.max(5, Math.round(fs * 0.45));
+  const bw = icon + tw + pad * 3 + edge * 2, bh = icon + pad * 2 + edge * 2;
+  const k = Math.min(1, (W * 0.94) / bw);
+  const p = Math.min(1, (t - 0.04) / 0.08);
+  const pop = p < 1 ? 0.5 + 0.5 * (1 + 2.2 * Math.pow(p - 1, 3) + 1.2 * Math.pow(p - 1, 2)) : 1;
+  ctx.translate(Math.round(W / 2), Math.round(H * 0.53));
+  ctx.scale(k * pop, k * pop);
+  ctx.imageSmoothingEnabled = false;
+  const x0 = -bw / 2, y0 = -bh / 2;
+  // shadow, then the striped frame
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(x0 + edge * 0.6, y0 + edge * 0.6, bw, bh);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, bw, bh); ctx.clip();
+  ctx.fillStyle = '#ffd23f'; ctx.fillRect(x0, y0, bw, bh);
+  ctx.fillStyle = '#141414';
+  const st = edge * 1.6, slide = (performance.now() / 40) % (st * 2);
+  for (let x = x0 - bh - st * 2 + slide; x < x0 + bw + st; x += st * 2) {
+    ctx.beginPath();
+    ctx.moveTo(x, y0 + bh); ctx.lineTo(x + st, y0 + bh); ctx.lineTo(x + st + bh, y0); ctx.lineTo(x + bh, y0);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#120d06';
+  ctx.fillRect(x0 + edge, y0 + edge, bw - edge * 2, bh - edge * 2);
+  ctx.strokeStyle = '#ff5a1f'; ctx.lineWidth = Math.max(2, edge * 0.35);
+  ctx.strokeRect(x0 + edge * 1.5, y0 + edge * 1.5, bw - edge * 3, bh - edge * 3);
+  // the radiation sign
+  const r = icon / 2, ix = x0 + edge + pad + r, iy = 0;
+  ctx.fillStyle = '#ffd23f';
+  ctx.beginPath(); ctx.arc(ix, iy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#141414';
+  const spin = performance.now() / 700;
+  for (let b = 0; b < 3; b++) {
+    const a = spin + b * (Math.PI * 2 / 3) - Math.PI / 2;
+    ctx.beginPath();
+    ctx.arc(ix, iy, r * 0.86, a - Math.PI / 6, a + Math.PI / 6);
+    ctx.arc(ix, iy, r * 0.27, a + Math.PI / 6, a - Math.PI / 6, true);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(ix, iy, r * 0.17, 0, Math.PI * 2); ctx.fill();
+  // the name, blinking yellow / red, with a hard pixel shadow
+  const tx = ix + r + pad, blink = Math.floor(performance.now() / 160) % 2 === 0;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const o = Math.max(2, Math.round(fs / 7));
+  ctx.fillStyle = '#3a0a00';
+  ctx.fillText(label, tx + o, iy + o);
+  ctx.fillStyle = blink ? '#ffd23f' : '#ff4d1f';
+  ctx.fillText(label, tx, iy);
 }
 
 // Shakes the whole game page (canvas, HUD and question panel) a little right
@@ -8242,6 +8370,7 @@ const AN225_FIRST_MS = [20000, 45000], AN225_NEXT_MS = [45000, 90000];
 const AN225_FALL = 110;             // steps from the bomb bay to the ground
 const AN225_RADIUS = 1.35;          // its blast: this many player sizes (bigger than a missile's)
 const AN225_DROPS = 2;              // drops per visit at most
+const STRAIGHT_ENEMY_SPEED = 1.15;  // straight mode: every enemy plane a little faster (user asked)
 const F15_STRAIGHT_SPEED = 1.35;    // the new F-15 (straight mode): faster
 let _anOn = false, _anDue = 0, _anBombs = [], _anBlasts = [], _anPlanes = [];
 const randIn = ([a, b]) => a + Math.random() * (b - a);

@@ -126,6 +126,9 @@ const STEPS = [
   { sel: '#btn-lobby-endless',
     fr: ['INFINI', 'Le Mode Infini : des questions sans fin avec tes exercices. Tiens le plus longtemps possible et entre au classement.'],
     en: ['ENDLESS', 'Endless Mode: questions without end with your exercises. Last as long as you can and get on the leaderboard.'] },
+  { sel: '#btn-lobby-flight',
+    fr: ['LIBRE / DROIT', 'Choisis comment ton avion vole. LIBRE : il tourne partout sur la carte, comme un vrai avion. DROIT : il avance tout droit et glisse à gauche et à droite. Touche le bouton pour changer.'],
+    en: ['FREE / STRAIGHT', 'Choose how your plane flies. FREE: it turns all over the map, like a real plane. STRAIGHT: it flies straight ahead and slides left and right. Tap the button to switch.'] },
 
   // ── Settings (the drawer opens, then closes) ──
   { sel: '#btn-jx-menu, #s-menu .jx-burger',

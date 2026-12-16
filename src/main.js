@@ -246,7 +246,9 @@ const nav = {
         showScreen('s-menu');
         trackVirtualPage('/lobby', { source: 'beginner-practice' });
         SFX.playMusic('menu');
-        openConnectPrompt();
+        // First the 7 days of rewards ("you can win all this"), then the
+        // sign-in invitation.
+        setTimeout(() => showDailyReward(LOGIN_REWARDS[0], 1, () => openConnectPrompt(), false, 0, { preview: true }), 300);
         return;
       }
       if (won) {

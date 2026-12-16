@@ -152,8 +152,13 @@ html body #s-game .ctl-bubble.is-desk { left: 50%; transform: translateX(-50%); 
 
 /* Free flight (game.js freeThumbsHtml): one thumb slides on the screen
    like a stick (the ring): left, the plane turns left; right, it turns back. */
+/* The plane turns like on the map: thumb right, it banks and turns right;
+   thumb left, it banks the other way and comes back. Then again. */
 html body #s-game .ctl-phone-free .ctl-ph-player { top: 56px; width: 44px; height: 44px; margin-left: -22px; animation: ctl-free-turn 3.2s ease-in-out infinite; }
-@keyframes ctl-free-turn { 0%, 12% { rotate: 0deg; } 42%, 52% { rotate: -100deg; } 86%, 100% { rotate: 0deg; } }
+@keyframes ctl-free-turn {
+  0%, 6% { rotate: 0deg; scale: 1 1; } 14% { scale: .74 1; } 40% { rotate: 65deg; scale: .74 1; }
+  46%, 50% { rotate: 65deg; scale: 1 1; } 58% { scale: .74 1; } 88% { rotate: 0deg; scale: .74 1; } 94%, 100% { rotate: 0deg; scale: 1 1; }
+}
 html body #s-game .ctl-ph-stick {
   position: absolute; left: 50%; bottom: 14px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%;
   border: 2px solid rgba(255,255,255,.75); background: rgba(255,255,255,.12);
@@ -164,9 +169,9 @@ html body #s-game .ctl-ph-stick i {
   background: rgba(0,212,255,.75); box-shadow: 0 0 0 2px rgba(255,255,255,.8);
   animation: ctl-free-knob 3.2s ease-in-out infinite;
 }
-@keyframes ctl-free-knob { 0%, 6%, 94%, 100% { translate: 0 0; } 14%, 46% { translate: -18px 0; } 56%, 84% { translate: 18px 0; } }
+@keyframes ctl-free-knob { 0%, 6%, 46%, 50%, 94%, 100% { translate: 0 0; } 12%, 40% { translate: 18px 0; } 56%, 88% { translate: -18px 0; } }
 html body #s-game .ctl-phone-free .ctl-ph-hand-move { left: 108px; top: 160px; rotate: 0deg; animation: ctl-free-thumb 3.2s ease-in-out infinite; }
-@keyframes ctl-free-thumb { 0%, 6%, 94%, 100% { translate: 0 0; } 14%, 46% { translate: -18px 0; } 56%, 84% { translate: 18px 0; } }
+@keyframes ctl-free-thumb { 0%, 6%, 46%, 50%, 94%, 100% { translate: 0 0; } 12%, 40% { translate: 18px 0; } 56%, 88% { translate: -18px 0; } }
 html body #s-game .ctl-phone2.ctl-phone-free .ctl-tag-stick { left: 50%; translate: -50% 0; }
 html body #s-game .ctl-desk-free { grid-template-columns: 1fr; }
 html body #s-game .ctl-free-keys { display: flex; gap: 8px; }
