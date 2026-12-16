@@ -69,16 +69,10 @@ html body #btn-lobby-endless { top: 72px; right: 12px; transform-origin: 100% 0;
 }
 .jx-flight-btn:not(.is-straight) .jx-flight-plane {
   width: 29px; height: 29px; top: 54%;
-  background: url('/assets/ships/player/t6-weave-strip.webp') 0 0 / 4000% 100% no-repeat;
-  animation: jxFlightWeave 3.6s steps(40) infinite;
 }
-@keyframes jxFlightWeave { to { background-position: 102.5641% 0; } }
-.jx-flight-btn.is-straight .jx-flight-plane { top: 58%; animation: jxFlightSlide 2.4s ease-in-out infinite; }
-@keyframes jxFlightSlide { 0%, 100% { left: 50%; } 25% { left: 40%; } 75% { left: 60%; } }
-@media (prefers-reduced-motion: reduce) { .jx-flight-plane { animation: none !important; } }
+/* The button is still (user asked): no animation, a tap switches at once. */
+.jx-flight-btn.is-straight .jx-flight-plane { top: 58%; }
 #jx-flight-label { font-size: 8px; letter-spacing: -.2px; white-space: nowrap; }
-.jx-flight-btn.is-switch .jx-flight-ico { animation: jxFlightSwitch .35s ease-out; }
-@keyframes jxFlightSwitch { 0% { transform: scale(.6) rotate(-40deg); } 70% { transform: scale(1.15); } 100% { transform: none; } }
 html body #btn-lobby-flight { top: 142px; right: 12px; transform-origin: 100% 0; }
 @media (min-width: 700px) { html body #btn-lobby-flight { top: 84px; right: 14px; } }
 @media (max-width: 699.98px) and (max-height: 829.98px) and (orientation: portrait) {
@@ -94,7 +88,6 @@ html body #btn-lobby-flight { top: 142px; right: 12px; transform-origin: 100% 0;
   html body #btn-lobby-flight { top: 126px; transform-origin: 100% 0; }
 }
 /* Co-op flies free or straight too: the button stays in the MULTI lobby. */
-@media (prefers-reduced-motion: reduce) { .jx-flight-btn.is-switch .jx-flight-ico { animation: none; } }
 
 /* Full-screen windows (before / after a game, leaderboard). */
 .endless-overlay {

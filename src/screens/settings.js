@@ -208,13 +208,9 @@ export function initSettings() {
   });
   // PILOTAGE (the square button in the lobby, under ∞ INFINI): free flight
   // or the straight mode, from the next game. One tap switches.
-  document.getElementById('btn-lobby-flight')?.addEventListener('click', e => {
+  document.getElementById('btn-lobby-flight')?.addEventListener('click', () => {
     SFX.click?.();
     setFlightMode(settings.flightMode === 'straight' ? 'free' : 'straight');
-    const b = e.currentTarget;
-    b.classList.remove('is-switch');
-    void b.offsetWidth;
-    b.classList.add('is-switch');
   });
   // Aim joystick side (phones / tablets).
   document.getElementById('sett-aim-side')?.addEventListener('click', () => {

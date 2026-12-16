@@ -124,7 +124,8 @@ export const onScreen = (o, cw, ch, m = 0) => o.x > -m && o.x < cw + m && o.y > 
 // A point just off the screen: in front of the plane more often (`ahead`
 // share within ±70°), anywhere around it otherwise.
 export function spawnAround(cw, ch, px, py, margin, ahead = 0.55) {
-  const rel = Math.random() < ahead ? (Math.random() - 0.5) * 2.4 : Math.random() * Math.PI * 2;
+  // Never right behind the plane (±45°): an enemy there could not catch up.
+  const rel = Math.random() < ahead ? (Math.random() - 0.5) * 2.4 : (Math.random() - 0.5) * 2 * (Math.PI * 0.75);
   const ang = F.heading + rel;
   const d = dirOf(ang);
   const r = edgeDist(px, py, d.x, d.y, cw, ch) + margin;
@@ -165,7 +166,11 @@ const SPEED = { basic: 0.95, turner: 1.0, interceptor: 1.1, fast: 1.15, tank: 0.
 // Chance of a half turn (instead of a gentle one) after crossing the screen.
 const HALF_TURN = { basic: 0.08, turner: 0.35, interceptor: 0.15, fast: 0.3, an225: 0 };
 const TURN_CHANCE = 0.7;      // chance of one turn after crossing the screen
-const MAX_UNSEEN_S = 14;      // never came on the screen: gone
+const MAX_UNSEEN_S = 8;       // never came on the screen: gone
+// A plane that never came on the screen and only gets farther (the player
+// flies away from it, faster than it): gone at once, so a new one comes near
+// the player. The same number of planes everywhere on the map.
+const BEHIND_PLANES = 1.5;    // farther than its nearest by this many plane sizes
 const ROLL = 0.06;            // how fast a plane rolls into / out of a turn
 // Lone planes that tail the player: chance, and how long (seconds, min - max).
 const CHASE = {
@@ -419,6 +424,10 @@ export function updateFreeEnemies(enemies, env) {
       if (f.seen && !visible && dist > diag * (f.mode === 'chase' ? 1.1 : 0.6)) e.active = false;
     }
     if (!f.seen && f.age > MAX_UNSEEN_S * sps) e.active = false;
+    if (!f.seen && e.pathType !== 'apache-ambush') {
+      f.dMin = Math.min(f.dMin ?? Infinity, dist);
+      if (dist > f.dMin + env.playerSize * BEHIND_PLANES) e.active = false;
+    }
     if (e.pathType !== 'apache-ambush') { setHeading(e); bankFrom(e, dh, step); }
     e.vx = 0;
     // Its speed as seen on the screen (missile lead, game.js).
