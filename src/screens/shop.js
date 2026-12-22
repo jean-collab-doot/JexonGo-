@@ -145,9 +145,9 @@ export function initShop(nav) {
 // hangar's missile tab (see renderShotOption in hangar.js) so both show the
 // exact same animation.
 export function renderShotPlanMiniCard(plan, lang) {
-  const specialWeapon = activeAircraftHasSpecialWeapon();
+  // Every plane uses its shot type, the A-10 too (each shot = a GAU-8 burst).
   const owned = shotPlanOwned(plan.id, getActiveAircraftId());
-  const active = !specialWeapon && equippedShotPlan(getActiveAircraftId()) === plan.id;
+  const active = equippedShotPlan(getActiveAircraftId()) === plan.id;
   const count = Array.isArray(plan.missiles) ? plan.missiles.length : 1;
   const label = owned
     ? (active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT'))
@@ -310,7 +310,7 @@ if (typeof window !== 'undefined') {
 
 function renderPlanCell(p, lang, specialWeapon) {
   const owned  = shotPlanOwned(p.id, getActiveAircraftId());
-  const active = !specialWeapon && equippedShotPlan(getActiveAircraftId()) === p.id;
+  const active = equippedShotPlan(getActiveAircraftId()) === p.id;
   const count  = Array.isArray(p.missiles) ? p.missiles.length : 1;
   const label  = owned
     ? (active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT'))
@@ -406,7 +406,7 @@ function getFilteredPlans(lang) {
 }
 
 function renderPlanCard(plan, lang) {
-  const specialWeapon = activeAircraftHasSpecialWeapon();
+  const specialWeapon = false;   // shot types work on every plane (A-10 too)
   const owned = shotPlanOwned(plan.id, getActiveAircraftId());
   const active = equippedShotPlan(getActiveAircraftId()) === plan.id;
   const selected = _selectedPlan === plan.id;
@@ -535,7 +535,6 @@ function bindPlanCards() {
 
 // Also used by the hangar's missile tab (refresh = its own re-render).
 export function buyOrEquipPlan(planId, refresh = renderShop) {
-  if (activeAircraftHasSpecialWeapon()) return;
   const plan = getPlan(planId);
   if (!plan) return;
   // Bought for the active aircraft only (data/upgrades.js).

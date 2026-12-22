@@ -205,6 +205,7 @@ function startTour() {
   root.setAttribute('aria-modal', 'true');
   root.innerHTML = `
     <div class="lt-light"></div>
+    <button class="lt-skip" type="button">${fr ? 'PASSER' : 'SKIP'}</button>
     <div class="lt-bubble">
       <div class="lt-count"></div>
       <div class="lt-title"></div>
@@ -215,8 +216,10 @@ function startTour() {
   const light = root.querySelector('.lt-light');
   const bubble = root.querySelector('.lt-bubble');
   const btn = root.querySelector('.lt-next');
+  const skip = root.querySelector('.lt-skip');
   let index = 0;
   let busy = false;
+  let ended = false;   // PASSER or the last COMPRIS: nothing more opens
   let _replace1 = 0, _replace2 = 0;
 
   const place = () => {
@@ -247,7 +250,8 @@ function startTour() {
     else if (lr.left - gap >= bw + 12) { side = 'left'; left = lr.left - gap - bw; top = (lr.top + lr.bottom) / 2 - bh / 2; }
     else { side = 'over'; left = (vw - bw) / 2; top = vh - bh - 16; }
     bubble.style.left = `${Math.max(16, Math.min(vw - 16 - bw, left))}px`;
-    bubble.style.top = `${Math.max(12, Math.min(vh - 12 - bh, top))}px`;
+    const minTop = skip.getBoundingClientRect().bottom + 10;   // under PASSER
+    bubble.style.top = `${Math.max(minTop, Math.min(vh - 12 - bh, top))}px`;
     bubble.classList.toggle('is-below', side === 'below');
   };
 
@@ -276,24 +280,30 @@ function startTour() {
     root.classList.add('lt-busy');
     try {
       await steps[index].leave?.();
+      if (ended) return;
       if (next >= steps.length) return finish();
       index = next;
       await steps[index].enter?.();
+      if (ended) return;
       // Something the step needs is not there (e.g. a button hidden for this
       // player): skip it.
       if (!stepRect(steps[index])) await wait(500);   // still appearing
-      while (index < steps.length - 1 && !stepRect(steps[index])) {
+      while (!ended && index < steps.length - 1 && !stepRect(steps[index])) {
         await steps[index].leave?.();
         index++;
         await steps[index].enter?.();
       }
     } catch (_) { /* keep going */ }
+    if (ended) return;
     root.classList.remove('lt-busy');
     busy = false;
     show();
   };
 
   const finish = async () => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(_replace1); clearTimeout(_replace2);
     save(DONE_KEY, true);
     window.removeEventListener('resize', onResize);
     document.removeEventListener('transitionend', onAnimEnd, true);
@@ -315,13 +325,16 @@ function startTour() {
   document.addEventListener('transitionend', onAnimEnd, true);
   document.addEventListener('animationend', onAnimEnd, true);
   // Taps outside the bubble do nothing: the player reads, then presses the button.
-  root.addEventListener('click', e => { if (!e.target.closest('.lt-next')) e.stopPropagation(); });
+  root.addEventListener('click', e => { if (!e.target.closest('.lt-next, .lt-skip')) e.stopPropagation(); });
   btn.addEventListener('click', () => { if (!busy) go(index + 1); });
+  // PASSER (every step, top of the screen): ends the tour at once, for players
+  // who already know the game. Same end as COMPRIS: never shown again.
+  skip.addEventListener('click', e => { e.stopPropagation(); finish(); });
   (async () => {
     busy = true;
     await steps[0].enter?.();
     busy = false;
-    show();
+    if (!ended) show();
   })();
 }
 

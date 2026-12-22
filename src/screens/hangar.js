@@ -401,12 +401,21 @@ function renderMissilesTab(body) {
     ? G.activeMissileType : 'default';
   G.activeMissileType = activeMissileType;
 
+  // A plane with its own gun (A-10 GAU-8) fires shells, not missiles: the
+  // missile rows stay visible but greyed, with a note, and none is "equipped".
+  const gun = AIRCRAFT[G.activeAircraft]?.ability?.weapon;
+  const shown = gun ? '' : activeMissileType;
+  const gunNote = gun ? `<div class="jx-gun-note">${lang === 'fr'
+    ? `${AIRCRAFT[G.activeAircraft].name} : tire des obus de canon, pas de missiles`
+    : `${AIRCRAFT[G.activeAircraft].name}: fires cannon shells, no missiles`}</div>` : '';
+
   stopShopPreview();
   body.innerHTML = `
-    <div class="jx-list">
+    <div class="jx-list${gun ? ' is-gun-plane' : ''}">
       ${SHOOTING_PLANS.map(plan => renderShotPlanMiniCard(plan, lang)).join('')}
-      ${MISSILE_TYPES.map(type => renderMissileOption(type, lang, activeMissileType, ownedMissiles)).join('')}
-      ${renderDefaultMissileOption(lang, activeMissileType)}
+      ${gunNote}
+      ${MISSILE_TYPES.map(type => renderMissileOption(type, lang, shown, ownedMissiles)).join('')}
+      ${renderDefaultMissileOption(lang, shown)}
     </div>
   `;
 
@@ -418,7 +427,7 @@ function renderMissilesTab(body) {
 
   // Back to the normal missile (free): no custom missile any more.
   body.querySelector('[data-hangar-missile-default]')?.addEventListener('click', () => {
-    if (G.activeMissileType === 'default') return;
+    if (gun || G.activeMissileType === 'default') return;
     G.activeMissileType = 'default';
     save('activeMissileType', 'default');
     saveAll();

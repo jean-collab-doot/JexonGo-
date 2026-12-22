@@ -2051,6 +2051,14 @@ html:not(.touch-phone):not(.touch-tablet):not(.touch-mobile) #s-levelmap #levelm
   box-shadow: 0 4px 0 #9a4a00;
 }
 .lt-next:active { transform: translateY(3px); box-shadow: 0 1px 0 #9a4a00; }
+/* PASSER: top of the screen on every step, ends the tour at once. */
+.lt-skip {
+  position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%);
+  z-index: 2; min-height: 40px; padding: 8px 22px; border: 3px solid #fffaf0; border-radius: 14px; cursor: pointer;
+  font-family: var(--jx-font); font-size: 14px; letter-spacing: 1px; color: #fff; text-shadow: 1px 1px 0 var(--jx-ink);
+  background: rgba(20, 30, 48, .92); box-shadow: 0 4px 0 rgba(0,0,0,.45);
+}
+.lt-skip:active { transform: translateX(-50%) translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.45); }
 /* While a drawer / page opens or closes: only that is seen. */
 .lt.lt-busy .lt-light, .lt.lt-busy .lt-bubble { opacity: 0; transition: opacity .15s; }
 @keyframes ltIn { from { opacity: 0; } }
@@ -2327,3 +2335,12 @@ html body .jx-slot.jx-slot-missile.is-active::after {
 }
 html body .jx-slot.jx-slot-shot.is-active .jx-slot-shot-price,
 html body .jx-slot.jx-slot-missile.is-active em { color: #7dff95; }
+
+/* A-10 (own cannon): missiles don't apply, so their rows are greyed under a note. */
+html body .jx-gun-note {
+  padding: 10px 12px; border-radius: 14px; text-align: center;
+  background: rgba(11, 44, 61, .85); color: #ffd34d;
+  font-family: var(--jx-font); font-size: 11px; line-height: 1.5;
+  text-shadow: 2px 2px 0 var(--jx-ink);
+}
+html body .jx-list.is-gun-plane .jx-slot-missile { opacity: .45; filter: grayscale(.8); cursor: default; }
