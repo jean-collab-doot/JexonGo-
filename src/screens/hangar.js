@@ -446,7 +446,7 @@ function renderDefaultMissileOption(lang, activeMissileType) {
   const status = active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT');
   return `
     <button class="jx-slot jx-slot-missile ${active ? 'is-active' : ''}" type="button" data-hangar-missile-default>
-      <span class="jx-slot-thumb" style="background-image:url('/assets/fx/Missile/rocket-straight.png')"></span>
+      <span class="jx-slot-thumb is-whole" style="background-image:url('/assets/fx/Missile/rocket-straight.png')"></span>
       <span class="jx-slot-missile-copy">
         <strong>${lang === 'fr' ? 'Missile normal (défaut)' : 'Normal missile (default)'}</strong>
         <em>${status}</em>

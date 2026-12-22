@@ -1459,6 +1459,7 @@ let _resumePlaneStart = 0;
 let _resumePlaneDuration = 0;
 let _questionReturnAnim = null;
 let _transitioning = false;
+let _appearTimer = 0;   // the end of the question panel's reveal animation
 let _playerDestroyed = false;
 const SHIP_ANIM_FRAMES = 12;
 const SHIP_ANIM_FPS = 12;
@@ -3860,6 +3861,23 @@ function resumePlaneOffset(now = performance.now()) {
   };
 }
 
+// Watchdog (each frame): a question waiting for its answer is ALWAYS on the
+// screen. If anything left the panel hidden (a late hide of the previous
+// question, an interrupted animation), it is shown again at once.
+function ensureQuestionVisible() {
+  if (!G.question || G.answerLocked || _transitioning || _correctionWaiting || _spectating
+    || _levelEnding || _bossDefeated || _cutsceneActive || _gamePausedFromQuit || !_questionShownAt) return;
+  const qbox = document.getElementById('question-box');
+  if (!qbox || qbox.classList.contains('tanker-hold') || qbox.classList.contains('correction-active')) return;
+  const hidden = qbox.style.visibility === 'hidden'
+    || qbox.classList.contains('question-inactive')
+    || qbox.classList.contains('shooting-hidden')
+    || qbox.classList.contains('fading');
+  if (!hidden) return;
+  qbox.classList.remove('question-inactive', 'shooting-hidden', 'fading');
+  qbox.style.visibility = '';
+}
+
 function isQuestionAwaitingAnswer() {
   const qbox = document.getElementById('question-box');
   return Boolean(
@@ -3949,6 +3967,7 @@ function frame(ts = 0) {
   _freeQ += (questionFocusTarget - _freeQ) * (1 - Math.exp(-frameMs / (questionFocusTarget ? 380 : 150)));
   _frameStep = _freeBase * resumeScale * (1 - _freeQ * (1 - FREE_QUESTION_SPEED)) * introSlowScale(frameMs);
   _lastFrameTs = ts;
+  ensureQuestionVisible();
   boostStep(frameMs);
   tuneAdaptivePerformance(ts);
 
@@ -6954,6 +6973,12 @@ function nextQuestion() {
     const revealQuestionPanel = () => {
       if (_sessionId !== _nqSid) return;
       if (_spectating) { _transitioning = false; return; }
+      // One smooth rise, once: the panel's own transition is off while the
+      // reveal animation plays (both at once made it rise, drop a little and
+      // rise again on some phones), and an older reveal's timer cannot end
+      // this one early.
+      clearTimeout(_appearTimer);
+      qbox.style.transition = 'none';
       qbox.classList.remove('question-inactive');
       qbox.style.visibility = '';
       qbox.classList.remove('fading', 'shooting-hidden', 'resume-appearing', 'appearing');
@@ -6965,7 +6990,12 @@ function nextQuestion() {
       }
       const appearClass = resumeFromCorrection ? 'resume-appearing' : 'appearing';
       const appearMs = resumeFromCorrection ? 920 : 730;
-      setTimeout(() => { qbox.classList.remove(appearClass); _transitioning = false; }, appearMs);
+      _appearTimer = setTimeout(() => {
+        qbox.classList.remove(appearClass);
+        void qbox.offsetWidth;
+        qbox.style.transition = '';
+        _transitioning = false;
+      }, appearMs);
       updateTutorialHUD();
       _questionShownAt = performance.now();
       startTimer();
@@ -7073,6 +7103,9 @@ function _runTimer() {
     }
     if (G.answerLocked) return;
     if (tankerHold()) return;   // the game's timer waits: refuel, then the shield
+    // The question must be on the screen for its time to run (the watchdog,
+    // ensureQuestionVisible, shows it again right away).
+    if (!isQuestionAwaitingAnswer()) return;
     G.timeLeft -= timerStep;
     const pct = Math.max(0, G.timeLeft / _timerTotal) * 100;
     bar.style.width = pct + '%';
@@ -7518,8 +7551,10 @@ function handleAnswer(choice, btn) {
     const qbox = document.getElementById('question-box');
     if (qbox) {
       qbox.classList.add('fading', 'shooting-hidden');
+      // Only if no new question came meanwhile (it would hide the new one:
+      // its timer ran out unseen and the player lost a life).
       setTimeout(() => {
-        if (_sessionId === sid) qbox.style.visibility = 'hidden';
+        if (_sessionId === sid && G.answerLocked && qbox.classList.contains('shooting-hidden')) qbox.style.visibility = 'hidden';
       }, 620);
     }
     // Last question: MISSION COMPLETE right away. Beginner practice,
