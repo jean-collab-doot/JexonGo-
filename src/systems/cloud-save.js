@@ -115,6 +115,9 @@ function _mergePlaneUpgrades(local, remote) {
     }
     rec.weapons = _union(l.weapons, r.weapons);
     rec.weapon = l.weapon || r.weapon;
+    // Shot types bought per plane (data/upgrades.js): kept from both devices.
+    rec.shotPlans = _union(l.shotPlans, r.shotPlans);
+    rec.shotPlan = l.shotPlan || r.shotPlan || '';
     out[id] = rec;
   }
   return out;

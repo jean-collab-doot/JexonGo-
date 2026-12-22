@@ -13,6 +13,8 @@
 //                  upgrades (0-3, see REFUEL_SECONDS … LEAK_CHANCE)
 //   • weapons — weapons bought for this aircraft ('missile' is free)
 //   • weapon  — the equipped weapon: 'missile' | 'machinegun' | 'laser'
+//   • shotPlans — shot types (shop.js SHOOTING_PLANS) bought for this aircraft
+//   • shotPlan  — the shot type equipped on this aircraft ('' = not chosen yet)
 
 import { G } from '../state.js';
 
@@ -90,7 +92,33 @@ export function planeUpgrades(planeId = G.activeAircraft) {
     tankStrong: Math.max(0, Math.min(TANK_STRONG_PRICES.length, raw.tankStrong | 0)),
     weapons,
     weapon: weapons.includes(raw.weapon) ? raw.weapon : 'missile',
+    shotPlans: Array.isArray(raw.shotPlans) ? raw.shotPlans.filter(id => typeof id === 'string' && id) : [],
+    shotPlan: typeof raw.shotPlan === 'string' ? raw.shotPlan : '',
   };
+}
+
+// ── SHOT TYPES PER AIRCRAFT (user asked) ───────────────────────────────────
+// A shot type bought now is for the aircraft it was bought on only: another
+// aircraft has to buy it again. Shot types bought before this change (the
+// old shared list G.ownedShootingPlans) stay unlocked on every aircraft.
+export function shotPlanOwned(planId, planeId = G.activeAircraft) {
+  if (!planId || planId === 'default') return true;
+  if (Array.isArray(G.ownedShootingPlans) && G.ownedShootingPlans.includes(planId)) return true;
+  return planeUpgrades(planeId).shotPlans.includes(planId);
+}
+// The shot type this aircraft flies with. An aircraft that never chose one
+// keeps the player's last choice when it owns it (old saves), else standard.
+export function equippedShotPlan(planeId = G.activeAircraft) {
+  const rec = planeUpgrades(planeId);
+  if (rec.shotPlan) return shotPlanOwned(rec.shotPlan, planeId) ? rec.shotPlan : 'default';
+  return shotPlanOwned(G.activeShootingPlan, planeId) ? (G.activeShootingPlan || 'default') : 'default';
+}
+// Buy (owned = false) or just equip a shot type on one aircraft.
+export function setShotPlan(planId, planeId = G.activeAircraft, { buy = false } = {}) {
+  const rec = planeUpgrades(planeId);
+  if (buy && !rec.shotPlans.includes(planId)) rec.shotPlans.push(planId);
+  rec.shotPlan = planId;
+  setPlaneUpgrades(planeId, rec);
 }
 
 export function setPlaneUpgrades(planeId, record) {

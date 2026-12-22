@@ -5,6 +5,7 @@ import { load, save } from '../utils/storage.js';
 import { t, applyI18n, getLang, numLocale } from '../i18n.js';
 import { coinIcon, coinPrice } from '../utils/icons.js';
 import { AIRCRAFT } from '../data/aircraft.js';
+import { shotPlanOwned, equippedShotPlan, setShotPlan } from '../data/upgrades.js';
 import { AIRCRAFT_SPRITE, drawFrame, getImage, preloadSprite } from '../game/sprites.js';
 import { makeBottomSheet } from '../utils/bottomsheet.js';
 
@@ -145,8 +146,8 @@ export function initShop(nav) {
 // exact same animation.
 export function renderShotPlanMiniCard(plan, lang) {
   const specialWeapon = activeAircraftHasSpecialWeapon();
-  const owned = G.ownedShootingPlans.includes(plan.id);
-  const active = !specialWeapon && G.activeShootingPlan === plan.id;
+  const owned = shotPlanOwned(plan.id, getActiveAircraftId());
+  const active = !specialWeapon && equippedShotPlan(getActiveAircraftId()) === plan.id;
   const count = Array.isArray(plan.missiles) ? plan.missiles.length : 1;
   const label = owned
     ? (active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT'))
@@ -308,8 +309,8 @@ if (typeof window !== 'undefined') {
 }
 
 function renderPlanCell(p, lang, specialWeapon) {
-  const owned  = G.ownedShootingPlans.includes(p.id);
-  const active = !specialWeapon && G.activeShootingPlan === p.id;
+  const owned  = shotPlanOwned(p.id, getActiveAircraftId());
+  const active = !specialWeapon && equippedShotPlan(getActiveAircraftId()) === p.id;
   const count  = Array.isArray(p.missiles) ? p.missiles.length : 1;
   const label  = owned
     ? (active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT'))
@@ -341,10 +342,11 @@ function ensureShootingState() {
   G.ownedShootingPlans = G.ownedShootingPlans.filter(id => validIds.has(id));
   if (!G.ownedShootingPlans.includes('default')) G.ownedShootingPlans.unshift('default');
 
-  const active = load('activeShootingPlan', 'default');
-  G.activeShootingPlan = validIds.has(G.activeShootingPlan) && G.ownedShootingPlans.includes(G.activeShootingPlan)
-    ? G.activeShootingPlan
-    : (validIds.has(active) && G.ownedShootingPlans.includes(active) ? active : 'default');
+  // Shot types are per aircraft (data/upgrades.js): the active one is the
+  // one equipped on the active aircraft.
+  const plane = getActiveAircraftId();
+  const equipped = equippedShotPlan(plane);
+  G.activeShootingPlan = validIds.has(equipped) && shotPlanOwned(equipped, plane) ? equipped : 'default';
   _selectedPlan = validIds.has(_selectedPlan) ? _selectedPlan : G.activeShootingPlan;
   save('ownedShootingPlans', G.ownedShootingPlans);
   save('activeShootingPlan', G.activeShootingPlan);
@@ -405,8 +407,8 @@ function getFilteredPlans(lang) {
 
 function renderPlanCard(plan, lang) {
   const specialWeapon = activeAircraftHasSpecialWeapon();
-  const owned = G.ownedShootingPlans.includes(plan.id);
-  const active = G.activeShootingPlan === plan.id;
+  const owned = shotPlanOwned(plan.id, getActiveAircraftId());
+  const active = equippedShotPlan(getActiveAircraftId()) === plan.id;
   const selected = _selectedPlan === plan.id;
   const canBuy = (G.coins || 0) >= plan.price;
   const disabled = specialWeapon || (!owned && !canBuy);
@@ -536,16 +538,18 @@ export function buyOrEquipPlan(planId, refresh = renderShop) {
   if (activeAircraftHasSpecialWeapon()) return;
   const plan = getPlan(planId);
   if (!plan) return;
-  const owned = G.ownedShootingPlans.includes(plan.id);
+  // Bought for the active aircraft only (data/upgrades.js).
+  const plane = getActiveAircraftId();
+  const owned = shotPlanOwned(plan.id, plane);
 
   if (!owned) {
     if ((G.coins || 0) < plan.price) { SFX.noMoney(); return; }
     SFX.buy();
     G.coins = Math.max(0, (G.coins || 0) - plan.price);
-    G.ownedShootingPlans.push(plan.id);
     save('coins', G.coins);
-    save('ownedShootingPlans', G.ownedShootingPlans);
   }
+  setShotPlan(plan.id, plane, { buy: !owned });
+  save('planeUpgrades', G.planeUpgrades);
 
   G.activeShootingPlan = plan.id;
   _selectedPlan = plan.id;

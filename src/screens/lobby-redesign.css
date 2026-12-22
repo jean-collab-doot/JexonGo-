@@ -2309,3 +2309,21 @@ html body #s-menu.is-multi #btn-lobby-plane-next { display: none !important; }
   html body #s-menu.is-multi .jx-plane-wrap { left: 48%; }
   html body #s-menu.is-multi .mp-lobby-p2 { left: 65%; }
 }
+
+/* The chosen shot type and the chosen missile (hangar TIR DE MISSILE tab,
+   shop): a thick GREEN outline, drawn over the card (the shot type's live
+   preview covered the old inside outline, so nobody could tell which one
+   was chosen). */
+html body .jx-slot.jx-slot-shot.is-active,
+html body .jx-slot.jx-slot-missile.is-active {
+  box-shadow: 0 0 0 2px #0d5a1e, 0 0 18px rgba(62, 224, 90, .75);
+}
+/* drawn as a layer on top, so the animated preview canvas can't hide it */
+html body .jx-slot.jx-slot-shot.is-active::after,
+html body .jx-slot.jx-slot-missile.is-active::after {
+  content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  border: 5px solid #3ee05a; border-radius: inherit;
+  box-shadow: inset 0 0 0 2px #0d5a1e, inset 0 0 16px rgba(62, 224, 90, .55);
+}
+html body .jx-slot.jx-slot-shot.is-active .jx-slot-shot-price,
+html body .jx-slot.jx-slot-missile.is-active em { color: #7dff95; }

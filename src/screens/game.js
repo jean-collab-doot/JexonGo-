@@ -44,7 +44,7 @@ import { showEndlessHud, updateEndlessHud, endlessStepFx, hideEndlessHud, endles
 import { startSessionReport, recordAnswer, mistakesToReplay, markReplayed } from '../systems/session-report.js';
 import { spawnEnemy, updateEnemies, hitEnemy, KAMIKAZE_LOCK_FRAMES, calmKamikazes } from '../game/enemies.js';
 import {
-  shotDelaySeconds, activeWeapon, homingUpgradeOwned, planeUpgrades, FUEL_CAN_CHANCE_MULT,
+  shotDelaySeconds, activeWeapon, homingUpgradeOwned, planeUpgrades, equippedShotPlan, FUEL_CAN_CHANCE_MULT,
   REFUEL_SECONDS, REFUEL_SHIELD_SECONDS, TANK_SIZE_MULT, LEAK_CHANCE,
 } from '../data/upgrades.js';
 import { createMissile, updateMissiles, drawMissiles } from '../game/missiles.js';
@@ -5009,7 +5009,9 @@ function nearestEnemy() {
 }
 
 function activeShootingPlan() {
-  return SHOOTING_PLANS.find(plan => plan.id === G.activeShootingPlan)
+  // The shot type equipped on the plane flown (bought per plane).
+  const id = equippedShotPlan(G.activeAircraft);
+  return SHOOTING_PLANS.find(plan => plan.id === id)
     || SHOOTING_PLANS.find(plan => plan.id === 'default')
     || SHOOTING_PLANS[0];
 }
@@ -6021,7 +6023,7 @@ function updatePlayerAutoFire(now = performance.now()) {
 }
 
 function hasNukePlanEquipped() {
-  return G.activeShootingPlan === 'blackbird_overload';
+  return activeShootingPlan()?.id === 'blackbird_overload';
 }
 
 function updateNukeButton(now = performance.now()) {
