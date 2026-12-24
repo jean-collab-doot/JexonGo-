@@ -379,6 +379,44 @@
   box-shadow: inset 0 3px 0 rgba(255,255,255,.3);
 }
 .jx-sheet-grip:active { cursor: grabbing; }
+/* Swipe hint (user asked, 2026-12-24): a small badge with a white arrow just
+   above the drawer's name, moving gently. Closed: arrow up (slide it up);
+   open: arrow down (slide it back down). Part of the grip, so tapping or
+   dragging it works the same. */
+.jx-sheet-grip::before {
+  content: '';
+  position: absolute; left: 50%; top: -13px;
+  width: 34px; height: 22px;
+  border: 2px solid var(--jx-ink);
+  border-radius: 11px;
+  background: linear-gradient(180deg, var(--jx-orange), var(--jx-orange-deep)) padding-box;
+  box-shadow: 0 2px 0 var(--jx-ink), inset 0 2px 0 rgba(255,255,255,.35);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpolyline points='2,6.5 6,2.5 10,6.5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, var(--jx-orange), var(--jx-orange-deep));
+  background-repeat: no-repeat;
+  background-position: center, center;
+  background-size: 16px 11px, 100% 100%;
+  transform: translateX(-50%);
+  animation: jxSwipeHint 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.jx-bottomsheet.is-open .jx-sheet-grip::before {
+  top: -2px;
+  animation-name: jxSwipeHintDown;
+}
+@keyframes jxSwipeHint {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50%      { transform: translateX(-50%) translateY(-4px); }
+}
+@keyframes jxSwipeHintDown {
+  0%, 100% { transform: translateX(-50%) rotate(180deg) translateY(0); }
+  50%      { transform: translateX(-50%) rotate(180deg) translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jx-sheet-grip::before { animation: none; }
+  .jx-bottomsheet.is-open .jx-sheet-grip::before { transform: translateX(-50%) rotate(180deg); }
+}
 /* All 3 pull-up drawers (lobby's hangar, shop's "Type de tire", training's
    "équation"): the collapsed strip shows its own section name (the <span>
    in each grip button) - tap or drag it to open. Once open, shrink the
