@@ -1,7 +1,7 @@
 // Paints the level-map backdrop (grid, "+" marks, territory artwork) onto a
 // canvas through a fisheye / ultra-wide-angle lens: the centre bulges and lines
 // bow outward toward the edges, while the picture still fills the whole panel.
-import { MAJOR_X, MAJOR_Y, layoutBoard } from './levelmap-territories.js';
+import { MAJOR_X, MAJOR_Y, layoutBoard, mapNodeSize } from './levelmap-territories.js';
 
 const STRENGTH = 0.16;
 const MAX_PIXELS = 1.6e6;
@@ -166,9 +166,7 @@ export function paintFisheye(stage, art) {
     boardEl.style.top = `${board.y}px`;
     boardEl.style.width = `${board.w}px`;
     boardEl.style.height = `${board.h}px`;
-    const tn = art?.nodeSize?.(board.w, board.h);
-    if (tn) boardEl.style.setProperty('--tn', `${tn}px`);
-    else boardEl.style.removeProperty('--tn');
+    boardEl.style.setProperty('--tn', `${mapNodeSize(dims.cssW, dims.cssH)}px`);
   }
 
   const paint = image => {

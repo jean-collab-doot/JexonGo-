@@ -36,7 +36,7 @@ const USA_PX = [
   [1370, 415], [1320, 480], [1345, 545], [1300, 615], [1300, 940],
   [550, 730], [170, 600], [110, 545], [85, 410], [140, 95],
 ];
-const USA_NODES = USA_PX.map(([x, y]) => [x / 1536 * 100, y / 1024 * 100]);
+// (Real city spots, kept for reference; the map uses USA_PHONE_PX below.)
 
 // Small phones held upright (user asked, 2026-12-24): the map is only about
 // 390 x 260 px there, so the USA levels (packed on the coasts, 32 px) and the
@@ -71,7 +71,8 @@ const SPACE_NODES = SPACE_PX.map(([x, y]) => [x / 1536 * 100, y / 1024 * 100]);
 export const nodePositions = biome => {
   if (biome === 'ocean') return PACIFIC_NODES;
   if (biome === 'desert') return DESERT_NODES;
-  if (biome === 'city') return compactMap() ? USA_PHONE_NODES : USA_NODES;
+  // Inside the country on every screen (user asked: no level on the very edge).
+  if (biome === 'city') return USA_PHONE_NODES;
   if (biome === 'arctic' && compactMap()) return ARCTIC_PHONE_NODES;
   if (biome === 'space') return SPACE_NODES;
   return NODE_POSITIONS;
@@ -84,7 +85,6 @@ const TERRITORY_ART = {
     src: '/assets/Maps/Territory/Pacific.png',
     ratio: 1103 / 1426,
     // Nodes are packed tighter on this map, so size them from the board.
-    nodeSize: (bw, bh) => Math.max(60, Math.min(bw * 0.22, bh * 0.13)),
     // Nodes are pinned to real-world spots on the art, so on a portrait panel
     // (phones) they must stay glued to the art's own rectangle instead of the
     // "spread across the whole panel" fallback other biomes use.
@@ -93,28 +93,22 @@ const TERRITORY_ART = {
   desert: {
     src: '/assets/Maps/Territory/Sahara.png',
     ratio: 1774 / 887,
-    nodeSize: (bw, bh) => Math.max(35, Math.min(bw * 0.068, bh * 0.15)),
     pinned: true,
   },
   city: {
     src: '/assets/Maps/Territory/USA.png',
     ratio: 1536 / 1024,
-    nodeSize: (bw, bh) => compactMap() ? Math.min(bw * 0.13, 58)
-      : Math.max(27, Math.min(bw * 0.051, bh * 0.078)) * 1.18,
     pinned: true,
   },
   // Pinned so the phone layout matches desktop exactly: the image is always
   // fitted whole and the nodes sit on it, instead of the "spread across the
   // whole panel" fallback used by biomes with no real-world node placement.
-  arctic: { src: '/assets/Maps/Territory/Arctic.png', ratio: 1536 / 1024, pinned: true,
-    // Small phones only (null = the CSS size, as before).
-    nodeSize: (bw) => compactMap() ? Math.min(bw * 0.19, 76) : null },
+  arctic: { src: '/assets/Maps/Territory/Arctic.png', ratio: 1536 / 1024, pinned: true },
   space: {
     src: '/assets/Maps/Territory/Space.png',
     ratio: 1536 / 1024,
     // Same base formula as the USA map, scaled up on both phone and desktop
     // so the planets' two nodes each read clearly.
-    nodeSize: (bw, bh) => Math.max(20, Math.min(bw * 0.038, bh * 0.058)) * 1.7,
     pinned: true,
   },
 };
@@ -124,6 +118,50 @@ export const MAJOR_X = [22, 51, 80];
 export const MAJOR_Y = [12, 36.5, 59, 81.5];
 
 export const territoryArt = biome => TERRITORY_ART[biome] || null;
+
+// Every world's level icons have the same size (user asked, 2026-12-24),
+// from the size of the map panel only: 58 px on a 390 px wide phone, 63 px on
+// a laptop, at most 84 px on a tablet.
+export function mapNodeSize(panelW, panelH) {
+  return Math.round(Math.max(40, Math.min(panelW * 0.15, panelH * 0.10, 84)));
+}
+
+// With that one size, icons pinned to real cities can touch, or stick out of
+// the map. Pushes touching icons apart and brings the ones too close to an
+// edge back onto the map, each staying as near its own spot as it can.
+// pts: percent of the board; returns percent of the board.
+export function spreadNodes(pts, bw, bh, size) {
+  if (!pts || !bw || !bh || !size) return pts;
+  const boss = pts.length - 1;                      // the 10th level is the boss (bigger icon)
+  const rad = i => size * (i === boss ? 1.22 : 1) / 2;
+  const home = pts.map(([x, y]) => [x / 100 * bw, y / 100 * bh]);
+  const p = home.map(a => a.slice());
+  const GAP = Math.round(size * 0.08);
+  for (let it = 0; it < 90; it++) {
+    for (let i = 0; i < p.length; i++) {
+      for (let j = i + 1; j < p.length; j++) {
+        let dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1];
+        let d = Math.hypot(dx, dy);
+        const need = rad(i) + rad(j) + GAP;
+        if (d >= need) continue;
+        if (d < 0.01) { dx = j - i; dy = 1; d = Math.hypot(dx, dy); }   // same spot: split them
+        const push = (need - d) / 2;
+        p[i][0] -= dx / d * push; p[i][1] -= dy / d * push;
+        p[j][0] += dx / d * push; p[j][1] += dy / d * push;
+      }
+    }
+    for (let i = 0; i < p.length; i++) {
+      // A light pull back toward its real spot, then kept on the map (room
+      // above for the three stars).
+      p[i][0] += (home[i][0] - p[i][0]) * 0.02;
+      p[i][1] += (home[i][1] - p[i][1]) * 0.02;
+      const r = rad(i);
+      p[i][0] = Math.max(r + 2, Math.min(bw - r - 2, p[i][0]));
+      p[i][1] = Math.max(r * 1.35, Math.min(bh - r - 2, p[i][1]));
+    }
+  }
+  return p.map(([x, y]) => [x / bw * 100, y / bh * 100]);
+}
 
 // Where the artwork is drawn and where the level nodes live, in panel pixels.
 // The artwork is never stretched or cropped: it is always fitted whole and

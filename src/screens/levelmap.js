@@ -5,7 +5,7 @@ import { getLevel, TOTAL_LEVELS, BIOME_META, BIOMES } from '../data/levels.js';
 import { levelState } from '../systems/progression.js';
 import { SFX } from '../audio/sound.js';
 import { getLang, numLocale } from '../i18n.js';
-import { nodePositions, buildMapBackdrop, routeSegment, territoryArt } from './levelmap-territories.js';
+import { nodePositions, buildMapBackdrop, routeSegment, territoryArt, mapNodeSize, spreadNodes, layoutBoard } from './levelmap-territories.js';
 import { paintFisheye, warmFisheye, lensPositions } from './levelmap-fisheye.js';
 
 const REGULAR_OPEN_SHEET = '/assets/levels/Unlock/Apercu_Niveaux_Cadenas_Ouverts_Transparent.png';
@@ -147,8 +147,15 @@ function _layoutPoints() {
   container.querySelectorAll('.tmap-board').forEach(board => {
     const biome = board.dataset.biome;
     if (!biome) return;
-    const pts = lensPositions(container, territoryArt(biome), nodePositions(biome));
+    const art = territoryArt(biome);
+    let pts = lensPositions(container, art, nodePositions(biome));
     if (!pts) return;
+    // One icon size for every world, icons apart and on the map.
+    const W = container.clientWidth, H = container.clientHeight;
+    const { board: rect } = layoutBoard(W, H, art?.ratio, art?.pinned);
+    const size = mapNodeSize(W, H);
+    board.style.setProperty('--tn', `${size}px`);
+    pts = spreadNodes(pts, rect.w, rect.h, size);
     board.querySelectorAll('.tmap-node').forEach((el, i) => {
       if (!pts[i]) return;
       el.style.left = `${pts[i][0]}%`;
