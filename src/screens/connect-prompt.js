@@ -61,8 +61,8 @@ export function showConnectPrompt({ onGoogle, onEmail, onLater, onLegal, reason 
   const fr = getLang() === 'fr';
   // What an account gives: everything else is open to every player.
   const perks = fr
-    ? [['swords', 'Le multijoueur'], ['crown', 'Ton nom dans le TOP 20'], ['save', 'Ta progression, tes pièces et tes avions sauvegardés'], ['phone', 'Joue sur tous tes appareils'], ['upgrade', 'Tes grades et leurs récompenses'], ['bolt', 'Le Mode Infini et son classement'], ['star', 'Envoie ton avis sur le jeu']]
-    : [['swords', 'Multiplayer'], ['crown', 'Your name in the TOP 20'], ['save', 'Your progress, coins and planes saved'], ['phone', 'Play on all your devices'], ['upgrade', 'Your grades and their rewards'], ['bolt', 'Endless mode and its leaderboard'], ['star', 'Send your feedback about the game']];
+    ? [['gear', 'Configure ton profil : ton pays, ton niveau scolaire et tes calculs'], ['swords', 'Le multijoueur'], ['crown', 'Ton nom dans le TOP 20'], ['save', 'Ta progression, tes pièces et tes avions sauvegardés'], ['phone', 'Joue sur tous tes appareils'], ['upgrade', 'Tes grades et leurs récompenses'], ['bolt', 'Le Mode Infini et son classement'], ['star', 'Envoie ton avis sur le jeu']]
+    : [['gear', 'Set up your profile: your country, your school year and your calculations'], ['swords', 'Multiplayer'], ['crown', 'Your name in the TOP 20'], ['save', 'Your progress, coins and planes saved'], ['phone', 'Play on all your devices'], ['upgrade', 'Your grades and their rewards'], ['bolt', 'Endless mode and its leaderboard'], ['star', 'Send your feedback about the game']];
   const overlay = document.createElement('div');
   overlay.id = 'connect-prompt';
   overlay.className = 'cp';

@@ -38,6 +38,19 @@
   font-display: swap;
   size-adjust: 90%;
 }
+/* Pixelify Sans's 2, 5 and 8 are hard to read (the 2 and 5 look like S):
+   every digit written in Pixelify Sans uses the digits of Press Start 2P
+   (the game's other pixel font, very clear), made smaller to match.
+   Declared after the face above, so it wins for 0-9 only. */
+@font-face {
+  font-family: 'Pixelify Sans';
+  src: url('./assets/fonts/PressStart2P-Regular.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0030-0039;
+  size-adjust: 58%;
+}
 
 :root {
   --bg:       #07080f;
@@ -8593,6 +8606,12 @@ html.np-boot .np-intro.np-static { display: block; }
   animation: cpPerk .4s ease-out calc(2.1s + var(--i) * .15s) forwards;
 }
 .cp-perks li span { font-family: 'Segoe UI Emoji', 'Apple Color Emoji', sans-serif; font-size: 18px; font-variant-emoji: emoji; }
+/* Every line starts at the same place: the icons in one column of the same
+   width, the text left-aligned (a line on two rows was centred, so it
+   started further right than the others). */
+.cp-perks { justify-items: stretch; }
+.cp-perks li { text-align: left; }
+.cp-perks li span { flex: 0 0 22px; display: flex; align-items: center; justify-content: center; }
 .cp-btn {
   display: flex;
   align-items: center;
