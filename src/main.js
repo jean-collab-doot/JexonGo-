@@ -1,4 +1,4 @@
-import { G, loadSave, saveAll } from './state.js';
+import { G, loadSave, saveAll, clampCoins, addLifetimeXp } from './state.js';
 import { save, load, clearAccountData } from './utils/storage.js';
 import { showScreen } from './utils/dom.js';
 import { SFX } from './audio/sound.js';
@@ -184,6 +184,7 @@ let _audioSplashStarted = false;
 const nav = {
   toMenu(dir) {
     cleanup();
+    claimGuestReward();   // signed into an account after the first practice
     leaveCoopLink();
     G.lastCoopSession = null;
     G.coopWinXp = false;
@@ -451,11 +452,34 @@ function startNewPlayerAnimation(onDone = startPracticeFromOnboarding) {
   });
 }
 
+// Coins and EXP of a guest's first practice (game.js finishLevel): added to
+// the account once one exists (a new account, or one signed into), else
+// never. Saved under 'pendingGuestReward' until then.
+function claimGuestReward() {
+  if (!G.playerRegistered) return;
+  const r = load('pendingGuestReward', null);
+  if (!r) return;
+  save('pendingGuestReward', null);
+  G.pendingGuestReward = null;
+  const coins = Math.max(0, Math.floor(r.coins || 0)), xp = Math.max(0, Math.floor(r.xp || 0));
+  if (!coins && !xp) return;
+  G.coins = clampCoins((G.coins || 0) + coins);
+  G.xp = (G.xp || 0) + xp;
+  G.totalXpEarned = (G.totalXpEarned || 0) + xp;
+  addLifetimeXp(xp);
+  saveAll();
+  pushCloudSave().catch(() => {});   // into the account right away
+  const fr = getLang() === 'fr';
+  setTimeout(() => _showLoginToast(fr ? `+${coins} pièces et +${xp} EXP de ta pratique ajoutés à ton compte !`
+    : `+${coins} coins and +${xp} EXP from your practice added to your account!`, 3600), 1800);
+}
+
 // The questions that set the game for the player; the game's rules and the
 // flight-mode choice (the lobby's LIBRE / DROIT button) are not asked here.
 const ACCOUNT_QUESTION_KEYS = ['language', 'country', 'ageGroup', 'track', 'hardTopic', 'numberRange', 'dailyGoal'];
 function startAccountQuestionnaire() {
   _audioSplashStarted = true;
+  claimGuestReward();
   showNewPlayerIntroFlow(() => {
     nav.toMenu();
     setTimeout(() => _showLoginToast(t('welcomeNew').replace('{name}', G.playerName)), 300);

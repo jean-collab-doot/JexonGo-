@@ -2344,3 +2344,7 @@ html body .jx-gun-note {
   text-shadow: 2px 2px 0 var(--jx-ink);
 }
 html body .jx-list.is-gun-plane .jx-slot-missile { opacity: .45; filter: grayscale(.8); cursor: default; }
+
+/* Sign-in invitation: what the first practice earned (kept with an account). */
+html body #connect-prompt .cp-pending { color: #b34700; }
+html body #connect-prompt .cp-pending b { color: #e06a00; }

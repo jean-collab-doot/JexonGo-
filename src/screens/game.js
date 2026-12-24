@@ -650,6 +650,37 @@ let _mistakesRun = false;
 let _mistakesQueue = [];
 let _guidedLives = GUIDED_LIVES;
 
+// The 3-lives part of the new players' practice (questions 4-6) is a real
+// game (user asked, 2026-12-24): fuel and the tanker, shot coins and EXP,
+// the answer turbo, more enemies, the C-17 / An-225 and a coin crate. Its
+// coins and EXP wait for an account (main.js claimGuestReward).
+let _guidedReal = false;
+function guidedOff() { return _guidedRun && !_guidedReal; }
+function startGuidedRealPhase() {
+  if (!_guidedRun || _guidedReal) return;
+  _guidedReal = true;
+  // Its counters start now: only this part's shot coins and EXP count.
+  resetCombo();
+  resetShotCoins();
+  resetNukeReward();
+  _shotCoinsShown = 0;
+  const fuelUp = planeUpgrades(G.activeAircraft);
+  resetFuel(G.activeAircraft, {
+    on: true, gentle: gentleFx(),
+    canChance: FUEL_CAN_CHANCE_MULT[fuelUp.fuelCan] || 1,
+    tankMult: TANK_SIZE_MULT[fuelUp.tankBig] || 1,
+    leakChance: LEAK_CHANCE[fuelUp.tankStrong] ?? 0.25,
+  });
+  resetTankerState();
+  if (!tankerIsGuest()) rollTanker();
+  setFuelGauge(fuelShare());
+  // The coin crate comes in this short part: after 3-5 s of flight.
+  initAirdrop(true, canvas.width, canvas.height, (3 + Math.random() * 2) * 60);
+  setupC17(false);
+  setupAn225(false);
+  updateGameCurrencyHUD();
+}
+
 // True once the free questions are done (the next question uses the 3 lives).
 function guidedLivesPhase() {
   return _guidedRun && G.questionsAnswered >= GUIDED_FREE_QUESTIONS;
@@ -4715,7 +4746,8 @@ function frame(ts = 0) {
 
   // Render the parachute crate and its destruction effect behind the
   // player's aircraft (the A400M carrier is drawn last, above everything).
-  updateAirdrop(c17OnScreen() && airdropCanWait() ? 0 : _frameStep, canvas.width, canvas.height,
+  // (the practice's short real part: the crate does not wait for the C-17)
+  updateAirdrop(c17OnScreen() && airdropCanWait() && !_guidedReal ? 0 : _frameStep, canvas.width, canvas.height,
     activeAircraftAbility().magnet ? C130_MAGNET_RADIUS : 0, freeAirdropEnv());
   // Airdrop crate held the (extremely rare) nuke: launch the nuclear strike.
   if (G.airdropNukePending) {
@@ -6801,6 +6833,7 @@ function nextQuestion() {
   if (_guidedRun && G.questionsAnswered === GUIDED_FREE_QUESTIONS) {
     _guidedLives = GUIDED_LIVES;
     updateLivesHUD();
+    startGuidedRealPhase();
   }
   // Tanker on screen (from its arrival until it has left, and the shield
   // after a refuel): no new question; it comes once the tanker is gone.
@@ -7507,7 +7540,7 @@ function handleAnswer(choice, btn) {
     const xpBefore = gameXpBreakdown().total;   // for the callout's "+N EXP"
     G.sessionXP += answerXp;
     G.streak++;
-    if (G.streak % BOOST_EVERY === 0 && !lastQuestion && !isTutorialActive() && !_guidedRun) startBoost();
+    if (G.streak % BOOST_EVERY === 0 && !lastQuestion && !isTutorialActive() && !guidedOff()) startBoost();
     if (_endless) _endless.best = Math.max(_endless.best, G.streak);
     G.bestAnswerStreak = Math.max(G.bestAnswerStreak || 0, G.streak);
     save('bestAnswerStreak', G.bestAnswerStreak);
@@ -8219,7 +8252,25 @@ function finishLevel(won) {
   // Coins and EXP earned in gameplay are temporary until victory. Losing or
   // leaving the level discards the session counters without changing the
   // player's saved account balance.
-  if (won || _endless) {
+  if (won && _guidedReal) {
+    // New players' practice: what its real part earned (what the HUD showed).
+    // A guest gets it only by creating an account (main.js); else it is lost.
+    const nuke = nukeRewardTotal();
+    const coins = Math.max(0, G.airdropSessionCoins || 0) + shotCoinsResult().total + nuke.coins;
+    const xp = Math.max(0, gameXpBreakdown().total) + nuke.xp;
+    if (!G.playerRegistered) {
+      G.pendingGuestReward = { coins, xp };
+      save('pendingGuestReward', G.pendingGuestReward);
+    } else {
+      G.coins = clampCoins((G.coins || 0) + coins);
+      G.xp = (G.xp || 0) + xp;
+      G.totalXpEarned = (G.totalXpEarned || 0) + xp;
+      addLifetimeXp(xp);
+      save('coins', G.coins);
+      save('xp', G.xp);
+      save('totalXpEarned', G.totalXpEarned);
+    }
+  } else if (won || _endless) {
     // Coins picked up during play + the shot coins (steps of hits).
     // + the nuke rewards (systems/nuke-reward.js).
     const nuke = comboOn() ? nukeRewardTotal() : { xp: 0, coins: 0 };
@@ -8277,7 +8328,7 @@ function updateGameCurrencyHUD() {
 // Real games only: no EXP in practice, the beginner practice, the mistake
 // review or the tutorial.
 function comboOn() {
-  return !G.practiceMode && !isTutorialActive();
+  return (!G.practiceMode || _guidedReal) && !isTutorialActive();
 }
 
 // A shot of any of the player's weapons (own shots, airdrop weapons and air
@@ -8303,7 +8354,8 @@ function practiceFullFuel() {
   return G.practiceFullFuel;
 }
 function fuelModeOn() {
-  return (!G.practiceMode || !practiceFullFuel()) && !G.mistakesReview && !isTutorialActive() && !_guidedRun;
+  if (_guidedRun) return _guidedReal;
+  return (!G.practiceMode || !practiceFullFuel()) && !G.mistakesReview && !isTutorialActive();
 }
 
 function planeFlying() {
@@ -8457,7 +8509,7 @@ function setupC17(bossLevel) {
   resetFreeC17();
   _fcCount = 0;
   _fcDue = C17_FIRST_FREE_MIN_MS + Math.random() * (C17_FIRST_FREE_MAX_MS - C17_FIRST_FREE_MIN_MS);
-  _c17On = !bossLevel && !isTutorialActive() && !_guidedRun;
+  _c17On = !bossLevel && !isTutorialActive() && !guidedOff();
   if (_c17On && !_free) scheduleFirstC17();
 }
 
@@ -8480,7 +8532,7 @@ const F15_STRAIGHT_SPEED = 1.35;    // the new F-15 (straight mode): faster
 let _anOn = false, _anDue = 0, _anBombs = [], _anBlasts = [], _anPlanes = [];
 const randIn = ([a, b]) => a + Math.random() * (b - a);
 function setupAn225(bossLevel) {
-  _anOn = !bossLevel && !isTutorialActive() && !_guidedRun;
+  _anOn = !bossLevel && !isTutorialActive() && !guidedOff();
   _anDue = randIn(AN225_FIRST_MS);
   _anBombs = []; _anBlasts = []; _anPlanes = [];
 }
@@ -9218,7 +9270,7 @@ function resetAdaptivePerformance() {
 const SPAWN_INTERVAL_MULT = 0.7;   // 30% shorter wait between spawns
 
 function extraEnemies() {
-  return !isTutorialActive() && !_guidedRun;
+  return !isTutorialActive() && !guidedOff();
 }
 
 // More firepower, more enemies: a shot type that fires 3 missiles or more at
@@ -9385,6 +9437,7 @@ export function initGame(levelNum, onComplete) {
   // New-player practice run (main.js startPracticeFromOnboarding): 6
   // questions, 1-3 free (no timer, infinite lives), 4-6 timed with 3 lives.
   _guidedRun = !!G.practiceMode && !!G.onboardingPracticeRun;
+  _guidedReal = false;
   startHandHelp();   // first 3 games: "use your right thumb to aim" bubbles
   G.coopWinXp = false;   // a new game: nothing won with a teammate yet
   G.onboardingPracticeRun = false;

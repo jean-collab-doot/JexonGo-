@@ -41,6 +41,18 @@ export function emailButtonLabel() {
   return getLang() === 'fr' ? 'CONTINUER AVEC UN COURRIEL' : 'CONTINUE WITH E-MAIL';
 }
 
+// What a guest's first practice earned (game.js, kept under
+// 'pendingGuestReward'): theirs once they create an account, else lost.
+function pendingLine(fr) {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem('jexongo_pendingGuestReward') || 'null'); } catch (_) {}
+  const coins = Math.floor(r?.coins || 0), xp = Math.floor(r?.xp || 0);
+  if (!coins && !xp) return '';
+  return `<div class="cp-sub cp-pending">${fr
+    ? `Crée ton compte pour garder tes <b>${coins} pièces</b> et <b>${xp} EXP</b> gagnées. Sinon, tu les perds !`
+    : `Create your account to keep the <b>${coins} coins</b> and <b>${xp} EXP</b> you earned. Otherwise you lose them!`}</div>`;
+}
+
 export function showConnectPrompt({ onGoogle, onEmail, onLater, onLegal, reason = '' } = {}) {
   document.getElementById('connect-prompt')?.remove();
   const fr = getLang() === 'fr';
@@ -59,6 +71,7 @@ export function showConnectPrompt({ onGoogle, onEmail, onLater, onLegal, reason 
         : (fr ? 'BRAVO PILOTE!' : 'GREAT JOB, PILOT!')}</div>
       <div class="cp-sub">${REASON_SUB[reason]?.[fr ? 0 : 1]
         || (fr ? 'Tu as fini ta première pratique!' : 'You finished your first practice!')}</div>
+      ${pendingLine(fr)}
       <div class="cp-ask">${onEmail
         ? (fr ? 'Connecte-toi avec Google ou avec un courriel. C’est gratuit !' : 'Sign in with Google or with an e-mail. It’s free!')
         : (fr ? 'Connecte-toi avec ton compte Google. C’est gratuit !' : 'Sign in with your Google account. It’s free!')}</div>

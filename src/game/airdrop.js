@@ -146,10 +146,11 @@ function applyReward(reward) {
   }
 }
 
-export function initAirdrop(enabled, cw, ch) {
+// delayFrames: when it comes (frames of flight); default 12-20 s.
+export function initAirdrop(enabled, cw, ch, delayFrames = null) {
   SFX.airdropPlaneStop?.();
-  const arrivalDelay = AIRDROP_DELAY_MIN_FRAMES
-    + Math.random() * (AIRDROP_DELAY_MAX_FRAMES - AIRDROP_DELAY_MIN_FRAMES);
+  const arrivalDelay = delayFrames ?? (AIRDROP_DELAY_MIN_FRAMES
+    + Math.random() * (AIRDROP_DELAY_MAX_FRAMES - AIRDROP_DELAY_MIN_FRAMES));
   drop = {
     state: enabled ? AIRDROP_STATE.IDLE : AIRDROP_STATE.DONE,
     timer: 0,
