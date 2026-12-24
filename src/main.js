@@ -41,6 +41,7 @@ import { claimSessionOrBlock, sessionBlockedMessage, sessionLostMessage, askTake
 import { applyDeviceClasses } from './utils/device.js';
 import { isLevelUnlocked } from './systems/progression.js';
 import { showPilotNamePrompt } from './screens/pilot-name-prompt.js';
+import { replayLobbyTour } from './screens/lobby-tour.js';
 
 // Phones and tablets: the page stays stuck to the screen. A finger that
 // slides (aiming hard, moving the plane...) must never drag the whole page and
@@ -181,9 +182,18 @@ function _playtimeStr() {
 let _cleanup = null;
 let _audioSplashStarted = false;
 
+let _questionsAfterSignIn = false;   // set at the end of a guest's first practice
 const nav = {
   toMenu(dir) {
     cleanup();
+    // Signed in from the invitation at the end of the first practice: the
+    // questionnaire at once, before any lobby (also for an account that
+    // already had a school year: the player sets the game again here).
+    if (_questionsAfterSignIn && G.playerRegistered) {
+      _questionsAfterSignIn = false;
+      startAccountQuestionnaire();
+      return;
+    }
     claimGuestReward();   // signed into an account after the first practice
     leaveCoopLink();
     G.lastCoopSession = null;
@@ -251,6 +261,7 @@ const nav = {
         SFX.playMusic('menu');
         // First the 7 days of rewards ("you can win all this"), then the
         // sign-in invitation.
+        _questionsAfterSignIn = true;   // signing in now: questionnaire first (nav.toMenu)
         setTimeout(() => showDailyReward(LOGIN_REWARDS[0], 1, () => openConnectPrompt('practice'), false, 0, { preview: true }), 300);
         return;
       }
@@ -479,9 +490,13 @@ function claimGuestReward() {
 const ACCOUNT_QUESTION_KEYS = ['language', 'country', 'ageGroup', 'track', 'hardTopic', 'numberRange', 'dailyGoal'];
 function startAccountQuestionnaire() {
   _audioSplashStarted = true;
+  _questionsAfterSignIn = false;
   claimGuestReward();
   showNewPlayerIntroFlow(() => {
     nav.toMenu();
+    // Then the lobby tour (each part of the lobby, one by one), only now
+    // that the game is set; its last step, JOUER, starts level 1.
+    replayLobbyTour({ thenPlay: true });
     setTimeout(() => _showLoginToast(t('welcomeNew').replace('{name}', G.playerName)), 300);
     if (G.playerEmail) sendNewPlayerNotification({ playerName: G.playerName, playerEmail: G.playerEmail, playerGrade: G.playerGrade });
     const daily = checkDailyLogin();

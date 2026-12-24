@@ -194,8 +194,14 @@ function stepRect(step) {
 // A step is kept if what it lights up exists (or will, once opened).
 const stepAvailable = s => !!s.enter || !!s.inside || !!stepRect(s);
 
-function startTour() {
+// Last step after the account questionnaire: JOUER starts level 1.
+const PLAY_STEP = { sel: '#btn-play', play: true,
+  fr: ['À TOI DE JOUER !', 'Tout est prêt. Touche JOUER : ta première mission commence, le niveau 1.'],
+  en: ['YOUR TURN!', 'All set. Tap PLAY: your first mission, level 1, begins.'] };
+
+function startTour(thenPlay = false) {
   const steps = STEPS.filter(stepAvailable);
+  if (thenPlay) steps.push(PLAY_STEP);
   if (!steps.length) { save(DONE_KEY, true); return; }
   const fr = getLang() === 'fr';
   const root = document.createElement('div');
@@ -262,7 +268,8 @@ function startTour() {
     root.querySelector('.lt-title').textContent = title;
     root.querySelector('.lt-text').textContent = text;
     const last = index === steps.length - 1;
-    btn.textContent = last ? (fr ? 'COMPRIS' : 'GOT IT') : (fr ? 'CONTINUER' : 'CONTINUE');
+    btn.textContent = step.play ? (fr ? 'JOUER' : 'PLAY')
+      : last ? (fr ? 'COMPRIS' : 'GOT IT') : (fr ? 'CONTINUER' : 'CONTINUE');
     bubble.classList.remove('lt-pop');
     void bubble.offsetWidth;
     bubble.classList.add('lt-pop');
@@ -316,6 +323,9 @@ function startTour() {
     if (!$('#settings-panel')?.classList.contains('hidden')) click('#btn-settings-close');
     if (!$('#missions-panel')?.classList.contains('hidden')) click('#btn-missions-close');
     if ($('#s-menu')?.classList.contains('hidden') && ($('#s-shop:not(.hidden)') || $('#s-training:not(.hidden)'))) nav()?.toMenu('prev');
+    // After the account questionnaire (JOUER or PASSER): straight into the
+    // player's mission (level 1 for a new account), without the map.
+    if (thenPlay) setTimeout(() => nav()?.toGame(G.currentLevel || 1), 600);
   };
 
   const onResize = () => { if (!busy) place(); };
@@ -345,7 +355,12 @@ function hasProgress() {
 }
 
 let _force = false;   // test version: shown again even with progress
+let _thenPlay = false;   // after the account questionnaire: ends on level 1
+// The tour comes after the account's questionnaire (user asked, 2026-12-24):
+// never for a guest, nor before the school year is known.
+const configured = () => !!(G.playerRegistered && G.playerGrade);
 function check() {
+  if (!_force && !configured()) { clearInterval(_timer); _timer = null; return; }
   if (!_force && load(DONE_KEY, false)) { clearInterval(_timer); _timer = null; return; }
   if (!_force && hasProgress()) { save(DONE_KEY, true); clearInterval(_timer); _timer = null; return; }
   if (!lobbyIsFree()) { _freeSince = 0; return; }
@@ -355,7 +370,9 @@ function check() {
   clearInterval(_timer);
   _timer = null;
   _force = false;
-  startTour();
+  const thenPlay = _thenPlay;
+  _thenPlay = false;
+  startTour(thenPlay);
 }
 
 /** Called once from initMenu. */
@@ -372,15 +389,18 @@ export function initLobbyTour() {
   }
   if (_timer) return;
   if (load(DONE_KEY, false)) return;
+  if (!configured()) return;   // started after the questionnaire (main.js)
   if (hasProgress()) { save(DONE_KEY, true); return; }
   _timer = setInterval(check, CHECK_MS);
 }
 
-/** Shows the tour again (test version, and for a future "replay" button). */
-export function replayLobbyTour() {
+/** Shows the tour again (test version, and after the account questionnaire:
+ *  thenPlay adds a last JOUER step that starts level 1). */
+export function replayLobbyTour({ thenPlay = false } = {}) {
   if ($('#lobby-tour')) return;
   save(DONE_KEY, false);
   _force = true;
+  _thenPlay = thenPlay;
   _freeSince = 0;
   if (!_timer) _timer = setInterval(check, CHECK_MS);
 }
