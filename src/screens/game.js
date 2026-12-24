@@ -9168,7 +9168,8 @@ function showMissionCompleteBanner() {
   // Boss level: only that the boss is down, not how many questions it took.
   const bossInfo = levelCfg?.isBossLevel ? BOSS_ALERT_INFO[levelCfg.num] : null;
   const bossName = bossInfo ? ((!fr && bossInfo.nameEn) || bossInfo.name) : '';
-  const total = levelCfg?.questionCount || 0;
+  // New players' practice: out of its own 6 questions (not the level's 10).
+  const total = _guidedRun ? GUIDED_QUESTIONS : (levelCfg?.questionCount || 0);
   const sub = levelCfg?.isBossLevel
     ? (fr ? `BOSS ${bossName} VAINCU !` : `BOSS ${bossName} DEFEATED!`).replace('  ', ' ')
     : `${total ? `${G.correctAnswers}/${total}` : G.correctAnswers} ${fr ? 'BONNES RÉPONSES !' : 'GOOD ANSWERS!'}`;

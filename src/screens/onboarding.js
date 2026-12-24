@@ -239,7 +239,8 @@ function introCopy() {
 // only once. A player who already did it keeps their class and topics.
 let _directLink = load('hasSeenOnboarding', false) ? null : readDirectLink();
 
-export function showOnboarding(onComplete, { skipWelcome = false } = {}) {
+// keys: only these questions (main.js: the account questionnaire).
+export function showOnboarding(onComplete, { skipWelcome = false, keys = null } = {}) {
   const link = _directLink?.level || _directLink?.topics.length ? _directLink : null;
   _directLink = null;
   // Then "Mes exercices": the category and the kinds of calculation.
@@ -247,8 +248,8 @@ export function showOnboarding(onComplete, { skipWelcome = false } = {}) {
     if (link) clearDirectLink();
     showExercisePicker({ required: true, onDone: () => onComplete?.() });
   };
-  if (skipWelcome) showQuestionSteps(done, { link });
-  else showWelcome(() => showQuestionSteps(done, { link }));
+  if (skipWelcome) showQuestionSteps(done, { link, keys });
+  else showWelcome(() => showQuestionSteps(done, { link, keys }));
 }
 
 // The class of the link answers the country and class screens.

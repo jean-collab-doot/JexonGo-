@@ -27,6 +27,9 @@ const REASON_SUB = {
   feedback: ['Connecte-toi pour envoyer ton avis!', 'Sign in to send your feedback!'],
   grades: ['Connecte-toi pour gagner tes grades et leurs récompenses!', 'Sign in to earn your grades and their rewards!'],
   endless: ['Connecte-toi pour jouer au Mode Infini!', 'Sign in to play Endless mode!'],
+  // End of a new guest's practice (main.js): the questionnaire comes next.
+  practice: ['Tu as fini ta première pratique! Crée ton compte : tu choisiras ensuite ton pays, ton niveau scolaire et tes calculs, et le jeu sera fait pour toi.',
+    'You finished your first practice! Create your account: then you will choose your country, your school year and your calculations, and the game will be made for you.'],
 };
 // reason 'feedback': ENVOYER UN AVIS in the RÉGLAGE drawer (main.js).
 const ACCOUNT_NEEDED = ['multi', 'top20', 'daily', 'feedback', 'grades', 'endless'];

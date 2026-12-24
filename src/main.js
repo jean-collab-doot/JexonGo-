@@ -242,13 +242,15 @@ const nav = {
       G.beginnerPracticeDone = false;
       _skipConnectPromptAfterRun = false;
       if (beginnerPracticeDone && !G.playerRegistered) {
+        save('hasSeenOnboarding', true);   // the practice is not played again on reload
+        G.hasSeenOnboarding = true;
         renderMenu();
         showScreen('s-menu');
         trackVirtualPage('/lobby', { source: 'beginner-practice' });
         SFX.playMusic('menu');
         // First the 7 days of rewards ("you can win all this"), then the
         // sign-in invitation.
-        setTimeout(() => showDailyReward(LOGIN_REWARDS[0], 1, () => openConnectPrompt(), false, 0, { preview: true }), 300);
+        setTimeout(() => showDailyReward(LOGIN_REWARDS[0], 1, () => openConnectPrompt('practice'), false, 0, { preview: true }), 300);
         return;
       }
       if (won) {
@@ -417,23 +419,49 @@ function startPracticeFromOnboarding({ skipConnectPrompt = false } = {}) {
   const extra = { exponent: '^', algebra: 'alg', fractions: 'frac', percentages: 'pct', decimals: 'dec' };
   const ops = [...new Set((G.focusTopics || []).map(t => extra[t] || t)
     .filter(op => ['+', '-', '*', '/', '^', 'alg', 'frac', 'pct', 'dec'].includes(op)))];
-  G.practiceOps = ops.length ? ops : ['+', '-', '*', '/'];
+  // A new guest plays before the questionnaire (asked once an account
+  // exists): easy + and - up to 20, fine for every age.
+  const asked = G.playerGrade > 0;
+  G.practiceOps = ops.length ? ops : asked ? ['+', '-', '*', '/'] : ['+', '-'];
   // Only for this run: the player's own practice number range comes back
   // when the game ends (see the toGame end callback).
   _practiceNumberMaxBeforeRun = G.practiceNumberMax;
-  G.practiceNumberMax = G.numberRangeMax || 0;
+  G.practiceNumberMax = G.numberRangeMax || (asked ? 0 : 20);
   G.onboardingPracticeRun = true;   // game.js: 3 free questions, then 3 timed with 3 lives
   nav.toGame(practiceLevelNumber(), true);
 }
 
-// Questionnaire done -> straight into the "how to play" briefing (no level
-// loading in between), then practice.
+// New players (user asked, 2026-12-24):
+//  - a guest: the yellow T-6 animation, then straight into the practice (its
+//    flying lessons teach the game; no questionnaire, no how-to-play pages),
+//    then the sign-in invitation;
+//  - once an account exists (the sign-in code calls this when no school grade
+//    is known yet): the questionnaire only (language, country, class, topics,
+//    numbers, time per day), then the lobby.
 function startNewPlayerAnimation(onDone = startPracticeFromOnboarding) {
+  if (G.playerRegistered) { startAccountQuestionnaire(); return; }
   playNewPlayerIntro(() => {
     _audioSplashStarted = true;
     SFX.unlock();
-    showNewPlayerIntroFlow(() => showIntroBriefing(onDone), { skipWelcome: true });
+    renderMenu();
+    showScreen('s-menu');
+    stopWorldCupIntro();
+    onDone();
   });
+}
+
+// The questions that set the game for the player; the game's rules and the
+// flight-mode choice (the lobby's LIBRE / DROIT button) are not asked here.
+const ACCOUNT_QUESTION_KEYS = ['language', 'country', 'ageGroup', 'track', 'hardTopic', 'numberRange', 'dailyGoal'];
+function startAccountQuestionnaire() {
+  _audioSplashStarted = true;
+  showNewPlayerIntroFlow(() => {
+    nav.toMenu();
+    setTimeout(() => _showLoginToast(t('welcomeNew').replace('{name}', G.playerName)), 300);
+    if (G.playerEmail) sendNewPlayerNotification({ playerName: G.playerName, playerEmail: G.playerEmail, playerGrade: G.playerGrade });
+    const daily = checkDailyLogin();
+    if (daily.isNewDay) setTimeout(() => showDailyReward(daily.reward, daily.streak), 700);
+  }, { skipWelcome: true, keys: ACCOUNT_QUESTION_KEYS });
 }
 
 // Google sign-in invitation (end of the beginner practice). Its terms /
@@ -1016,7 +1044,10 @@ function showDailyRewardOnPageLoad() {
 // Local test only: http://localhost:5173/?intro plays the new-player version.
 const forceNewPlayerIntro = import.meta.env?.DEV && new URLSearchParams(location.search).has('intro');
 const knownAccount = G.playerRegistered && G.playerGrade;   // returning account on a new device
-if (forceNewPlayerIntro || (!knownAccount && !(G.hasSeenOnboarding || load('hasSeenOnboarding', false)))) {
+const accountNeedsQuestions = G.playerRegistered && !G.playerGrade;   // signed up, questionnaire not finished
+if (accountNeedsQuestions && !forceNewPlayerIntro) {
+  playNewPlayerIntro(() => { SFX.unlock(); startAccountQuestionnaire(); });
+} else if (forceNewPlayerIntro || (!knownAccount && !(G.hasSeenOnboarding || load('hasSeenOnboarding', false)))) {
   startNewPlayerAnimation();
 } else {
   playNewPlayerIntro(() => setTimeout(showDailyRewardOnPageLoad, 600), { leave: true });
