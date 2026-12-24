@@ -31,6 +31,9 @@ const REASON_SUB = {
   // End of a new guest's practice (main.js): the questionnaire comes next.
   practice: ['Tu as fini ta première pratique! Crée ton compte : tu choisiras ensuite ton pays, ton niveau scolaire et tes calculs, et le jeu sera fait pour toi.',
     'You finished your first practice! Create your account: then you will choose your country, your school year and your calculations, and the game will be made for you.'],
+  // A new guest left the first practice with QUITTER > ACCUEIL (main.js).
+  practiceQuit: ['Crée ton compte : tu choisiras ensuite ton pays, ton niveau scolaire et tes calculs, et le jeu sera fait pour toi.',
+    'Create your account: then you will choose your country, your school year and your calculations, and the game will be made for you.'],
 };
 // reason 'feedback': ENVOYER UN AVIS in the RÉGLAGE drawer (main.js).
 const ACCOUNT_NEEDED = ['multi', 'top20', 'daily', 'feedback', 'grades', 'endless', 'level'];
@@ -66,7 +69,8 @@ export function showConnectPrompt({ onGoogle, onEmail, onLater, onLegal, reason 
   overlay.innerHTML = `
     <div class="cp-plane"></div>
     <div class="cp-card">
-      <div class="cp-title">${reason === 'signin' ? (fr ? 'SE CONNECTER' : 'SIGN IN') : ACCOUNT_NEEDED.includes(reason)
+      <div class="cp-title">${reason === 'signin' ? (fr ? 'SE CONNECTER' : 'SIGN IN')
+        : reason === 'practiceQuit' ? (fr ? 'CONNECTE-TOI !' : 'SIGN IN!') : ACCOUNT_NEEDED.includes(reason)
         ? (fr ? 'COMPTE REQUIS' : 'ACCOUNT NEEDED')
         : (fr ? 'BRAVO PILOTE!' : 'GREAT JOB, PILOT!')}</div>
       <div class="cp-sub">${REASON_SUB[reason]?.[fr ? 0 : 1]

@@ -183,6 +183,7 @@ let _cleanup = null;
 let _audioSplashStarted = false;
 
 let _questionsAfterSignIn = false;   // set at the end of a guest's first practice
+let _guestFirstPractice = false;     // a new guest's first practice is being played
 const nav = {
   toMenu(dir) {
     cleanup();
@@ -194,6 +195,15 @@ const nav = {
       startAccountQuestionnaire();
       return;
     }
+    // A new guest left the first practice (QUITTER > ACCUEIL): the lobby,
+    // then the sign-in invitation at once; signing in leads to the
+    // questionnaire, the lobby tour and level 1, as at the practice's end.
+    if (_guestFirstPractice && !G.playerRegistered) {
+      _guestFirstPractice = false;
+      _questionsAfterSignIn = true;
+      setTimeout(() => { if (!G.playerRegistered) openConnectPrompt('practiceQuit'); }, 400);
+    }
+    _guestFirstPractice = false;
     claimGuestReward();   // signed into an account after the first practice
     leaveCoopLink();
     G.lastCoopSession = null;
@@ -243,6 +253,7 @@ const nav = {
     // engine); game.js starts the level's music once it has loaded.
     SFX.stopMusic();
     _cleanup = initGame(levelNum, (won) => {
+      _guestFirstPractice = false;   // played to the end (not quit)
       cleanup();
       if (_practiceNumberMaxBeforeRun !== null) {
         G.practiceNumberMax = _practiceNumberMaxBeforeRun;
@@ -441,6 +452,7 @@ function startPracticeFromOnboarding({ skipConnectPrompt = false } = {}) {
   _practiceNumberMaxBeforeRun = G.practiceNumberMax;
   G.practiceNumberMax = G.numberRangeMax || (asked ? 0 : GUEST_NUMBER_MAX);
   G.onboardingPracticeRun = true;   // game.js: 3 free questions, then 3 timed with 3 lives
+  _guestFirstPractice = !G.playerRegistered && !skipConnectPrompt;   // QUITTER > ACCUEIL: sign-in invitation
   nav.toGame(practiceLevelNumber(), true);
 }
 
