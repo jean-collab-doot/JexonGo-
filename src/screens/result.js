@@ -184,8 +184,12 @@ export function showResult(won) {
     save('coins', G.coins);
     saveProgress(G.currentLevel, stars, G.xp);
     // 20 chests across the 50-level campaign: 2 per 5-level block
-    // (…3,5, 8,10, 13,15…), boss levels included.
-    window._currentLevelCfg = { isChestLevel: isChestMilestone };
+    // (…3,5, 8,10, 13,15…), boss levels included. Only the first win of the
+    // level gives its chest (user asked, 2026-12-24: replaying a level, a
+    // boss above all, must not farm chests). Levels are won in order, so a
+    // level at or under the highest one won before was already won.
+    const firstWin = G.currentLevel > _prevHighestLevel;
+    window._currentLevelCfg = { isChestLevel: isChestMilestone && firstWin, chestTaken: isChestMilestone && !firstWin };
 
     // Track per-level clean completion for SR-71 progress cubes
     if (G.currentLevel >= 1 && G.currentLevel <= 30) {
@@ -249,7 +253,9 @@ export function showResult(won) {
       <div class="rs-reward rs-reward-xp">${expIcon()}<b data-count="${totalXpGained}">+0</b><small>EXP</small></div>
       ${window._currentLevelCfg?.isChestLevel
         ? `<div class="rs-reward rs-reward-chest"><img src="/assets/chest/chest-purple.png" alt=""><b>${fr ? 'COFFRE' : 'CHEST'}</b><small>${fr ? 'À OUVRIR' : 'TO OPEN'}</small></div>`
-        : ''}`;
+        : window._currentLevelCfg?.chestTaken
+          ? `<div class="rs-reward rs-reward-chest rs-reward-chest-taken"><img src="/assets/chest/chest-purple.png" alt=""><b>${fr ? 'DÉJÀ PRIS' : 'TAKEN'}</b><small>${fr ? 'NIVEAU SUIVANT' : 'NEXT LEVEL'}</small></div>`
+          : ''}`;
   }
 
   // EXP combo (systems/xp-combo.js): a NOUVEAU RECORD ! sticker on the

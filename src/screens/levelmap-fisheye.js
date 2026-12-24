@@ -166,7 +166,8 @@ export function paintFisheye(stage, art) {
     boardEl.style.top = `${board.y}px`;
     boardEl.style.width = `${board.w}px`;
     boardEl.style.height = `${board.h}px`;
-    if (art?.nodeSize) boardEl.style.setProperty('--tn', `${art.nodeSize(board.w, board.h)}px`);
+    const tn = art?.nodeSize?.(board.w, board.h);
+    if (tn) boardEl.style.setProperty('--tn', `${tn}px`);
     else boardEl.style.removeProperty('--tn');
   }
 

@@ -38,6 +38,27 @@ const USA_PX = [
 ];
 const USA_NODES = USA_PX.map(([x, y]) => [x / 1536 * 100, y / 1024 * 100]);
 
+// Small phones held upright (user asked, 2026-12-24): the map is only about
+// 390 x 260 px there, so the USA levels (packed on the coasts, 32 px) and the
+// Antarctica levels are moved further inside the land, spread apart and drawn
+// bigger. Same order of levels; computers and tablets keep the layout above.
+export const compactMap = () => typeof window !== 'undefined'
+  && !!window.matchMedia?.('(max-width: 600px) and (orientation: portrait)').matches;
+// USA, same 1536x1024 pixels: 21 New York, 22 Washington, 23 North Carolina,
+// 24 South Carolina, 25 Florida, 26 Texas, 27 San Diego, 28 Nevada,
+// 29 California, 30 Seattle.
+const USA_PHONE_PX = [
+  [1290, 285], [1160, 430], [1290, 575], [1095, 690], [1265, 820],
+  [690, 650], [330, 600], [490, 410], [250, 330], [310, 165],
+];
+const USA_PHONE_NODES = USA_PHONE_PX.map(([x, y]) => [x / 1536 * 100, y / 1024 * 100]);
+// Antarctica, 1536x1024 pixels, levels 31-40 spread over the whole land.
+const ARCTIC_PHONE_PX = [
+  [700, 880], [500, 690], [830, 655], [1130, 720], [1215, 480],
+  [930, 420], [610, 450], [720, 200], [1000, 170], [1235, 260],
+];
+const ARCTIC_PHONE_NODES = ARCTIC_PHONE_PX.map(([x, y]) => [x / 1536 * 100, y / 1024 * 100]);
+
 // Two levels per planet, in pixels of the 1536x1024 image: 41-42 on the small
 // cratered moon, 43-44 on the gas giant, 45-46 on the mid cratered moon,
 // 47-48 on the swirled planet, 49-50 (boss) on the ringed planet.
@@ -50,7 +71,8 @@ const SPACE_NODES = SPACE_PX.map(([x, y]) => [x / 1536 * 100, y / 1024 * 100]);
 export const nodePositions = biome => {
   if (biome === 'ocean') return PACIFIC_NODES;
   if (biome === 'desert') return DESERT_NODES;
-  if (biome === 'city') return USA_NODES;
+  if (biome === 'city') return compactMap() ? USA_PHONE_NODES : USA_NODES;
+  if (biome === 'arctic' && compactMap()) return ARCTIC_PHONE_NODES;
   if (biome === 'space') return SPACE_NODES;
   return NODE_POSITIONS;
 };
@@ -77,13 +99,16 @@ const TERRITORY_ART = {
   city: {
     src: '/assets/Maps/Territory/USA.png',
     ratio: 1536 / 1024,
-    nodeSize: (bw, bh) => Math.max(27, Math.min(bw * 0.051, bh * 0.078)) * 1.18,
+    nodeSize: (bw, bh) => compactMap() ? Math.min(bw * 0.13, 58)
+      : Math.max(27, Math.min(bw * 0.051, bh * 0.078)) * 1.18,
     pinned: true,
   },
   // Pinned so the phone layout matches desktop exactly: the image is always
   // fitted whole and the nodes sit on it, instead of the "spread across the
   // whole panel" fallback used by biomes with no real-world node placement.
-  arctic: { src: '/assets/Maps/Territory/Arctic.png', ratio: 1536 / 1024, pinned: true },
+  arctic: { src: '/assets/Maps/Territory/Arctic.png', ratio: 1536 / 1024, pinned: true,
+    // Small phones only (null = the CSS size, as before).
+    nodeSize: (bw) => compactMap() ? Math.min(bw * 0.19, 76) : null },
   space: {
     src: '/assets/Maps/Territory/Space.png',
     ratio: 1536 / 1024,

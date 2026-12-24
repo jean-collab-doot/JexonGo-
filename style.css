@@ -7566,6 +7566,9 @@ html[data-device-size="desktop-wide"] #global-lobby-nav {
 #s-result .rs-card{font-family:'Press Start 2P',monospace}
 #s-result .rs-stars{margin-top:22px}
 #s-result .rs-reward-chest img{width:58px;height:58px;margin:-10px 0 -10px}
+/* A chest level won again: the chest was already given (result.js). */
+#s-result .rs-reward-chest-taken img{filter:grayscale(1);opacity:.55}
+#s-result .rs-reward-chest-taken b{color:#d8c8e6}
 #s-result .rs-stat small,#s-result .rs-foot{line-height:1.6}
 
 /* Result card fills the whole page: the frame is the screen edge, contents
