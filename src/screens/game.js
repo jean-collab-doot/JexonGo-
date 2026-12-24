@@ -636,12 +636,13 @@ function tutorialQuestionTarget() {
 }
 
 // New-player practice run (first game after the questionnaire + briefing):
-// ONE part of 10 questions. Questions 1-5: no timer, infinite lives.
-// Questions 6-10: timer and 3 lives; losing them restarts the run at 0.
-const GUIDED_QUESTIONS = 10;
-const GUIDED_FREE_QUESTIONS = 5;
+// ONE part of 6 questions. Questions 1-3: no timer, infinite lives.
+// Questions 4-6: timer and 3 lives; losing them ends the practice at once
+// (same end as finishing it: lobby, rewards, sign-in invitation).
+const GUIDED_QUESTIONS = 6;
+const GUIDED_FREE_QUESTIONS = 3;
 const GUIDED_LIVES = 3;
-const GUIDED_TIME_S = 20;   // timer of questions 6-10 (generous for beginners)
+const GUIDED_TIME_S = 20;   // timer of questions 4-6 (generous for beginners)
 let _guidedRun = false;
 // Mistake review game (lobby ERREURS button): its questions, in order.
 const MISTAKES_RUN_MAX = 10;
@@ -667,8 +668,8 @@ function showTutorialNotice(text, good = false, durationMs = 2200) {
   panel._hideTimer = setTimeout(() => panel.classList.add('hidden'), durationMs);
 }
 
-// After question 5: a 5 s break without questions. The game keeps running and
-// enemies keep flying, but none of them fires; then questions 6-10 follow
+// After question 3: a 5 s break without questions. The game keeps running and
+// enemies keep flying, but none of them fires; then questions 4-6 follow
 // straight away (no countdown, which would freeze the game).
 const GUIDED_BREAK_MS = 5000;
 let _guidedBreakDone = false;
@@ -737,23 +738,6 @@ function showGuidedLivesBanner() {
   setTimeout(() => banner.remove(), GUIDED_LIVES_BANNER_MS + 500);
 }
 
-// All 3 lives lost: back to question 0 (free again), new countdown.
-function restartGuidedRun() {
-  const sid = _sessionId;
-  showTutorialNotice(tutorialCopy().restart);
-  G.questionsAnswered = 0;
-  G.correctAnswers = 0;
-  G.streak = 0;
-  _guidedLives = GUIDED_LIVES;
-  _guidedBreakDone = false;
-  _guidedBreakUntil = 0;
-  updateLivesHUD();
-  setTimeout(() => {
-    if (_sessionId !== sid) return;
-    _skipPracticeBannerOnce = true;
-    showStartCountdown(nextQuestion);
-  }, 1600);
-}
 let _skipPracticeBannerOnce = false;
 
 function tutorialAgeProfile() {
@@ -1468,7 +1452,14 @@ const BOSS_FIRST_SHOT_DELAY_MS = 5000;
 const BOSS_LASER_FIRE_FRAMES = 300;   // 5 s
 const BOSS_LASER_REST_FRAMES = 600;   // 10 s
 const NUKE_COOLDOWN_MS = 60_000;
-const NUKE_SWEEP_MS = 10_000;
+// The nuke blows up the enemies inside one big circle, once (no more sweep
+// that kept destroying every new plane for 10 s): this many player sizes,
+// at least half the screen's short side. Far bigger than a missile's or an
+// An-225 bomb's blast (1.35 player sizes).
+const NUKE_RADIUS_PLAYER_SIZES = 5;
+function nukeRadius() {
+  return Math.max(getPlayerSize() * NUKE_RADIUS_PLAYER_SIZES, Math.min(canvas.width, canvas.height) * 0.5);
+}
 const GOOD_ANSWER_SHOOTING_WINDOW_MS = 10_000;
 const CORRECT_ANSWER_SAFETY_RADIUS = 110;
 const CORRECT_ANSWER_INVINCIBLE_FRAMES = 75;
@@ -4932,12 +4923,13 @@ function frame(ts = 0) {
     // Youngest players: a screen-wide glitter burst instead of the shockwave.
     if (gentle) {
       if (!_nukeGlitter) _nukeGlitter = {};
-      drawGlitterBurst(ctx, cx, cy, Math.hypot(canvas.width, canvas.height) * 0.9, t, _nukeGlitter);
+      drawGlitterBurst(ctx, cx, cy, nukeRadius() * 1.15, t, _nukeGlitter);
     }
     // Expanding shockwave ring
     if (!gentle && t > 0.1 && t < 0.95) {
       const rt  = (t - 0.1) / 0.85;
-      const r   = Math.hypot(canvas.width, canvas.height) * rt;
+      // grows to the blast circle: what it touches is destroyed
+      const r   = nukeRadius() * (0.1 + 0.95 * rt);
       const ra  = (1 - rt) * 0.9;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -6054,9 +6046,9 @@ function triggerNukeStrike() {
   updateNukeButton(now);
 }
 
-// Plays the nuke flash and wipes the screen. spareBosses keeps bosses alive
-// (the B-2 drops one every 5 correct answers, so it must not one-shot them);
-// its sweep is also short so new enemies can keep arriving.
+// Plays the nuke flash and blows up the enemies within nukeRadius() of the
+// blast, once. spareBosses keeps bosses alive (the B-2 drops one every 5
+// correct answers, so it must not one-shot them).
 // Before the blast, the spinning nuke missile flies from the player's
 // aircraft to the centre of the screen; the explosion starts on arrival.
 const NUKE_MISSILE_FRAMES = 300;  // 5 s at 60 fps
@@ -6171,7 +6163,7 @@ function mysteryBoxSize() {
 function launchNuke({ spareBosses = false } = {}) {
   if (_nukeMissileAnim > 0 || _nukeAnim > 0) return;   // one bomb at a time
   _nukeSparesBosses = spareBosses;
-  _nukePendingSweepMs = spareBosses ? 1500 : NUKE_SWEEP_MS;
+  _nukePendingSweepMs = 0;   // one blast, no sweep afterwards
   _nukeMissileFrom = { x: G.player.x, y: G.player.y - getPlayerSize() * 0.4 };
   _nukeMissileAnim = NUKE_MISSILE_FRAMES;
   SFX.nukeLaunch();
@@ -6544,8 +6536,12 @@ function onNukeExploded() {
 
 function applyNuke() {
   const toRemove = [];
+  const { x: cx, y: cy } = nukeBlastPoint();
+  const R = nukeRadius();
   for (const e of G.enemies) {
     if (!e.active) continue;
+    // Only inside the blast circle (a plane touching its edge counts).
+    if (Math.hypot(e.x - cx, e.y - cy) - (e.size || 0) > R) continue;
     if (e.type === 'boss' && _nukeSparesBosses) continue;
     if (e.type === 'boss' && _nukedBosses.has(e)) continue;
     if (e.type === 'boss') {
@@ -8032,20 +8028,27 @@ function loseLife({ resumeDelayMs = 900, fromEnemyHit = false } = {}) {
   // so a shield paused by it counts again.
   if (!fromEnemyHit) syncAbilityPause(false);
   if (_guidedRun) {
-    // questionsAnswered already counts this question: > 5 = questions 6-10.
+    if (_levelEnding) return;
+    // questionsAnswered already counts this question: > 3 = questions 4-6.
     if (G.questionsAnswered > GUIDED_FREE_QUESTIONS) {
       _guidedLives = Math.max(0, _guidedLives - 1);
       updateLivesHUD();
       if (_guidedLives <= 0) {
+        // 3 lives lost: no restart, the practice ends and the player goes
+        // straight on (main.js: lobby + sign-in invitation).
         shakeFrames = 14;
-        restartGuidedRun();
+        showTutorialNotice(tutorialCopy().restart);
+        stopShootingWindow();
+        G.answerLocked = true;
+        if (G.timerInterval) { clearInterval(G.timerInterval); G.timerInterval = null; }
+        endLevel(true);
         return;
       }
     }
     shakeFrames = 6;
     G.streak = 0;
     updateStreakHUD();
-    // Question 5 wrong: the break starts as soon as CONTINUE is pressed.
+    // Question 3 wrong: the break starts as soon as CONTINUE is pressed.
     if (guidedBreakDue()) { startGuidedBreak(); return; }
     nextQuestionOrEnd(_sessionId, 650);   // last question: the end at once
     return;
@@ -9378,8 +9381,8 @@ export function initGame(levelNum, onComplete) {
   updateNukeButton();
   const savedTutorial = _tutorialActive ? getStoredTutorialProgress() : null;
   _tutorialRound = savedTutorial?.round || 1;
-  // New-player practice run (main.js startPracticeFromOnboarding): 10
-  // questions, 1-5 free (no timer, infinite lives), 6-10 timed with 3 lives.
+  // New-player practice run (main.js startPracticeFromOnboarding): 6
+  // questions, 1-3 free (no timer, infinite lives), 4-6 timed with 3 lives.
   _guidedRun = !!G.practiceMode && !!G.onboardingPracticeRun;
   startHandHelp();   // first 3 games: "use your right thumb to aim" bubbles
   G.coopWinXp = false;   // a new game: nothing won with a teammate yet

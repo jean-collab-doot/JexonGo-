@@ -422,7 +422,7 @@ function startPracticeFromOnboarding({ skipConnectPrompt = false } = {}) {
   // when the game ends (see the toGame end callback).
   _practiceNumberMaxBeforeRun = G.practiceNumberMax;
   G.practiceNumberMax = G.numberRangeMax || 0;
-  G.onboardingPracticeRun = true;   // game.js: 5 free questions, then timer + 3 lives
+  G.onboardingPracticeRun = true;   // game.js: 3 free questions, then 3 timed with 3 lives
   nav.toGame(practiceLevelNumber(), true);
 }
 
