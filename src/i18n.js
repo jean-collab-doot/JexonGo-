@@ -720,7 +720,15 @@ const STRINGS = {
   },
 };
 
-let _lang = localStorage.getItem('jexongo_lang') || 'fr';
+// A brand-new visitor plays the practice before any question (the language
+// is asked in the account questionnaire, and RÉGLAGE can change it): English
+// until then, kept for the next visits (user asked, 2026-12-24). A player who
+// already played on this device and never chose keeps French, as before.
+const _savedLang = localStorage.getItem('jexongo_lang');
+const _newVisitor = !_savedLang && !['hasSeenOnboarding', 'playerRegistered', 'highestLevel', 'playerName']
+  .some(k => localStorage.getItem('jexongo_' + k) !== null);
+let _lang = _savedLang || (_newVisitor ? 'en' : 'fr');
+if (_newVisitor) localStorage.setItem('jexongo_lang', 'en');
 
 export function getLang() { return _lang; }
 
