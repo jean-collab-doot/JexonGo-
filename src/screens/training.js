@@ -18,6 +18,8 @@ import { showExercisePicker } from './exercise-picker.js';
 // Practice "numbers from 1 to N" field limits.
 const PRACTICE_NUMBER_MIN = 5;
 const PRACTICE_NUMBER_MAX = 1000;
+const GUEST_NUMBER_MAX = 10;   // practice without an account (same as main.js)
+let _guestRangeSet = false;    // G.practiceNumberMax holds the guest's 10, not the saved range
 
 const PRACTICE_OPS = [
   { op: '+', symbol: '+', color: '#00e84b', labelKey: 'add' },
@@ -138,13 +140,21 @@ function renderTrainingSheet() {
 
   // "Tout mélanger": the practice operations of the class (as before).
   const exChoice = getExerciseChoice();
-  const exLabel = choiceLabel(exChoice, getLang() === 'fr') || categoryName('mix', getLang() === 'fr');
+  // Without an account: very easy + and - up to 10, nothing to choose (the
+  // level and exercises are chosen in the questionnaire, once signed in).
+  const guest = !G.playerRegistered;
+  const fr = getLang() === 'fr';
+  const exLabel = guest ? (fr ? 'Additions et soustractions faciles' : 'Easy additions and subtractions')
+    : choiceLabel(exChoice, fr) || categoryName('mix', fr);
   if (exChoice.cat === 'mix') G.practiceOps = ops.map(item => item.op);
+  if (guest) G.practiceOps = ['+', '-'];
+  // Signed in since: the player's own saved range again.
+  else if (_guestRangeSet) { _guestRangeSet = false; G.practiceNumberMax = load('practiceNumberMax', 0); }
   body.innerHTML = `
     <div class="practice-subtitle">${getLang() === 'fr' ? 'MES EXERCICES' : 'MY EXERCISES'}</div>
     <div class="practice-ex-row">
       <span class="practice-ex-label">${exLabel}</span>
-      <button id="btn-training-exercises" class="practice-timer-btn ptb-active" type="button">${getLang() === 'fr' ? 'CHANGER' : 'CHANGE'}</button>
+      <button id="btn-training-exercises" class="practice-timer-btn ptb-active" type="button">${guest ? `${uiIcon('lock')} ${fr ? 'COMPTE' : 'ACCOUNT'}` : (fr ? 'CHANGER' : 'CHANGE')}</button>
     </div>
 
     <div class="practice-hearts-row">
@@ -167,7 +177,7 @@ function renderTrainingSheet() {
       </div>
     </div>
 
-    <div class="practice-timer-row"${exChoice.cat === 'mix' ? '' : ' hidden'}>
+    <div class="practice-timer-row"${exChoice.cat === 'mix' && !guest ? '' : ' hidden'}>
       <span class="practice-timer-label">${getLang() === 'fr' ? 'NOMBRES' : 'NUMBERS'}</span>
       <label class="practice-number-field">
         <span>${getLang() === 'fr' ? 'de 0 à' : 'from 0 to'}</span>
@@ -201,6 +211,7 @@ function renderTrainingSheet() {
 
   // MES EXERCICES: what practice asks (screens/exercise-picker.js).
   body.querySelector('#btn-training-exercises').addEventListener('click', () => {
+    if (guest) { window._openConnectPrompt?.('level'); return; }
     showExercisePicker({ onDone: () => renderTrainingSheet() });
   });
 
@@ -305,6 +316,14 @@ function renderTrainingSheet() {
 
   body.querySelector('#btn-training-start').addEventListener('click', () => {
     if (G.practiceOps.length === 0) return;
+    if (guest) {
+      // Only for this game (not saved): the player's own range stays as it was.
+      G.practiceOps = ['+', '-'];
+      _guestRangeSet = true;
+      G.practiceNumberMax = GUEST_NUMBER_MAX;
+      _nav?.toGame(practiceLevelNumber(), true);
+      return;
+    }
     if (readNumberMax() === null) {
       numberInput.classList.add('pni-invalid');
       numberInput.focus();

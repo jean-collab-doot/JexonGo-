@@ -414,19 +414,20 @@ function showNewPlayerIntroFlow(onDone = null, options = {}) {
 // range. Placement / tutorial levels stay pending for the normal levels.
 let _practiceNumberMaxBeforeRun = null;
 let _skipConnectPromptAfterRun = false;   // run started from the BRIFING button
+const GUEST_NUMBER_MAX = 10;
 function startPracticeFromOnboarding({ skipConnectPrompt = false } = {}) {
   _skipConnectPromptAfterRun = skipConnectPrompt;
   const extra = { exponent: '^', algebra: 'alg', fractions: 'frac', percentages: 'pct', decimals: 'dec' };
   const ops = [...new Set((G.focusTopics || []).map(t => extra[t] || t)
     .filter(op => ['+', '-', '*', '/', '^', 'alg', 'frac', 'pct', 'dec'].includes(op)))];
   // A new guest plays before the questionnaire (asked once an account
-  // exists): easy + and - up to 20, fine for every age.
+  // exists): very easy + and - up to 10 (any player may be there).
   const asked = G.playerGrade > 0;
   G.practiceOps = ops.length ? ops : asked ? ['+', '-', '*', '/'] : ['+', '-'];
   // Only for this run: the player's own practice number range comes back
   // when the game ends (see the toGame end callback).
   _practiceNumberMaxBeforeRun = G.practiceNumberMax;
-  G.practiceNumberMax = G.numberRangeMax || (asked ? 0 : 20);
+  G.practiceNumberMax = G.numberRangeMax || (asked ? 0 : GUEST_NUMBER_MAX);
   G.onboardingPracticeRun = true;   // game.js: 3 free questions, then 3 timed with 3 lives
   nav.toGame(practiceLevelNumber(), true);
 }

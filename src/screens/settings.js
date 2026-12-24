@@ -1,4 +1,5 @@
 import { SFX } from '../audio/sound.js';
+import { G } from '../state.js';
 import { t, getLang, setLang, applyI18n } from '../i18n.js';
 import { resetIntroBriefing } from './intro-briefing.js';
 import { showEquationConfig } from './onboarding.js';
@@ -249,8 +250,11 @@ export function initSettings() {
   // MODIFIER MON NIVEAU ET MES EXERCICES: country, class, exercises and
   // numbers (same screens as the questionnaire), saved in the account, then
   // back to the lobby (main.js window._editLevelAndExercises).
+  // Without an account the level and exercises cannot be chosen (the
+  // questionnaire comes once an account exists): the sign-in invitation.
   document.getElementById('btn-edit-level')?.addEventListener('click', () => {
     _closeDrawer();
+    if (!G.playerRegistered) { window._openConnectPrompt?.('level'); return; }
     window._editLevelAndExercises?.();
   });
 
@@ -262,6 +266,7 @@ export function initSettings() {
 
   document.getElementById('btn-change-equations')?.addEventListener('click', () => {
     _closeDrawer();
+    if (!G.playerRegistered) { window._openConnectPrompt?.('level'); return; }
     showEquationConfig(() => {
       SFX.playMusic('menu');   // back to the lobby after the (silent) questionnaire
       window._showToast?.(getLang() === 'fr' ? 'Équations enregistrées.' : 'Equations saved.');

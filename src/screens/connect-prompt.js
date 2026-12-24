@@ -27,12 +27,13 @@ const REASON_SUB = {
   feedback: ['Connecte-toi pour envoyer ton avis!', 'Sign in to send your feedback!'],
   grades: ['Connecte-toi pour gagner tes grades et leurs récompenses!', 'Sign in to earn your grades and their rewards!'],
   endless: ['Connecte-toi pour jouer au Mode Infini!', 'Sign in to play Endless mode!'],
+  level: ['Connecte-toi pour choisir ton niveau scolaire et tes exercices!', 'Sign in to choose your school year and your exercises!'],
   // End of a new guest's practice (main.js): the questionnaire comes next.
   practice: ['Tu as fini ta première pratique! Crée ton compte : tu choisiras ensuite ton pays, ton niveau scolaire et tes calculs, et le jeu sera fait pour toi.',
     'You finished your first practice! Create your account: then you will choose your country, your school year and your calculations, and the game will be made for you.'],
 };
 // reason 'feedback': ENVOYER UN AVIS in the RÉGLAGE drawer (main.js).
-const ACCOUNT_NEEDED = ['multi', 'top20', 'daily', 'feedback', 'grades', 'endless'];
+const ACCOUNT_NEEDED = ['multi', 'top20', 'daily', 'feedback', 'grades', 'endless', 'level'];
 
 // Envelope of the "continue with an e-mail" buttons (also menu.js).
 export const EMAIL_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="#ff9d00"/><path d="M3.5 7l8.5 6 8.5-6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
