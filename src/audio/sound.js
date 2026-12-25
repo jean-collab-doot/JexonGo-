@@ -1163,24 +1163,32 @@ export const SFX = {
     [0, 90, 180].forEach((ms, i) => _after(ms, () => _tone(_ac(), 1400 - i * 200, 'sawtooth', 0.07, 0.08, 1700 - i * 200)));
   },
   // Flame missile power (game/missile-powers.js): a plane catches fire.
+  // Youngest players (game/glitter.js): every power sound is a soft bell or sparkle.
   powerFire() {
     if (_sfxVol === 0) return;
+    if (gentleFx()) { [1319, 1760, 2349].forEach((f, i) => _after(i * 55, () => _tone(_ac(), f, 'sine', 0.16, 0.1))); return; }
     try { _noiseBurst(_ac(), 'bandpass', 500, 1800, 0.35, 0.32 * _sfxVol, 0.03); } catch (_) {}
   },
   // Ice rocket: crystals breaking (bright high notes) and a cold hiss.
   powerIce() {
     if (_sfxVol === 0) return;
+    if (gentleFx()) { [2093, 2637, 3136].forEach((f, i) => _after(i * 50, () => _tone(_ac(), f, 'sine', 0.18, 0.11))); return; }
     [2093, 2637, 3136].forEach((f, i) => _after(i * 40, () => _tone(_ac(), f, 'triangle', 0.12, 0.12)));
     try { _noiseBurst(_ac(), 'highpass', 3000, 6000, 0.3, 0.18 * _sfxVol, 0.01); } catch (_) {}
   },
   // Laser ray: a short falling zap at each bounce.
   powerRay() {
     if (_sfxVol === 0) return;
+    if (gentleFx()) { _tone(_ac(), 880, 'sine', 0.14, 0.1, 1760); return; }
     _tone(_ac(), 1800, 'square', 0.09, 0.08, 500);
   },
   // Nuclear rocket: a deep boom and a rumble.
   powerNuke() {
     if (_sfxVol === 0) return;
+    if (gentleFx()) {   // a long rising sparkle (like the B-2's gentle mega bomb)
+      [1047, 1319, 1568, 2093, 2637, 3136].forEach((f, i) => _after(i * 65, () => _tone(_ac(), f, 'sine', 0.3, 0.13)));
+      return;
+    }
     _hit(70, 0.6, 0.45);
     try { _noiseBurst(_ac(), 'lowpass', 900, 120, 1.1, 0.5 * _sfxVol, 0.02); } catch (_) {}
   },

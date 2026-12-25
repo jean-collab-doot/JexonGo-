@@ -7,8 +7,12 @@
 //          (zone 2); it reloads in 2 right answers (normal missiles meanwhile).
 // The streak of right answers (G.streak, back to 0 on a mistake) makes the
 // power stronger. No power in Endless mode (fair leaderboard); MULTI keeps them.
+// Youngest players (glitter.js gentle mode, 1st-4th grade): the same powers,
+// drawn gentle — sparkles instead of fire, a rainbow ray, a glitter mega bomb,
+// snowflakes, soft sounds and kinder names.
 //
 import { drawFrame, preloadSprite } from './sprites.js';
+import { gentleFx, drawGlitterBurst } from './glitter.js';
 
 // ── ALL THE SETTINGS ARE HERE ───────────────────────────────────────────────
 // Distances are in "plane sizes" (the player's plane), so they are the same
@@ -60,8 +64,9 @@ export const POWER_SETTINGS = {
   },
 };
 
-// Shop and HUD texts, one per missile id (shop.js MISSILE_TYPES).
-export const POWER_INFO = {
+// Shop and HUD texts, one per missile id (shop.js MISSILE_TYPES). Each text
+// is read when shown: the youngest players get the gentle one (GENTLE_INFO).
+const NORMAL_INFO = {
   fire: { title: { fr: 'Roquette de flamme', en: 'Flame Rocket' },
     line: { fr: 'Le feu se propage', en: 'Fire spreads' },
     detail: { fr: 'L’avion touché brûle, puis explose. Le feu passe aux avions proches : plus ta série de bonnes réponses est longue, plus il passe à d’avions.',
@@ -79,6 +84,31 @@ export const POWER_INFO = {
     detail: { fr: 'Une grosse explosion détruit les avions tout près, puis un anneau d’air repousse les autres et les empêche de tirer. Elle se recharge en 2 bonnes réponses (tu tires des missiles normaux pendant ce temps).',
       en: 'A big blast destroys the planes close by, then a ring of air pushes the others back and stops their guns. It reloads in 2 right answers (you fire normal missiles meanwhile).' } },
 };
+const GENTLE_INFO = {
+  fire: { title: { fr: 'Roquette étincelle', en: 'Sparkle Rocket' },
+    line: { fr: 'Les étincelles se propagent', en: 'Sparkles spread' },
+    detail: { fr: 'L’avion touché se couvre d’étincelles arc-en-ciel, puis part en paillettes. Les étincelles passent aux avions proches : plus ta série de bonnes réponses est longue, plus elles passent à d’avions.',
+      en: 'The plane hit is covered in rainbow sparkles, then turns into glitter. The sparkles jump to nearby planes: the longer your streak of right answers, the more planes they reach.' } },
+  ice: { title: { fr: 'Roquette flocon', en: 'Snowflake Rocket' },
+    line: { fr: 'Gèle les avions proches', en: 'Freezes nearby planes' },
+    detail: { fr: 'La cible part en flocons et gèle les avions proches : ils deviennent bleus, ne bougent plus et ne tirent plus (2 à 4 s selon ta série). Touche un avion gelé : il part en flocons.',
+      en: 'The target turns into snowflakes and freezes nearby planes: they turn blue, stop moving and stop shooting (2 to 4 s with your streak). Hit a frozen plane: it turns into snowflakes.' } },
+  ray: { title: { fr: 'Rayon arc-en-ciel', en: 'Rainbow Ray' },
+    line: { fr: 'Rebondit sur les avions', en: 'Bounces between planes' },
+    detail: { fr: 'Le rayon arc-en-ciel touche un avion, puis rebondit sur le plus proche : 1 à 3 rebonds selon ta série de bonnes réponses.',
+      en: 'The rainbow ray hits a plane, then bounces to the nearest one: 1 to 3 bounces with your streak of right answers.' } },
+  nuke: { title: { fr: 'Méga-bombe à paillettes', en: 'Glitter Mega Bomb' },
+    line: { fr: 'Paillettes et coup de vent', en: 'Glitter and a gust of wind' },
+    detail: { fr: 'Une grosse pluie de paillettes fait disparaître les avions tout près, puis un coup de vent repousse les autres et les empêche de tirer. Elle se recharge en 2 bonnes réponses (tu tires des missiles normaux pendant ce temps).',
+      en: 'A big shower of glitter makes the planes close by disappear, then a gust of wind pushes the others back and stops their guns. It reloads in 2 right answers (you fire normal missiles meanwhile).' } },
+};
+// info.title.fr etc. pick the gentle or the normal text at the moment they are read.
+const pickText = (id, key) => ({
+  get fr() { return (gentleFx() ? GENTLE_INFO : NORMAL_INFO)[id][key].fr; },
+  get en() { return (gentleFx() ? GENTLE_INFO : NORMAL_INFO)[id][key].en; },
+});
+export const POWER_INFO = Object.fromEntries(Object.keys(NORMAL_INFO).map(id =>
+  [id, { title: pickText(id, 'title'), line: pickText(id, 'line'), detail: pickText(id, 'detail') }]));
 // Powers in the game (all 4 since 2026-12-24).
 export const POWERS_READY = ['fire', 'ice', 'ray', 'nuke'];
 export const powerReady = id => POWERS_READY.includes(id);
@@ -100,6 +130,9 @@ const PAL = {
   n: '#0c2550', d: '#1f5fbf', b: '#3fa2ee', B: '#93dcff', w: '#ffffff',                 // ice
   v: '#1a0f4a', p: '#6a2ee0', P: '#b05cff', c: '#2fd8ff', C: '#c8f7ff',                 // laser
   s: '#3b2a22', S: '#6b4a36',                                                           // smoke
+  // gentle mode (youngest players): rainbow colours, each with a light tone
+  x: '#2a1244', m: '#ff5fa2', M: '#ffb3d9', o: '#ffb13b', y: '#ffe14d',
+  g: '#5ee87a', G: '#c4ffcf', q: '#4cc9ff', Q: '#c8f1ff', u: '#9b7bff', U: '#dcd0ff',
 };
 // Shop / HUD icons (32 x 32): flames, snowflakes, laser beam, mushroom cloud.
 const ICONS = {
@@ -335,6 +368,113 @@ const FIREBALL = [
   '..kkkkk..',
 ];
 
+// Youngest players (glitter.js gentle mode, 1st-4th grade): sparkles,
+// a rainbow wand and a glitter mega bomb (ice keeps its snowflakes).
+const ICONS_GENTLE = {
+  fire: [
+    '................................',
+    '.....x..................x.......',
+    '....xgx........x.......xyx......',
+    '....xgx.......xqx......xyx......',
+    '..xxgwgxx......x......xyyyx.....',
+    '.xggwwwggx..x.........xyWyx.....',
+    '..xxgwgxx..xmx......xxxWWWxxx...',
+    '....xgx....xmx....xxyyWWwWWyyxx.',
+    '....xgx...xmmmx..xyyyWWwwwWWyyyx',
+    '.....x....xmmmx...xxyyWWwWWyyxx.',
+    '..........xmmmx.....xxxWWWxxx...',
+    '..........xmmmx.......xyWyx.....',
+    '.........xmmMmmx......xyyyx.....',
+    '.........xmMMMmx.......xyx......',
+    '.......xxxMMMMMxxx..x..xyx...x..',
+    '...xxxxmmMMMMMMMmmxxux..x...xgx.',
+    '.xxmmmmmMMMMwMMMMmmmmmxx.....x..',
+    'xmmmmmmMMMMwwwMMMMmmmmmmx.......',
+    '.xxmmmmmMMMMwMMMMmmmmmxx.x......',
+    '...xxxxmmMMMMMMMmmxxxx..xqx.....',
+    '.......xxxMMMMMxxx......xqx.....',
+    '.........xmMMMmx.......xqqqx....',
+    '.........xmmMmmx......xxqQqxx...',
+    '..........xmmmx.....xxqqQwQqqxx.',
+    '..........xmmmx....xqqqQwwwQqqqx',
+    '..........xmmmx.....xxqqQwQqqxx.',
+    '..........xmmmx.......xxqQqxx...',
+    '...x.......xmx.........xqqqx....',
+    '..xyx......xmx..........xqx.....',
+    '...x........x...........xqx.....',
+    '.........................x......',
+    '................................',
+  ],
+  ray: [
+    '.......................xux......',
+    '.......................xux...x..',
+    '......................xuuux.xgx.',
+    '................x.....xuuux..x..',
+    '...............xyx....xuUux.....',
+    '................x..xxxxUUUxxxx..',
+    '.................xxuuuUUwUUuuuxx',
+    '................xuuuuUUwwwUUuuuu',
+    '.................xxuuuUUwUUuuuxx',
+    '...................xuuwUUUxxxx..',
+    '..................xuuwuuUux.....',
+    '.................xquwuuuuux.....',
+    '................xqqwwuxuuux.....',
+    '...............xqqwuuuxxux......',
+    '..............xqqwqqxx.xux......',
+    '.............xgqwqqx....x.......',
+    '...........xxggwqqx.........x...',
+    '..........xgggwggx.........xmx..',
+    '..........xgwwggx...........x...',
+    '.........xygwggx................',
+    '........xyywyyx.................',
+    '.......xyywyyx..................',
+    '......xoywyyx...................',
+    '.....xoowyyx....................',
+    '....xoowoox.....................',
+    '...xmowoox......................',
+    '..xmmwwox.......................',
+    '.xmmwooox.......................',
+    'xmmwmmxx........................',
+    'xmwmmx..........................',
+    'xmmmx...........................',
+    '.xxx............................',
+  ],
+  nuke: [
+    '................................',
+    '...........x.........x..........',
+    '..........xqx.......xmx.........',
+    '..........xqx.......xmx.........',
+    '........xxqwqxx...xxmwmxx.......',
+    '.......xqqwwwqqxxxmmwwwmmx......',
+    '........xxqwqxxxyxxxmwmxx.......',
+    '.....x....xqx..xyx..xmx....x....',
+    '....xmx..xxqx.xyyyx.xmxx..xox...',
+    '....xmx.x.xx..xyyyx..xx.x.xox...',
+    '..xxmwmxxxox..xyyyx..xoxxxowoxx.',
+    '.xmmwwwmmxxox.xyWyx.xoxxoowwwoox',
+    '..xxmwmxx..xoxyWWWyxox..xxowoxx.',
+    '....xmx.....xYWWWWWYx.....xox...',
+    '....xmx.xxxxyWWWWWWWyxxxx.xox...',
+    '.....xxxyyyyWWWWwWWWWyyyyxxx....',
+    '.....xyyyyyWWWWwwwWWWWyyyyyx....',
+    '.....xxxyyyyWWWWwWWWWyyyyxxx....',
+    '....xux.xxxxyWWWWWWWyxxxx.xyx...',
+    '....xux.....xYWWWWWYx.....xyx...',
+    '..xxuwuxx..xoxyWWWyxox..xxywyxx.',
+    '.xuuwwwuuxxox.xyWyx.xoxxyywwwyyx',
+    '..xxuwuxxxox..xyyyx..xoxxxywyxx.',
+    '....xux.x.xx..xyyyx..xx.x.xyx...',
+    '....xux..xxqx.xyyyx.xgxx..xyx...',
+    '.....x....xqx..xyx..xgx....x....',
+    '........xxqwqxxxyxxxgwgxx.......',
+    '.......xqqwwwqqxxxggwwwggx......',
+    '........xxqwqxx...xxgwgxx.......',
+    '..........xqx.......xgx.........',
+    '..........xqx.......xgx.........',
+    '...........x.........x..........',
+  ],
+};
+
 const _gridCache = new Map();
 /** A grid drawn into a canvas, 1 px per cell (cached). */
 function gridCanvas(rows) {
@@ -364,9 +504,12 @@ function drawGrid(ctx, rows, x, y, px, alpha = 1) {
 const _iconCache = {};
 /** Data URL of a power's pixel icon (1 px per cell; show it with image-rendering: pixelated). */
 export function powerIconUrl(id) {
-  if (_iconCache[id]) return _iconCache[id];
-  const c = ICONS[id] && gridCanvas(ICONS[id]);
-  return c ? (_iconCache[id] = c.toDataURL()) : '';
+  const rows = (gentleFx() && ICONS_GENTLE[id]) || ICONS[id];
+  if (!rows) return '';
+  const key = rows === ICONS[id] ? id : `${id}-gentle`;
+  if (_iconCache[key]) return _iconCache[key];
+  const c = gridCanvas(rows);
+  return c ? (_iconCache[key] = c.toDataURL()) : '';
 }
 /** <img> tag of the icon, height in CSS px (width follows). */
 export function powerIconImg(id, height = 22, cls = 'power-icon') {
@@ -678,6 +821,7 @@ export function updateMissilePowers(step) {
 // on the same pixel grid (px = screen pixels per art pixel). Used in game
 // and in the shop demo.
 function drawBurning(ctx, x, y, size, now, seed = 0, big = false) {
+  if (gentleFx()) { drawSparkling(ctx, x, y, size, now, seed, big); return; }
   // Smaller than the plane, so the plane still shows under its flames.
   const px = Math.max(1, Math.round(size / (big ? 26 : 40)));
   const f = Math.floor(now / 95 + seed) % 4;
@@ -718,6 +862,7 @@ function drawBurning(ctx, x, y, size, now, seed = 0, big = false) {
 // The fireball jumping from a burning plane to the next one (a small arc),
 // with a trail of ember pixels.
 function drawFireJump(ctx, x1, y1, x2, y2, p, px) {
+  const gentle = gentleFx();
   const at = u => ({
     x: x1 + (x2 - x1) * u,
     y: y1 + (y2 - y1) * u - Math.sin(u * Math.PI) * Math.max(24, Math.hypot(x2 - x1, y2 - y1) * 0.25),
@@ -727,12 +872,45 @@ function drawFireJump(ctx, x1, y1, x2, y2, p, px) {
     if (u <= 0) break;
     const q = at(u);
     ctx.globalAlpha = 1 - k * 0.2;
-    ctx.fillStyle = k % 2 ? PAL.O : PAL.R;
+    ctx.fillStyle = gentle ? PAL[RAINBOW[k % RAINBOW.length][0]] : (k % 2 ? PAL.O : PAL.R);
     ctx.fillRect(Math.round(q.x - px / 2), Math.round(q.y - px / 2), px, px);
   }
   ctx.globalAlpha = 1;
   const b = at(Math.min(1, p));
-  drawGrid(ctx, FIREBALL, b.x, b.y, px);
+  // Gentle mode: a sparkle star flies over instead of a fireball.
+  drawGrid(ctx, gentle ? STARS.L[Math.floor(p * 6) % RAINBOW.length] : FIREBALL, b.x, b.y, px);
+}
+
+// ── GENTLE MODE ART ── rainbow sparkle stars on the same pixel grid.
+// RAINBOW: [colour, light tone] letters of PAL. STARS.L / STARS.S: a big and
+// a small 4-point star in each colour (made once, so the grid cache keeps them).
+const RAINBOW = [['m', 'M'], ['y', 'W'], ['g', 'G'], ['q', 'Q'], ['u', 'U'], ['o', 'W']];
+const STAR_L = ['....x....', '...xCx...', '...xCx...', '.xxCLCxx.', 'xCCLwLCCx', '.xxCLCxx.', '...xCx...', '...xCx...', '....x....'];
+const STAR_S = ['..x..', '.xCx.', 'xCwCx', '.xCx.', '..x..'];
+const tintStar = (rows, [c, l]) => rows.map(r => r.replace(/C/g, c).replace(/L/g, l));
+const STARS = { L: RAINBOW.map(t => tintStar(STAR_L, t)), S: RAINBOW.map(t => tintStar(STAR_S, t)) };
+// Snowflakes instead of sharp ice pieces.
+const FLAKE = ['...w...', '.w.B.w.', '..wBw..', 'wBBwBBw', '..wBw..', '.w.B.w.', '...w...'];
+const FLAKE_S = ['.w.', 'wBw', '.w.'];
+
+// A plane covered in sparkles (gentle "burning"): stars around it that
+// twinkle (big, small, gone) in turn, and rainbow pixels rising.
+function drawSparkling(ctx, x, y, size, now, seed = 0, big = false) {
+  const px = Math.max(2, Math.round(size / (big ? 22 : 28)));
+  const spots = [[-0.28, -0.12], [0.26, -0.2], [0.05, 0.22], [-0.05, -0.32], [0.3, 0.15]];
+  spots.forEach(([dx, dy], i) => {
+    const phase = Math.floor(now / 140 + seed * 2 + i * 1.7) % 4;   // 0-1 big, 2 small, 3 gone
+    if (phase === 3) return;
+    const col = (i + Math.floor(seed * 3)) % RAINBOW.length;
+    drawGrid(ctx, phase < 2 ? STARS.L[col] : STARS.S[col], x + dx * size, y + dy * size, px);
+  });
+  for (let i = 0; i < 4; i++) {
+    const life = ((now * 1.2 + seed * 500 + i * 300) % 900) / 900;
+    ctx.fillStyle = PAL[RAINBOW[(i + Math.floor(now / 200)) % RAINBOW.length][0]];
+    ctx.globalAlpha = 1 - life;
+    ctx.fillRect(Math.round(x + Math.sin(seed * 3 + i * 1.9) * size * 0.32), Math.round(y - size * 0.15 - life * size * 0.5), px, px);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // Ice pieces, frost twinkles and the nuke ring's stun sparks (same pixel rules).
@@ -740,6 +918,13 @@ const SHARD = ['..n..', '.nwn.', 'nwBbn', 'nBbdn', 'nBbdn', '.nbn.', '..n..'];
 const SHARD_S = ['.n.', 'nwn', 'nbn', '.n.'];
 const TWINKLE = ['..w..', '..B..', 'wBwBw', '..B..', '..w..'];
 const STUN = ['.Y.', 'YWY', '.Y.'];
+// Gentle mode: snowflakes instead of sharp ice pieces, a little star on a ray hit.
+const shardGrid = big => (gentleFx() ? (big ? FLAKE : FLAKE_S) : (big ? SHARD : SHARD_S));
+const hitTwinkle = (seed = 0) => (gentleFx() ? STARS.S[Math.abs(Math.floor(seed)) % RAINBOW.length] : TWINKLE);
+// The nuke's flash and ring colours (gentle: pastel pink flash, rainbow ring).
+const nukeLook = () => (gentleFx()
+  ? { flash: ['#ffd6ec', '#ffffff'], ring: ['#ff5fa2', '#ffe14d', '#5ee87a', '#4cc9ff', '#9b7bff'], inner: ['#ffd6ec'] }
+  : { flash: [PAL.W, '#ffffff'], ring: ['#ffffff', '#c9ecff', '#8fd3ff'], inner: ['#c9ecff'] });
 
 const snap = (v, px) => Math.round(v / px) * px;
 // A filled pixel disc (one rectangle per row of art pixels).
@@ -771,11 +956,14 @@ function drawPixelRing(ctx, x, y, r, px, colors, alpha = 1, thick = 1) {
 // A laser segment: dark violet edge, violet, cyan, white core, on the pixel grid.
 function drawPixelBeam(ctx, x1, y1, x2, y2, px, alpha = 1) {
   const len = Math.hypot(x2 - x1, y2 - y1), n = Math.max(1, Math.ceil(len / px));
+  // Gentle mode: a rainbow ray (the colour changes every 3 pixels), white core.
+  const gentle = gentleFx();
   ctx.save();
   ctx.globalAlpha *= alpha;
-  [[PAL.p, 3], [PAL.c, 2], [PAL.C, 1]].forEach(([col, w]) => {
+  [[PAL.p, 3, 0], [PAL.c, 2, 1], [PAL.C, 1, 2]].forEach(([col, w, layer]) => {
     ctx.fillStyle = col;
     for (let i = 0; i <= n; i++) {
+      if (gentle) ctx.fillStyle = layer === 2 ? '#ffffff' : PAL[RAINBOW[Math.floor(i / 3) % RAINBOW.length][layer]];
       const x = snap(x1 + (x2 - x1) * i / n, px), y = snap(y1 + (y2 - y1) * i / n, px);
       ctx.fillRect(x - (w * px) / 2, y - (w * px) / 2, w * px, w * px);
     }
@@ -808,9 +996,9 @@ export function drawFrozenPlane(ctx, e, size, draw) {
 // Ice crystals stuck on a frozen plane, and a twinkle now and then.
 function drawFrozenBits(ctx, x, y, size, now, seed = 0, left = 1) {
   const px = Math.max(2, Math.round(size / 26));
-  drawGrid(ctx, SHARD, x - size * 0.22, y - size * 0.05, px);
-  drawGrid(ctx, SHARD_S, x + size * 0.24, y + size * 0.08, px);
-  drawGrid(ctx, SHARD_S, x + size * 0.02, y + size * 0.26, px);
+  drawGrid(ctx, shardGrid(true), x - size * 0.22, y - size * 0.05, px);
+  drawGrid(ctx, shardGrid(false), x + size * 0.24, y + size * 0.08, px);
+  drawGrid(ctx, shardGrid(false), x + size * 0.02, y + size * 0.26, px);
   const tw = Math.floor(now / 160 + seed * 3) % 5;
   if (tw < 2) drawGrid(ctx, TWINKLE, x + (tw ? 0.18 : -0.12) * size, y - 0.22 * size, px);
   // About to thaw: it blinks.
@@ -828,7 +1016,7 @@ export function drawPowerOnEnemy(ctx, e, size) {
     const px = Math.max(2, Math.round(size / 30));
     for (let i = 0; i < 4; i++) {
       const a = now / 700 + i * Math.PI / 2;
-      drawGrid(ctx, i % 2 ? TWINKLE : SHARD_S, e.x + Math.cos(a) * size * 0.45, e.y + Math.sin(a) * size * 0.35, px);
+      drawGrid(ctx, i % 2 ? TWINKLE : shardGrid(false), e.x + Math.cos(a) * size * 0.45, e.y + Math.sin(a) * size * 0.35, px);
     }
   }
   if (e.powerNoFireMs > 0) {
@@ -856,20 +1044,21 @@ function drawPowerFx(ctx, size, lists) {
   for (const b of beams) {
     const p = b.t / S.ray.beamMs;
     drawPixelBeam(ctx, b.x1, b.y1, b.x2, b.y2, Math.max(2, px - 1), p < 0.6 ? 1 : (1 - p) / 0.4);
-    if (p < 0.5) drawGrid(ctx, TWINKLE, b.x2, b.y2, px);
+    if (p < 0.5) drawGrid(ctx, hitTwinkle(b.x2), b.x2, b.y2, px);
   }
+  const look = nukeLook();
   for (const n of blasts) {
     // Zone 1: white then yellow flash. Zone 2: a growing ring of air.
     const p = Math.min(1, n.t / S.nuke.ringMs);
     if (p < 0.35) {
-      drawPixelDisc(ctx, n.x, n.y, n.r1 * (0.7 + p), px, PAL.W, (0.35 - p) / 0.35 * 0.85);
-      drawPixelDisc(ctx, n.x, n.y, n.r1 * (0.45 + p), px, '#ffffff', (0.35 - p) / 0.35);
+      drawPixelDisc(ctx, n.x, n.y, n.r1 * (0.7 + p), px, look.flash[0], (0.35 - p) / 0.35 * 0.85);
+      drawPixelDisc(ctx, n.x, n.y, n.r1 * (0.45 + p), px, look.flash[1], (0.35 - p) / 0.35);
     }
     const rr = n.r1 + (n.r2 - n.r1) * p;
-    drawPixelRing(ctx, n.x, n.y, rr, px, ['#ffffff', '#c9ecff', '#8fd3ff'], 1 - p, 2);
-    drawPixelRing(ctx, n.x, n.y, rr * 0.92, px, ['#c9ecff'], (1 - p) * 0.5);
+    drawPixelRing(ctx, n.x, n.y, rr, px, look.ring, 1 - p, 2);
+    drawPixelRing(ctx, n.x, n.y, rr * 0.92, px, look.inner, (1 - p) * 0.5);
   }
-  for (const s of shards) drawGrid(ctx, s.big ? SHARD : SHARD_S, s.x, s.y, Math.max(1, px - 1), 1 - s.t / 650);
+  for (const s of shards) drawGrid(ctx, shardGrid(s.big), s.x, s.y, Math.max(1, px - 1), 1 - s.t / 650);
 }
 export function drawMissilePowers(ctx) {
   if (!env) return;
@@ -895,7 +1084,14 @@ export function playPowerDemo(canvas, id) {
   const me = { x: W * 0.36, y: H * 0.82 };
   const enemyAt = (p, alpha = 1) => drawFrame(ctx, 'enemy-basic-new', 0, p.x, p.y, S, S, { rotate: Math.PI, alpha });
   const FIRST = { fire: 4, ice: 5, ray: 4, nuke: 2 };
+  const glitter = new Map();   // gentle mode: one glitter burst per plane (keeps its specks)
   const boom = (p, k0, k, scale = 1.5) => {   // the rocket's explosion sheet, about 560 ms
+    if (gentleFx()) {   // youngest players: glitter, like every explosion of the game
+      if (k < k0 || k > k0 + 700) { glitter.delete(p); return; }
+      if (!glitter.has(p)) glitter.set(p, {});
+      drawGlitterBurst(ctx, p.x, p.y, S * scale, (k - k0) / 700, glitter.get(p));
+      return;
+    }
     const f0 = FIRST[id], fr = f0 + Math.floor((k - k0) / (560 / (12 - f0)));
     if (k >= k0 && fr <= 11) drawFrame(ctx, `explosion-${id}`, fr, p.x, p.y, S * scale, S * scale);
   };
@@ -909,7 +1105,7 @@ export function playPowerDemo(canvas, id) {
     if (t < 0 || t > 650) return;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.3, v = 1.6 + (i % 3) * 0.7, f = t / 16.7;
-      drawGrid(ctx, i % 3 ? SHARD_S : SHARD, p.x + Math.cos(a) * v * f, p.y + (Math.sin(a) * v - 1) * f + 0.06 * f * f, px - 1, 1 - t / 650);
+      drawGrid(ctx, shardGrid(!(i % 3)), p.x + Math.cos(a) * v * f, p.y + (Math.sin(a) * v - 1) * f + 0.06 * f * f, px - 1, 1 - t / 650);
     }
   };
   const frozenAt = (p, now, left) => {
@@ -973,7 +1169,7 @@ export function playPowerDemo(canvas, id) {
         if (k >= k0 && k < k0 + 420) {
           const t = (k - k0) / 420;
           drawPixelBeam(ctx, p.x, p.y, q.x, q.y, px - 1, t < 0.6 ? 1 : (1 - t) / 0.4);
-          if (t < 0.5) drawGrid(ctx, TWINKLE, q.x, q.y, px);
+          if (t < 0.5) drawGrid(ctx, hitTwinkle(q.x), q.x, q.y, px);
         }
       });
       boom(A, 500, k, 1.3); boom(B, 620, k, 1.3); boom(C, 740, k, 1.3);
@@ -1000,11 +1196,12 @@ export function playPowerDemo(canvas, id) {
       if (k >= 650) {
         boom(A, 650, k, r1 * 2.3 / S);
         const p = Math.min(1, (k - 650) / 550);
+        const look = nukeLook();
         if (p < 0.35) {
-          drawPixelDisc(ctx, A.x, A.y, r1 * (0.7 + p), px, PAL.W, (0.35 - p) / 0.35 * 0.85);
-          drawPixelDisc(ctx, A.x, A.y, r1 * (0.45 + p), px, '#ffffff', (0.35 - p) / 0.35);
+          drawPixelDisc(ctx, A.x, A.y, r1 * (0.7 + p), px, look.flash[0], (0.35 - p) / 0.35 * 0.85);
+          drawPixelDisc(ctx, A.x, A.y, r1 * (0.45 + p), px, look.flash[1], (0.35 - p) / 0.35);
         }
-        if (p < 1) drawPixelRing(ctx, A.x, A.y, r1 + (r2 - r1) * p, px, ['#ffffff', '#c9ecff', '#8fd3ff'], 1 - p, 2);
+        if (p < 1) drawPixelRing(ctx, A.x, A.y, r1 + (r2 - r1) * p, px, look.ring, 1 - p, 2);
       }
     },
   };
