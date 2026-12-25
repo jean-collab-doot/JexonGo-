@@ -5,6 +5,8 @@
 // The streak of right answers (G.streak, back to 0 on a mistake) makes the
 // power stronger. No power in Endless mode (fair leaderboard); MULTI keeps them.
 //
+import { drawFrame, preloadSprite } from './sprites.js';
+
 // ── ALL THE SETTINGS ARE HERE ───────────────────────────────────────────────
 // Distances are in "plane sizes" (the player's plane), so they are the same
 // on a small phone and on a big screen.
@@ -49,84 +51,284 @@ export const ENDLESS_NOTE = {
   en: 'Missile powers are off in Endless mode (a fair leaderboard for everyone).',
 };
 
-// ── PIXEL ICONS ─────────────────────────────────────────────────────────────
-// Drawn from small grids (one letter = one pixel), a dark outline added
-// around, then kept as a picture (data URL) shown with pixelated scaling.
-const PAL = { K: '#3a2200', G: '#b0bac8', W: '#ffffff', O: '#ff8a00', Y: '#ffd640', R: '#e8401c',
-  B: '#8cdcff', b: '#46a0e6', C: '#3cf0ff' };
-const PLANE = ['......G......', '.....GGG.....', '.....GbG.....', '....GGGGG....', '..GGGGGGGGG..',
-  'GGGGGGGGGGGGG', '.....GGG.....', '.....GGG.....', '....GGGGG....', '...GG...GG...'];
-const SMALL = ['....G....', '...GGG...', '..GGGGG..', 'GGGGGGGGG', '...GGG...', '...GGG...', '..GG.GG..'];
-const FLAME = ['...Y...', '..YOY..', '.YOROY.', '.ORRRO.', 'ORRYRRO', '.ORRRO.', '..OOO..'];
-const FLAME_S = ['.Y.', 'YOY', 'ORO', '.O.'];
-const FLAKE = ['....b....', '.b..b..b.', '..b.b.b..', '...bbb...', 'bbbbWbbbb', '...bbb...', '..b.b.b..', '.b..b..b.', '....b....'];
-
-const grid = (w, h) => Array.from({ length: h }, () => Array(w).fill(null));
-function stamp(g, pat, x, y, recolor = {}) {
-  pat.forEach((row, j) => [...row].forEach((c, i) => {
-    if (c !== '.' && g[y + j] && x + i >= 0 && x + i < g[0].length) g[y + j][x + i] = recolor[c] || c;
-  }));
-}
-function line(g, x0, y0, x1, y1, c) {
-  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-  let e = dx + dy;
-  for (;;) {
-    if (g[y0] && x0 >= 0 && x0 < g[0].length) g[y0][x0] = c;
-    if (x0 === x1 && y0 === y1) break;
-    const e2 = 2 * e;
-    if (e2 >= dy) { e += dy; x0 += sx; }
-    if (e2 <= dx) { e += dx; y0 += sy; }
-  }
-}
-function outline(g) {
-  const h = g.length, w = g[0].length, out = g.map(r => r.slice());
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (g[y][x]) continue;
-    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g[y + dy]?.[x + dx])) out[y][x] = 'K';
-  }
-  return out;
-}
-const ICON_GRIDS = {
-  // A burning plane, the fire jumping to the next one.
-  fire: () => {
-    let g = grid(32, 18); stamp(g, PLANE, 1, 7); stamp(g, FLAME, 4, 1); stamp(g, PLANE, 18, 7); stamp(g, FLAME_S, 23, 4);
-    g = outline(g);
-    [[12, 3, 'O'], [14, 2, 'Y'], [16, 2, 'O'], [18, 2, 'Y'], [20, 3, 'O']].forEach(([x, y, c]) => { g[y][x] = c; });
-    return g;
-  },
-  // A frozen (blue) plane with a snowflake on it.
-  ice: () => { let g = grid(22, 18); stamp(g, PLANE, 1, 7, { G: 'B', b: 'W' }); g = outline(g); stamp(g, FLAKE, 11, 0); return g; },
-  // A ray bouncing from plane to plane (zigzag).
-  ray: () => {
-    let g = grid(32, 18); stamp(g, SMALL, 1, 10); stamp(g, SMALL, 12, 1); stamp(g, SMALL, 22, 10); g = outline(g);
-    [[0, 17, 5, 13], [5, 13, 16, 4], [16, 4, 26, 13]].forEach(([a, b, c, d]) => line(g, a, b, c, d, 'C'));
-    [[5, 13], [16, 4], [26, 13]].forEach(([x, y]) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
-      .forEach(([dx, dy]) => { if (g[y + dy]) g[y + dy][x + dx] = 'W'; }));
-    return g;
-  },
-  // A full circle in the centre, a ring around it.
-  nuke: () => {
-    let g = grid(19, 19);
-    for (let y = 0; y < 19; y++) for (let x = 0; x < 19; x++) {
-      const r = Math.hypot(x - 9, y - 9);
-      g[y][x] = r <= 1.3 ? 'W' : r <= 2.4 ? 'Y' : r <= 3.5 ? 'O' : r <= 4.3 ? 'R'
-        : (r >= 7.2 && r <= 8.6) ? ((x + y) % 3 ? 'B' : 'W') : null;
-    }
-    return outline(g);
-  },
+// ── PIXEL ART (icons and effects) ───────────────────────────────────────────
+// Retro 16-bit pixel art in the JexonGo FX style (same colour ramps as the
+// explosion sheets in assets/fx): one letter = one pixel, a dark outline,
+// 4-5 tones from dark edge to bright core. Drawn once into small canvases,
+// then scaled up with no smoothing (crisp pixels, cheap on small phones).
+// The grids were made with a script (scratchpad icons2/make2.py, fx.py).
+const PAL = {
+  k: '#2b0d05', r: '#8e1f0b', R: '#d8401a', O: '#ff8a1c', Y: '#ffd23f', W: '#fff6c9',   // fire
+  n: '#0c2550', d: '#1f5fbf', b: '#3fa2ee', B: '#93dcff', w: '#ffffff',                 // ice
+  v: '#1a0f4a', p: '#6a2ee0', P: '#b05cff', c: '#2fd8ff', C: '#c8f7ff',                 // laser
+  s: '#3b2a22', S: '#6b4a36',                                                           // smoke
 };
+// Shop / HUD icons (32 x 32): flames, snowflakes, laser beam, mushroom cloud.
+const ICONS = {
+  fire: [
+    '...............k...kOk..........',
+    '...........k..krk...k........k..',
+    '..........kYk.krk...........kYk.',
+    '...k.......k..krrk...........k..',
+    '..kOk.........krRrk.............',
+    '...k..........krRrk......k......',
+    '..............krRrk.....krk.....',
+    '.............krRRrk....krrk.....',
+    '......k.....krRYRrk....krrk.....',
+    '.....krk....krRYRrk....krRrk....',
+    '....krrk....krRORrk....krRrk....',
+    '....krrk....krROORrk...krRRrk.k.',
+    '....krRrk...krOOYORrk..krRRrkkOk',
+    '.k..krRRrkk.kROYYYOOrkkrRORrk.k.',
+    'kYk..krRrkrkkROYYYYORkrRORrk....',
+    '.k...krRRrRRROYYYYYYOrROORrk....',
+    '....krROOROOOYYWWWWYYOOYORrk....',
+    '....krROYOYYYYWWWWWYYYYYYORrk...',
+    '...krROYYYYYYWWWWWWWYYYYYORrk...',
+    '...krROYYYWYWWWWWWWWWYWYYORrk...',
+    '...krROYYWWWWWWWWWWWWWWYYORrk...',
+    '...krROYYWWWWWWWWWWWWWWYYORrk...',
+    '....krROYYWWWWWWWWWWWWWYYORrk...',
+    '...krROYYWWWWWWWWWWWWWWYYORrk...',
+    '...krROYYWYWWWWWWWWWWYWYYORrk...',
+    '...krROYYYYYYYWWWWYYYYYYYORrk...',
+    '....krROYYYYYYWWWWYYYYYYYORrk...',
+    '....krROOOOOYYYYYYYYOOOOORrk....',
+    '.....krRRRRROOYYYYOORRRRRrk.....',
+    '......krrrkkkkOOOOkkkkrrrk......',
+    '.......kkk....kkkk....kkk.......',
+    '................................',
+  ],
+  ice: [
+    '................................',
+    '..........................n.n...',
+    '........................nnbnBnn.',
+    '..........n.nnn.n......nBnnBnnBn',
+    '.........nbnbbBnbn......nbnbnBn.',
+    '.........nBbBBBdBn.....nbBbwBBdn',
+    '.....n....nnBBbnn....n..nbnBnbn.',
+    '....nBn...nndBBnn...nbnnbnndnnbn',
+    '...nnbn.nnBbBBBbBnn.nbn.nnbnBnn.',
+    '..nBdbnnbnnnBBdnnnBnnBbn..n.n...',
+    '..nbBBbnBn.nbBBn.nbnBBBBn.......',
+    '..nnBbBBbnnnbBbnnnbBBdBnn.......',
+    '.ndBbnBBBBbnBBbnbdBBbndbBn......',
+    '..nnnnbbBbBBwwwbBBdbBnnnn.......',
+    '....nbbnnnBwwwwwBnnnbbn.........',
+    '.....nn...nwwwwwn...nn..........',
+    '....nBdnnnbwwwwwdnnnBdn.........',
+    '..nnnnbBbbBbwwwbBdbBbnnnn.......',
+    '.nbBbnBBBBbnBBbnbbBBbnbdBn......',
+    '..nndBBbBnnnbBBnnnbdBbbnn.......',
+    '..nbBBbnbn.nbBbn.nbndBBbn.......',
+    '...nbbnnbnnnBBbnnnBnnBbbn.n.n...',
+    '....nBn.nnbBBbnbbnn.nbnnnnBnbnn.',
+    '....nbn...nnbBnnn...nbnnbnnbnnbn',
+    '.....n....nnBBdnn....n..nbnBndn.',
+    '.........ndBBBBdbn.....nbBBwbBdn',
+    '.........nBnbBnnBn......nBnbnbn.',
+    '..........n.nn..n......nBnnBnnBn',
+    '........................nnBndnn.',
+    '..........................n.n...',
+    '................................',
+    '................................',
+  ],
+  ray: [
+    '.......................vPv......',
+    '..................v....vPv......',
+    '.................vPvv..vPv..v.v.',
+    '..................vvPv.vcv.vPvCv',
+    '....................vPvvcvvPv.v.',
+    '....................vpcvcvcv....',
+    '.................vvvpPcCCCvvvvvv',
+    '................vPPPcccCCCcccPPP',
+    '.................vpPcCCCCCvvvvvv',
+    '................vpPcCCcccpcv....',
+    '...............vpPcCCCcPcvvPv...',
+    '..............vpPcCCCcPpcv.vPv..',
+    '.............vpPcCCCcPpvPv..vv..',
+    '............vpPcCCCcPpvvPv..vcv.',
+    '...........vpPcCCCcPpv.vPv...v..',
+    '..........vpPcCCCcPpv...v.......',
+    '.........vpPcCCCcPpv............',
+    '........vPPcCCCcPpv.............',
+    '.......vpPcCCCcPpv..............',
+    '......vpPcCCCcPpv...............',
+    '.....vpPcCCCcPpv................',
+    '....vpPcCCCcPpv.................',
+    '...vpPcCCCcPpv..................',
+    '..vpPcCCCcPpv...................',
+    '.vpPcCCCcPpv..v.................',
+    'vpPcCCCcPpv..vcv................',
+    'pPcCCCcPpv....v.................',
+    'PcCCCcPpv.......................',
+    'vCCCcPpv........................',
+    '.vCcPpv.........................',
+    '..vPpv..........................',
+    '...vv...........................',
+  ],
+  nuke: [
+    '.............kkkkkk.............',
+    '..........kkkRRRRRRkkk..........',
+    '....k....kRRRRRRRRRRRRk....k....',
+    '...kSk..kRRRRRRRRRRRRRRk..kSk...',
+    '....k..kRRRRRROOOOORRRRRk..k....',
+    '.......kRRRROOOOOOOOORRRk.......',
+    '.......kRRROOOOOOOOOOORRk.......',
+    '.....kkRRROOOOYYYYYOOOORRkk..k..',
+    '...kkRRRROOOOYYYWYYYOOOORRRkkSk.',
+    '..kSkSRRROOOYYWWWWWYYOOORRRk.k..',
+    '...kkRRRROOOYYWWWWWYYOOORRSk....',
+    '...kRRRRROOOYYWWWWWYYOOORRRSk...',
+    '..kRRRRRROOOOYYYWYYYOOOORRRRSk..',
+    '..kRRRRRRROOOOYYYYYOOOORRRRRRk..',
+    '...kRRRRRRSRRROOOOSRRRSRRRRRk...',
+    '....kRRSkkkkkkYOOYkkkkkkRRRk....',
+    '.....kkk....kOYWWYOk....kkk.....',
+    '............kOYWWYOk............',
+    '............kOYWWYOk............',
+    '............kOYWWYOk............',
+    '............kOYWWYOk............',
+    '............kOYWWYOk............',
+    '............kOYWWYOk............',
+    '...........kkOYWWYOkk...........',
+    '......kkkkkROOYWWYOORkkkkk......',
+    '.....kRRsRRSSOOOOOOSSRRsRRk.....',
+    '...kkRSSSSSROOOOOOOOOSSSSSRkk...',
+    '..ksSSRRRRRRRRRRRRRRRRRRRRSsSk..',
+    '.ksSSSSSSSSSSRRRRRRSSSSSSSSSSsk.',
+    '..kSsSSsSSsSSSSSSSSsSSsSSsSSsk..',
+    '...kkkkkkkkkkSSsSSskkkkkkkkkk...',
+    '.............kkkkkk.............',
+  ],
+};
+// A burning plane's flames (4 frames, 14 x 18) and the fireball that jumps.
+const FLAME_FRAMES = [
+  [
+    '.......k......',
+    '......krk.....',
+    '......krk.....',
+    '.....krrk.....',
+    '....krRrk.....',
+    '....krRRrk....',
+    '..k.krRRrkk...',
+    '.krkkrRYRrrk..',
+    'krrkkROYYRRrk.',
+    'krRrROYWWYRrk.',
+    'krRROYWWWWORrk',
+    'krRYYWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYYWWWWYYRrk',
+    'krRROOYYOORRrk',
+    '.krrRRRRRRrrk.',
+    '..kkkkkkkkkk..',
+  ],
+  [
+    '..............',
+    '......k.......',
+    '.....krk......',
+    '.....krk...k..',
+    '.....krrk.krk.',
+    '.....krRrkrk..',
+    '....krRORrRrk.',
+    '..k.krRYORRrk.',
+    '.krkrOYWWOORrk',
+    '.krrOYWWWYORrk',
+    '.krRYWWWWWORrk',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYYWWWWYYRrk',
+    'krRROOYYOORRrk',
+    '.krrRRRRRRrrk.',
+    '..kkkkkkkkkk..',
+  ],
+  [
+    '......k.......',
+    '.....krk......',
+    '.....krrk.....',
+    '.....krRrk....',
+    '.....krRrk....',
+    '..k.krRRrk.k..',
+    '.krkkrRRrkkrk.',
+    '.krrrRYRrkkrrk',
+    '.krRRYWYOrrRrk',
+    '.krRYWWWYORRrk',
+    'krROWWWWWYRrk.',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYYWWWWYYRrk',
+    'krRROOYYOORRrk',
+    '.krrRRRRRRrrk.',
+    '..kkkkkkkkkk..',
+  ],
+  [
+    '..............',
+    '.......k......',
+    '......krk.....',
+    '......krk.....',
+    '.....krrk.....',
+    '...kkrRrk.....',
+    '..krrRORrk.k..',
+    '.krRROYRrkkrk.',
+    '.krROWWYOrrrk.',
+    'krROYWWWYORrk.',
+    'krROWWWWWYORrk',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYWWWWWWYRrk',
+    'krRYYWWWWYYRrk',
+    'krRROOYYOORRrk',
+    '.krrRRRRRRrrk.',
+    '..kkkkkkkkkk..',
+  ],
+];
+const FIREBALL = [
+  '...kRk...',
+  '..kkRkk..',
+  '.kRRRRRk.',
+  'kROOYOORk',
+  'kROYWYORk',
+  'kRYWWWYRk',
+  'kROYWYORk',
+  '.kOOYOOk.',
+  '..kkkkk..',
+];
+
+const _gridCache = new Map();
+/** A grid drawn into a canvas, 1 px per cell (cached). */
+function gridCanvas(rows) {
+  let c = _gridCache.get(rows);
+  if (c || typeof document === 'undefined') return c || null;
+  c = document.createElement('canvas');
+  c.width = rows[0].length; c.height = rows.length;
+  const ctx = c.getContext('2d');
+  rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch !== '.') { ctx.fillStyle = PAL[ch]; ctx.fillRect(x, y, 1, 1); }
+  }));
+  _gridCache.set(rows, c);
+  return c;
+}
+/** Draws a grid centred on (x, y), px screen pixels per cell, crisp. */
+function drawGrid(ctx, rows, x, y, px, alpha = 1) {
+  const c = gridCanvas(rows);
+  if (!c) return;
+  const w = c.width * px, h = c.height * px;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha *= alpha;
+  ctx.drawImage(c, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+  ctx.restore();
+}
+
 const _iconCache = {};
 /** Data URL of a power's pixel icon (1 px per cell; show it with image-rendering: pixelated). */
 export function powerIconUrl(id) {
   if (_iconCache[id]) return _iconCache[id];
-  const make = ICON_GRIDS[id];
-  if (!make || typeof document === 'undefined') return '';
-  const g = make();
-  const c = document.createElement('canvas');
-  c.width = g[0].length; c.height = g.length;
-  const ctx = c.getContext('2d');
-  g.forEach((row, y) => row.forEach((cell, x) => { if (cell) { ctx.fillStyle = PAL[cell]; ctx.fillRect(x, y, 1, 1); } }));
-  return (_iconCache[id] = c.toDataURL());
+  const c = ICONS[id] && gridCanvas(ICONS[id]);
+  return c ? (_iconCache[id] = c.toDataURL()) : '';
 }
 /** <img> tag of the icon, height in CSS px (width follows). */
 export function powerIconImg(id, height = 22, cls = 'power-icon') {
@@ -228,113 +430,133 @@ export function updateMissilePowers(step) {
   }
 }
 
+// A burning plane: pixel flames (4-frame loop), embers and smoke puffs, all
+// on the same pixel grid (px = screen pixels per art pixel). Used in game
+// and in the shop demo.
+function drawBurning(ctx, x, y, size, now, seed = 0, big = false) {
+  // Smaller than the plane, so the plane still shows under its flames.
+  const px = Math.max(1, Math.round(size / (big ? 26 : 40)));
+  const f = Math.floor(now / 95 + seed) % 4;
+  // smoke first (behind the flames): grey pixel puffs rising, fading
+  for (let i = 0; i < 3; i++) {
+    const life = ((now + seed * 300 + i * 330) % 1000) / 1000;
+    const sx = x + Math.sin(seed + i * 2.3) * size * 0.18 + life * size * 0.08;
+    const sy = y - size * 0.25 - life * size * 0.55;
+    const a = (1 - life) * 0.8;
+    const c = Math.max(1, Math.round(1 + life * 2));   // the puff grows
+    ctx.save();
+    ctx.globalAlpha *= a;
+    ctx.fillStyle = PAL.S;
+    ctx.fillRect(Math.round(sx - c * px), Math.round(sy - (c - 1) * px), c * 2 * px, (c * 2 - 2) * px || px);
+    ctx.fillRect(Math.round(sx - (c - 1) * px), Math.round(sy - c * px), ((c - 1) * 2 || 1) * px, c * 2 * px);
+    ctx.fillStyle = PAL.s;
+    ctx.fillRect(Math.round(sx - c * px), Math.round(sy + (c - 1) * px), c * 2 * px, px);
+    ctx.restore();
+  }
+  // the main flame on the body, a smaller one on a wing
+  const side = (Math.floor(seed * 10) % 2) ? 1 : -1;
+  const small = Math.max(1, Math.round(px * 0.7));
+  drawGrid(ctx, FLAME_FRAMES[(f + 2) % 4], x + side * size * 0.2, y - size * 0.02, small);
+  drawGrid(ctx, FLAME_FRAMES[(f + 1) % 4], x - side * size * 0.12, y + size * 0.12, small);
+  drawGrid(ctx, FLAME_FRAMES[f], x + side * size * 0.03, y - size * 0.1, px);
+  // embers: single bright pixels jumping up
+  for (let i = 0; i < 3; i++) {
+    const life = ((now * 1.3 + seed * 500 + i * 410) % 800) / 800;
+    const ex = x + Math.sin(seed * 3 + i * 1.9) * size * 0.3;
+    const ey = y - size * 0.2 - life * size * 0.5;
+    ctx.fillStyle = i % 2 ? PAL.Y : PAL.O;
+    ctx.globalAlpha = 1 - life;
+    ctx.fillRect(Math.round(ex), Math.round(ey), px, px);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The fireball jumping from a burning plane to the next one (a small arc),
+// with a trail of ember pixels.
+function drawFireJump(ctx, x1, y1, x2, y2, p, px) {
+  const at = u => ({
+    x: x1 + (x2 - x1) * u,
+    y: y1 + (y2 - y1) * u - Math.sin(u * Math.PI) * Math.max(24, Math.hypot(x2 - x1, y2 - y1) * 0.25),
+  });
+  for (let k = 1; k <= 4; k++) {
+    const u = p - k * 0.07;
+    if (u <= 0) break;
+    const q = at(u);
+    ctx.globalAlpha = 1 - k * 0.2;
+    ctx.fillStyle = k % 2 ? PAL.O : PAL.R;
+    ctx.fillRect(Math.round(q.x - px / 2), Math.round(q.y - px / 2), px, px);
+  }
+  ctx.globalAlpha = 1;
+  const b = at(Math.min(1, p));
+  drawGrid(ctx, FIREBALL, b.x, b.y, px);
+}
+
 // Flames on a burning plane (drawn by game.js right after the plane).
 export function drawPowerOnEnemy(ctx, e, size) {
   if (!e.powerBurn && !e.powerBossBurn) return;
-  const t = performance.now() / 90;
-  const s = size * (e.powerBossBurn ? 0.5 : 0.42);
-  ctx.save();
-  // Normal blending (not "lighter"): bright maps (ice, clouds) washed the
-  // flames out to white.
-  for (let i = 0; i < 3; i++) {
-    const ox = (i - 1) * s * 0.42 + Math.sin(t + i * 2.1) * s * 0.06;
-    const h = s * (0.75 + 0.25 * Math.sin(t * 1.7 + i));
-    const x = e.x + ox, y = e.y - s * 0.05;
-    ctx.fillStyle = 'rgba(190,30,10,0.8)';
-    ctx.beginPath(); ctx.ellipse(x, y - h * 0.4, s * 0.26, h * 0.58, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,100,20,0.92)';
-    ctx.beginPath(); ctx.ellipse(x, y - h * 0.35, s * 0.2, h * 0.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,210,60,0.85)';
-    ctx.beginPath(); ctx.ellipse(x, y - h * 0.22, s * 0.1, h * 0.3, 0, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
+  if (e._burnSeed == null) e._burnSeed = Math.random() * 4;
+  drawBurning(ctx, e.x, e.y, size * (e.powerBossBurn ? 0.6 : 1), performance.now(), e._burnSeed, !!e.powerBossBurn);
 }
 
 // Flame jumps between planes (drawn once per frame by game.js).
 export function drawMissilePowers(ctx) {
-  if (!_jumps.length) return;
+  if (!_jumps.length || !env) return;
   const cfg = POWER_SETTINGS.fire;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const j of _jumps) {
-    const p = Math.min(1, j.t / cfg.jumpMs);
-    const dots = 7;
-    for (let k = 0; k <= dots; k++) {
-      const u = k / dots;
-      if (u > p + 0.15) break;
-      // A little arc between the two planes, like a jumping flame.
-      const x = j.x1 + (j.x2 - j.x1) * u;
-      const y = j.y1 + (j.y2 - j.y1) * u - Math.sin(u * Math.PI) * 26;
-      ctx.fillStyle = k % 2 ? 'rgba(255,214,64,0.95)' : 'rgba(255,110,20,0.9)';
-      const r = 4 + 2 * Math.sin(u * Math.PI);
-      ctx.fillRect(Math.round(x - r / 2), Math.round(y - r / 2), Math.round(r), Math.round(r));
-    }
-  }
-  ctx.restore();
+  const px = Math.max(2, Math.round(env.planeSize() / 24));
+  for (const j of _jumps) drawFireJump(ctx, j.x1, j.y1, j.x2, j.y2, Math.min(1, j.t / cfg.jumpMs), px);
 }
 
 // ── SHOP DEMO (plays without buying) ────────────────────────────────────────
-// A tiny looping scene on a canvas: our missile goes up, hits a plane and
-// the power shows. Only for the powers already in the game.
+// A tiny looping scene with the game's own art (ocean map, enemy jets, the
+// T-6, the flame rocket and its explosion sheet): our rocket goes up, hits a
+// plane, the power shows. Only for the powers already in the game.
+let _ocean = null;
 export function playPowerDemo(canvas, id) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  let raf = 0, start = performance.now();
-  const drawPlane = (x, y, s, tint, noseUp = false) => {
-    // Small pixel plane, top view: nose down for an enemy, up for ours.
-    const rows = SMALL;
-    const px = s / rows[0].length;
-    rows.forEach((row, j) => [...row].forEach((c, i) => {
-      if (c === '.') return;
-      ctx.fillStyle = tint || '#b0bac8';
-      const yy = noseUp ? y - s / 2 + j * px : y + s / 2 - (j + 1) * px;
-      ctx.fillRect(Math.round(x - s / 2 + i * px), Math.round(yy), Math.ceil(px), Math.ceil(px));
-    }));
+  ['enemy-basic-new', 'ship-t6', 'missile-fire', 'explosion-fire'].forEach(k => preloadSprite(k).catch(() => {}));
+  if (!_ocean) { _ocean = new Image(); _ocean.src = '/assets/Maps/ocean.png'; }
+  let raf = 0;
+  const start = performance.now();
+  const S = Math.round(H * 0.3);                                   // plane size
+  const A = { x: W * 0.34, y: H * 0.3 }, B = { x: W * 0.62, y: H * 0.24 }, C = { x: W * 0.86, y: H * 0.42 };
+  const me = { x: W * 0.34, y: H * 0.82 };
+  const enemy = (p, alpha = 1) => drawFrame(ctx, 'enemy-basic-new', 0, p.x, p.y, S, S, { rotate: Math.PI, alpha });
+  const boom = (p, k0, k) => {   // explosion sheet, frames 4..11 over 560 ms
+    const fr = 4 + Math.floor((k - k0) / 70);
+    if (k >= k0 && fr <= 11) drawFrame(ctx, 'explosion-fire', fr, p.x, p.y, S * 1.5, S * 1.5);
   };
-  const flames = (x, y, s, k) => {
-    for (let i = 0; i < 3; i++) {
-      const h = s * (0.5 + 0.2 * Math.sin(k / 80 + i));
-      ctx.fillStyle = 'rgba(255,90,20,0.85)';
-      ctx.fillRect(x - s * 0.35 + i * s * 0.28, y - h, s * 0.18, h);
-      ctx.fillStyle = 'rgba(255,214,64,0.95)';
-      ctx.fillRect(x - s * 0.31 + i * s * 0.28, y - h * 0.6, s * 0.1, h * 0.6);
-    }
-  };
-  const boom = (x, y, r) => {
-    ctx.fillStyle = '#ffd640'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ff8a00'; ctx.beginPath(); ctx.arc(x, y, r * 0.6, 0, Math.PI * 2); ctx.fill();
+  const back = k => {
+    if (_ocean.complete && _ocean.naturalWidth) {
+      const sw = _ocean.naturalWidth / 4, sh = _ocean.naturalHeight / 3, fr = Math.floor(k / 110) % 12;
+      const sc = Math.max(W / sw, H / sh);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(_ocean, (fr % 4) * sw, Math.floor(fr / 4) * sh, sw, sh, (W - sw * sc) / 2, (H - sh * sc) / 2, sw * sc, sh * sc);
+      ctx.fillStyle = 'rgba(2,7,19,0.3)'; ctx.fillRect(0, 0, W, H);
+    } else { ctx.fillStyle = '#0b3f8a'; ctx.fillRect(0, 0, W, H); }
   };
   const frame = now => {
-    const k = (now - start) % 4200;   // loop of 4.2 s
-    ctx.fillStyle = '#0b2140'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    for (let i = 0; i < 12; i++) ctx.fillRect((i * 53) % W, ((i * 97) + k / 20) % H, 2, 2);
-    const s = Math.round(H * 0.2);
-    const A = { x: W * 0.36, y: H * 0.34 }, B = { x: W * 0.68, y: H * 0.3 }, me = { x: W * 0.5, y: H * 0.85 };
+    const k = (now - start) % 4400;   // loop of 4.4 s
+    back(now - start);
     if (id === 'fire') {
-      // 0-700: missile flies; 700-2200: A burns, fire jumps to B at 1100;
-      // 2200: A explodes; B burns until 2600 then explodes.
-      if (k < 700) {
-        const u = k / 700;
-        ctx.fillStyle = '#ff5a1e';
-        ctx.fillRect(me.x + (A.x - me.x) * u - 2, me.y + (A.y - me.y) * u - 6, 4, 12);
+      // 0-600: the rocket flies up to A. 600-2000: A burns; at 900 the fire
+      // jumps to B (260 ms). 2000: A explodes; B burns until 2400. C is too
+      // far: the fire does not reach it. 3600: new planes fade in.
+      const fade = k >= 3600 ? (k - 3600) / 500 : 1;
+      if (k < 2000 || k >= 3600) enemy(A, k >= 3600 ? fade : 1);
+      if (k < 2400 || k >= 3600) enemy(B, k >= 3600 ? fade : 1);
+      enemy(C);
+      if (k < 600) {
+        const u = k / 600;
+        drawFrame(ctx, 'missile-fire', Math.floor(k / 60) % 12, me.x, me.y - S * 0.6 + (A.y - me.y + S * 0.6) * u, S * 0.55, S * 0.55);
       }
-      if (k < 2200) drawPlane(A.x, A.y, s);
-      if (k >= 700 && k < 2200) flames(A.x, A.y + s * 0.2, s, k);
-      if (k >= 2200 && k < 2600) boom(A.x, A.y, s * 0.4 * (1 + (k - 2200) / 400));
-      if (k < 2600) drawPlane(B.x, B.y, s);
-      if (k >= 1100 && k < 1400) {
-        const u = (k - 1100) / 300;
-        for (let d = 0; d <= 6; d++) {
-          if (d / 6 > u) break;
-          const x = A.x + (B.x - A.x) * d / 6, y = A.y + (B.y - A.y) * d / 6 - Math.sin(d / 6 * Math.PI) * s * 0.5;
-          ctx.fillStyle = d % 2 ? '#ffd640' : '#ff6e14'; ctx.fillRect(x - 3, y - 3, 6, 6);
-        }
-      }
-      if (k >= 1400 && k < 2600) flames(B.x, B.y + s * 0.2, s, k);
-      if (k >= 2600 && k < 3000) boom(B.x, B.y, s * 0.4 * (1 + (k - 2600) / 400));
+      if (k >= 600 && k < 2000) drawBurning(ctx, A.x, A.y, S, now, 0.7);
+      if (k >= 900 && k < 1160) drawFireJump(ctx, A.x, A.y, B.x, B.y, (k - 900) / 260, Math.max(2, Math.round(S / 24)));
+      if (k >= 1160 && k < 2400) drawBurning(ctx, B.x, B.y, S, now, 2.1);
+      boom(A, 2000, k);
+      boom(B, 2400, k);
     }
-    drawPlane(me.x, me.y, s, '#ffd640', true);
+    drawFrame(ctx, 'ship-t6', Math.floor((now - start) / 80) % 10, me.x, me.y, S * 1.1, S * 1.1);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);

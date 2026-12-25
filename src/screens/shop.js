@@ -249,11 +249,13 @@ function startArsenalBlink() {
 // position would drift off the real artwork the moment the crop changes.
 // positionArsenalButtons() below does the same cover-fit math the browser
 // does internally, so each button always lands on its own missile.
+// Raised (user, 2026-12-24) so the button AND the power chip under it fit
+// inside the bay, above its blinking corner lights.
 const MISSILE_BUTTON_POS = {
-  nuke: { fx: 0.436, fy: 0.378 },
-  ray:  { fx: 0.561, fy: 0.378 },
-  fire: { fx: 0.436, fy: 0.628 },
-  ice:  { fx: 0.561, fy: 0.628 },
+  nuke: { fx: 0.436, fy: 0.322 },
+  ray:  { fx: 0.561, fy: 0.322 },
+  fire: { fx: 0.436, fy: 0.572 },
+  ice:  { fx: 0.561, fy: 0.572 },
 };
 
 function renderMissileButton(m, lang, specialWeapon) {
@@ -281,7 +283,7 @@ function renderMissileButton(m, lang, specialWeapon) {
   `;
 }
 // How far above the button (fraction of the art's height) the bay's top edge is.
-const TAG_UP = 0.155;
+const TAG_UP = 0.099;
 
 // Mirrors the browser's own object-fit:cover / object-position:center math for
 // the #s-shop .jx-bg image, so each button can be placed in real pixels on the
