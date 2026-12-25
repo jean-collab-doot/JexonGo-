@@ -499,7 +499,9 @@ function claimGuestReward() {
 
 // The questions that set the game for the player; the game's rules and the
 // flight-mode choice (the lobby's LIBRE / DROIT button) are not asked here.
-const ACCOUNT_QUESTION_KEYS = ['language', 'country', 'ageGroup', 'track', 'hardTopic', 'numberRange', 'dailyGoal'];
+// No calculation or number question either: "Mes exercices" (shown right
+// after) is where the player picks them (user, 2026-12-24).
+const ACCOUNT_QUESTION_KEYS = ['language', 'country', 'ageGroup', 'track', 'dailyGoal'];
 function startAccountQuestionnaire() {
   _audioSplashStarted = true;
   _questionsAfterSignIn = false;
