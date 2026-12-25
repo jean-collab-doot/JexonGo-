@@ -113,7 +113,8 @@ import { setSpriteCanvasWidth } from '../game/aircraft-draw.js';
 import { FULL_UNLOCK } from '../utils/test-mode.js';
 import { coopOn as wsOn, coopSend as wsSend, coopDisconnect as wsDisconnect } from '../online/coop-realtime.js';
 import { initMissilePowers, powerHit, powerHoldsFire, updateMissilePowers, drawPowerOnEnemy, drawMissilePowers,
-  powerIconImg, powerReady, POWER_INFO, ENDLESS_NOTE } from '../game/missile-powers.js';
+  powerIconImg, powerReady, POWER_INFO, ENDLESS_NOTE, POWER_SETTINGS, powerCorrectStart, powerCorrectEnd, powerShotType, nukeCharge,
+  powerBeaten, powerBeforeEnemyMove, powerAfterEnemyMove, drawFrozenPlane } from '../game/missile-powers.js';
 import { hudUnder } from './combo-fx.js';
 
 const ENEMY_MOVEMENT_SPEED_SCALE = 0.82;
@@ -4238,6 +4239,7 @@ function frame(ts = 0) {
   const movers = G.enemies.filter(e => !e.turncoat && !e.mysJam);   // jammed: moved by game/mystery.js
   const enemyTarget = _stealthActive || G.lives <= 0 || mysteryJamActive() ? null : G.player;
   const jamSlow = activeAircraftAbility().jam ? enemySpeedMultFor : null;
+  powerBeforeEnemyMove();   // frozen planes stay put, a slowed boss is slower
   if (_free) {
     updateFreeEnemies(movers.filter(e => e.fly), {
       step: _frameStep, tick, cw: canvas.width, ch: canvas.height, player: G.player, playerSize: getPlayerSize(),
@@ -4251,8 +4253,10 @@ function frame(ts = 0) {
       e.dropX += s.x; e.laneX += s.x; e.x += s.x; e.y += s.y;
     }
     updateEnemies(movers.filter(e => !e.fly), canvas.width, canvas.height, _frameStep, jamSlow, enemyTarget);
+    powerAfterEnemyMove(freeShift());
   } else {
     updateEnemies(movers, canvas.width, canvas.height, _frameStep, jamSlow, enemyTarget);
+    powerAfterEnemyMove();
   }
   // Draw regular enemies first and bosses last. Keep G.enemies untouched so
   // collision, targeting, and spawn logic retain their original data order.
@@ -4379,10 +4383,12 @@ function frame(ts = 0) {
       }
 
       // ── Boss movement ──────────────────────────────────────────────────
+      // Slowed by the ice rocket (game/missile-powers.js): a shorter step.
+      const bossStep = _frameStep * (e.powerSlow ? POWER_SETTINGS.ice.bossSlowFactor : 1);
       if (_free) {
         // Free flight: it flies like a real plane and always chases the
         // player, trying to sit on its tail (game/free-flight.js bossChase).
-        bossChase(e, { step: _frameStep, player: G.player, playerSize: getPlayerSize(), size: getEnemyDrawSize(e) });
+        bossChase(e, { step: bossStep, player: G.player, playerSize: getPlayerSize(), size: getEnemyDrawSize(e) });
       } else {
       e._moveTimer -= _frameStep;
       if (e._moveTimer <= 0) {
@@ -4399,8 +4405,8 @@ function frame(ts = 0) {
       const spd = e._moveSpeed ?? 0.010;
       e._vx = (e._vx ?? 0) * 0.90 + (e._targetX - e.x) * spd;
       e._vy = (e._vy ?? 0) * 0.90 + (e._targetY - e.y) * spd;
-      e.x += e._vx * _frameStep;
-      e.y += e._vy * _frameStep;
+      e.x += e._vx * bossStep;
+      e.y += e._vy * bossStep;
       // Hard constraint: boss always stays in front of (above) the player
       const frontY = G.player.y - 110;
       if (e.y > frontY) {
@@ -4521,7 +4527,10 @@ function frame(ts = 0) {
     if (e.homingLockT != null) drawLockRing(e, e.homingLockT, HOMING_LOCK_FRAMES);
     // Its shadow (flying above the scenery) and, for a real enemy, a thin
     // dark outline so it stands out (game/readability.js).
-    const drawPlane = () => drawEnemySprite(ctx, e, bankAngle);
+    // Frozen by the ice rocket: the plane is tinted ice blue.
+    const drawPlane = () => (e.powerFreeze
+      ? drawFrozenPlane(ctx, e, getEnemyDrawSize(e), c => drawEnemySprite(c, e, bankAngle))
+      : drawEnemySprite(ctx, e, bankAngle));
     if (e.turncoat) withPlaneShadow(ctx, getEnemyDrawSize(e), drawPlane);
     else withEnemyOutline(ctx, getEnemyDrawSize(e), drawPlane);
     drawPowerOnEnemy(ctx, e, getEnemyDrawSize(e));   // a burning plane's flames
@@ -5200,7 +5209,8 @@ function firePlayerShootingPlan() {
     }
     const missile = createMissile(source.x, source.y, target.x, target.y, weapon === 'laser' ? speed * 1.8 : speed, null, ability.weapon === 'xray' ? '#ff2020' : '#00d4ff', damage, homing);
     missile.fromPlayer = true;
-    missile.type = ability.weapon || (weapon === 'laser' ? 'player-laser' : G.activeMissileType || 'default');
+    // powerShotType: the nuke only when reloaded (game/missile-powers.js).
+    missile.type = ability.weapon || (weapon === 'laser' ? 'player-laser' : powerShotType(G.activeMissileType || 'default'));
     pilotShot(missile);
     G.missiles.push(missile);
   }
@@ -6721,12 +6731,13 @@ function onEnemyAircraftCollision(enemy) {
     shakeFrames = Math.max(shakeFrames, 10);
     return;
   }
-  // A plane burning from the flame missile is already beaten: it explodes
-  // on contact (normal rewards), no life lost.
-  if (enemy.powerBurn) {
-    enemy.powerBurn = null;
+  // A plane burning (flame rocket) or frozen (ice rocket) is already beaten:
+  // it explodes on contact (normal rewards), no life lost.
+  if (powerBeaten(enemy)) {
+    const fx = enemy.powerFreeze ? 'ice' : 'fire';
+    enemy.powerBurn = enemy.powerFreeze = null;
     SFX.explode();
-    destroyEnemyByPlayer(enemy, 'fire');
+    destroyEnemyByPlayer(enemy, fx);
     return;
   }
   if (_invincible > 0) return;
@@ -6799,6 +6810,13 @@ function onMissileHit(enemy, missile) {
 // The equipped missile's power: its small icon next to the shot meter. In
 // Endless the powers are off, so a short note says it instead.
 const POWER_MISSILES = ['fire', 'ice', 'ray', 'nuke'];
+function updatePowerCharge() {
+  const el = document.getElementById('hud-power');
+  if (!el?.classList.contains('has-charge')) return;
+  const { ready, charge } = nukeCharge();
+  el.classList.toggle('is-ready', ready);
+  el.querySelectorAll('.hud-power-charge i').forEach((box, i) => box.classList.toggle('is-full', i < charge));
+}
 function showPowerHud() {
   const id = G.activeMissileType;
   const owned = POWER_MISSILES.includes(id) && !AIRCRAFT[G.activeAircraft]?.ability?.weapon;
@@ -6819,11 +6837,15 @@ function showPowerHud() {
     if (on) {
       const info = POWER_INFO[id];
       const fr = getLang() === 'fr';
-      el.innerHTML = powerIconImg(id, 22, 'hud-power-icon');
+      // The nuke: 2 small boxes, filled by the right answers that reload it.
+      el.innerHTML = powerIconImg(id, 22, 'hud-power-icon')
+        + (id === 'nuke' ? '<span class="hud-power-charge"><i></i><i></i></span>' : '');
+      el.classList.toggle('has-charge', id === 'nuke');
       el.setAttribute('aria-label', fr ? info.title.fr : info.title.en);
       el.title = fr ? info.line.fr : info.line.en;
     }
   }
+  updatePowerCharge();
   if (owned && _endless) {
     setTimeout(() => window._showToast?.(ENDLESS_NOTE[getLang() === 'fr' ? 'fr' : 'en']), 1200);
   }
@@ -7568,6 +7590,7 @@ function handleAnswer(choice, btn) {
     // The last question of the game: the end starts at once, no more shots.
     const lastQuestion = !isTutorialActive() && !levelCfg.isBossLevel
       && G.questionsAnswered + 1 >= (_guidedRun ? GUIDED_QUESTIONS : levelCfg.questionCount);
+    powerCorrectStart();   // nuke reload (game/missile-powers.js)
     if (!lastQuestion) {
       _shootingWindowUntil = now + GOOD_ANSWER_SHOOTING_WINDOW_MS;
       startAimLesson(now);   // tutorial: first 2 shots teach how to aim
@@ -7575,6 +7598,7 @@ function handleAnswer(choice, btn) {
       if (_mysteryOn) mysteryOnCorrect(mysteryEnv());   // laser item
       _nextPlayerShotAt = now + cadenceMs;
     }
+    powerCorrectEnd();
     G.correctAnswers++;
     coopOnCorrectAnswer();
     if (_endless) endlessOnCorrect();
@@ -9675,13 +9699,18 @@ export function initGame(levelNum, onComplete) {
     planeSize: getPlayerSize,
     streak: () => G.streak || 0,
     powersOff: () => !!_endless || !!AIRCRAFT[G.activeAircraft]?.ability?.weapon,
-    sound: () => SFX.powerFire?.(),
-    damageBoss: (e, d) => {
+    sound: kind => ({ fire: SFX.powerFire, ice: SFX.powerIce, ray: SFX.powerRay, nuke: SFX.powerNuke })[kind]?.call(SFX),
+    // A power's hit on a plane or a boss (normal rewards when it goes down).
+    damage: (e, d, fx) => {
       const dead = hitEnemy(e, d);
-      updateBossHealthBar(e);
-      if (dead) destroyEnemyByPlayer(e, 'fire');
+      if (e.type === 'boss') updateBossHealthBar(e);
+      if (dead) { SFX.explode(); aimLessonTargetDown(e); ctlTargetDown(e); destroyEnemyByPlayer(e, fx); }
       else spawnHitSpark(G.particles, e.x, e.y);
     },
+    explode: (x, y, type, count) => { spawnMissileExplosion(G.particles, x, y, type, count); shakeFrames = Math.max(shakeFrames, 14); },
+    // Enemy shots inside the nuke's zones disappear.
+    clearEnemyShots: (x, y, r) => { G.enemyMissiles = G.enemyMissiles.filter(m => Math.hypot(m.x - x, m.y - y) > r); },
+    onCharge: () => updatePowerCharge(),
     bonusCoins: (x, y, n) => {
       for (let i = 0; i < n; i++) {
         const before = _mapCoins.length;

@@ -1167,6 +1167,23 @@ export const SFX = {
     if (_sfxVol === 0) return;
     try { _noiseBurst(_ac(), 'bandpass', 500, 1800, 0.35, 0.32 * _sfxVol, 0.03); } catch (_) {}
   },
+  // Ice rocket: crystals breaking (bright high notes) and a cold hiss.
+  powerIce() {
+    if (_sfxVol === 0) return;
+    [2093, 2637, 3136].forEach((f, i) => _after(i * 40, () => _tone(_ac(), f, 'triangle', 0.12, 0.12)));
+    try { _noiseBurst(_ac(), 'highpass', 3000, 6000, 0.3, 0.18 * _sfxVol, 0.01); } catch (_) {}
+  },
+  // Laser ray: a short falling zap at each bounce.
+  powerRay() {
+    if (_sfxVol === 0) return;
+    _tone(_ac(), 1800, 'square', 0.09, 0.08, 500);
+  },
+  // Nuclear rocket: a deep boom and a rumble.
+  powerNuke() {
+    if (_sfxVol === 0) return;
+    _hit(70, 0.6, 0.45);
+    try { _noiseBurst(_ac(), 'lowpass', 900, 120, 1.1, 0.5 * _sfxVol, 0.02); } catch (_) {}
+  },
   // A can picked up: a rising "glug" sweep, then a bright chime.
   fuelPickup() {
     const type = gentleFx() ? 'sine' : 'triangle';
