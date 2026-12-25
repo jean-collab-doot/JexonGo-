@@ -112,6 +112,9 @@ import {
 import { setSpriteCanvasWidth } from '../game/aircraft-draw.js';
 import { FULL_UNLOCK } from '../utils/test-mode.js';
 import { coopOn as wsOn, coopSend as wsSend, coopDisconnect as wsDisconnect } from '../online/coop-realtime.js';
+import { initMissilePowers, powerHit, powerHoldsFire, updateMissilePowers, drawPowerOnEnemy, drawMissilePowers,
+  powerIconImg, powerReady, POWER_INFO, ENDLESS_NOTE } from '../game/missile-powers.js';
+import { hudUnder } from './combo-fx.js';
 
 const ENEMY_MOVEMENT_SPEED_SCALE = 0.82;
 // Phones and tablets: enemy planes fly 60% faster (they looked slow there).
@@ -4414,7 +4417,7 @@ function frame(ts = 0) {
       const fireBot = Math.min(canvas.height * 0.78, G.player.y - 80);
       const inFireZone = _free ? freeCanFire(e, canvas.width, canvas.height, G.player, getPlayerSize())
         : e.y > fireTop && e.y < fireBot;
-      if (guidedBreakActive() || aimLessonHoldsFire() || _levelEnding || tankerHold()) {
+      if (guidedBreakActive() || aimLessonHoldsFire() || _levelEnding || tankerHold() || powerHoldsFire(e)) {
         // Beginner practice break after question 5, the two aiming lessons
         // and the end of the game (MISSION COMPLETE): enemies fly, none fires.
       } else if (e.type === 'soldier') {
@@ -4521,6 +4524,7 @@ function frame(ts = 0) {
     const drawPlane = () => drawEnemySprite(ctx, e, bankAngle);
     if (e.turncoat) withPlaneShadow(ctx, getEnemyDrawSize(e), drawPlane);
     else withEnemyOutline(ctx, getEnemyDrawSize(e), drawPlane);
+    drawPowerOnEnemy(ctx, e, getEnemyDrawSize(e));   // a burning plane's flames
     if (e.a330Boss && e.antiMissileActive) {
       const radius = e.antiMissileRadius || getEnemyDrawSize(e) * 0.78;
       const pulse = 0.5 + 0.5 * Math.sin((e.antiMissileCycle || 0) * 0.13);
@@ -4684,6 +4688,8 @@ function frame(ts = 0) {
   // ── Particles ──────────────────────────────────────────────────────────
   updateParticles(G.particles);
   drawParticles(ctx, G.particles);
+  updateMissilePowers(_frameStep);   // burning planes, fire jumping (game/missile-powers.js)
+  drawMissilePowers(ctx);
   drawBossDeaths(ts || performance.now());
 
   const nowForNuke = ts || performance.now();
@@ -6715,6 +6721,14 @@ function onEnemyAircraftCollision(enemy) {
     shakeFrames = Math.max(shakeFrames, 10);
     return;
   }
+  // A plane burning from the flame missile is already beaten: it explodes
+  // on contact (normal rewards), no life lost.
+  if (enemy.powerBurn) {
+    enemy.powerBurn = null;
+    SFX.explode();
+    destroyEnemyByPlayer(enemy, 'fire');
+    return;
+  }
   if (_invincible > 0) return;
   if (playerImmune()) return;   // immune (question / 3 s after answering)
   // Mystery box shield: blocks this collision, the attacker is destroyed.
@@ -6764,6 +6778,9 @@ function onMissileHit(enemy, missile) {
   SFX.explode();
   // Shot coins (systems/shot-coins.js): the player's own shot hit a plane.
   if (missile?.byPilot && comboOn()) onPilotHit();
+  // Shop missile powers (game/missile-powers.js): the flame sets the plane on
+  // fire instead (it explodes when it has burnt).
+  if (powerHit(enemy, missile)) { spawnHitSpark(G.particles, enemy.x, enemy.y); return; }
   let damage = missile?.damage ?? 1;
   // A-10 GAU-8 on a boss: each shell is weak, so a 5-shell burst does about
   // two normal missiles' worth instead of ten (it melted bosses in 2 bursts).
@@ -6773,24 +6790,63 @@ function onMissileHit(enemy, missile) {
   if (destroyed) ctlTargetDown(enemy);         // control tutorial: its target
   if (enemy.type === 'boss') updateBossHealthBar(enemy);
   if (destroyed) {
-    if (enemy.type === 'boss') startBossDeath(enemy);
-    else spawnMissileExplosion(G.particles, enemy.x, enemy.y, missile?.type || 'default', 18);
-    enemy.active = false;
-    if (calloutsOn() && !_cutsceneActive) calloutKill({ boss: enemy.type === 'boss' });
-    if (enemyDestroyed(enemy.x, enemy.y, { boss: enemy.type === 'boss' })) fuelCanTip();
-    // Every aircraft destroyed by the player leaves a collectible coin at
-    // its last position. The coin is awarded only if the player picks it up.
-    const coinsBefore = _mapCoins.length;
-    spawnMapCoin(canvas.width, enemy.y, enemy.x, 1);
-    if (_free && _mapCoins.length > coinsBefore) Object.assign(_mapCoins[_mapCoins.length - 1], { x: enemy.x, y: enemy.y });
-    shakeFrames  = 6;
-    pruneEnemies(canvas.height + 80);
-    // Boss killed → win the boss level immediately
-    if (enemy.type === 'boss' && levelCfg.isBossLevel) {
-      setTimeout(() => endLevel(true), BOSS_DEATH_MS);
-    }
+    destroyEnemyByPlayer(enemy, missile?.type || 'default');
   } else {
     spawnHitSpark(G.particles, enemy.x, enemy.y);
+  }
+}
+
+// The equipped missile's power: its small icon next to the shot meter. In
+// Endless the powers are off, so a short note says it instead.
+const POWER_MISSILES = ['fire', 'ice', 'ray', 'nuke'];
+function showPowerHud() {
+  const id = G.activeMissileType;
+  const owned = POWER_MISSILES.includes(id) && !AIRCRAFT[G.activeAircraft]?.ability?.weapon;
+  let el = document.getElementById('hud-power');
+  const on = owned && !_endless && powerReady(id);
+  if (on && !el) {
+    const row = hudUnder();
+    if (row) {
+      el = document.createElement('div');
+      el.id = 'hud-power';
+      el.className = 'hud-power';
+      const shots = document.getElementById('hud-shots');
+      shots ? shots.after(el) : row.prepend(el);
+    }
+  }
+  if (el) {
+    el.classList.toggle('is-on', !!on);
+    if (on) {
+      const info = POWER_INFO[id];
+      const fr = getLang() === 'fr';
+      el.innerHTML = powerIconImg(id, 22, 'hud-power-icon');
+      el.setAttribute('aria-label', fr ? info.title.fr : info.title.en);
+      el.title = fr ? info.line.fr : info.line.en;
+    }
+  }
+  if (owned && _endless) {
+    setTimeout(() => window._showToast?.(ENDLESS_NOTE[getLang() === 'fr' ? 'fr' : 'en']), 1200);
+  }
+}
+
+// A plane destroyed by the player (a missile, or a missile power later on):
+// its explosion and its normal rewards (coin, fuel can, callout...).
+function destroyEnemyByPlayer(enemy, fxType = 'default') {
+  if (enemy.type === 'boss') startBossDeath(enemy);
+  else spawnMissileExplosion(G.particles, enemy.x, enemy.y, fxType, 18);
+  enemy.active = false;
+  if (calloutsOn() && !_cutsceneActive) calloutKill({ boss: enemy.type === 'boss' });
+  if (enemyDestroyed(enemy.x, enemy.y, { boss: enemy.type === 'boss' })) fuelCanTip();
+  // Every aircraft destroyed by the player leaves a collectible coin at
+  // its last position. The coin is awarded only if the player picks it up.
+  const coinsBefore = _mapCoins.length;
+  spawnMapCoin(canvas.width, enemy.y, enemy.x, 1);
+  if (_free && _mapCoins.length > coinsBefore) Object.assign(_mapCoins[_mapCoins.length - 1], { x: enemy.x, y: enemy.y });
+  shakeFrames  = 6;
+  pruneEnemies(canvas.height + 80);
+  // Boss killed → win the boss level immediately
+  if (enemy.type === 'boss' && levelCfg.isBossLevel) {
+    setTimeout(() => endLevel(true), BOSS_DEATH_MS);
   }
 }
 
@@ -9612,6 +9668,36 @@ export function initGame(levelNum, onComplete) {
   } : null;
   G.endlessMode = false;
   G.endlessResult = null;
+  // Shop missile powers (game/missile-powers.js): what they need from the game.
+  // Off in Endless and with a plane whose own gun replaces the missile.
+  initMissilePowers({
+    enemies: () => G.enemies,
+    planeSize: getPlayerSize,
+    streak: () => G.streak || 0,
+    powersOff: () => !!_endless || !!AIRCRAFT[G.activeAircraft]?.ability?.weapon,
+    sound: () => SFX.powerFire?.(),
+    damageBoss: (e, d) => {
+      const dead = hitEnemy(e, d);
+      updateBossHealthBar(e);
+      if (dead) destroyEnemyByPlayer(e, 'fire');
+      else spawnHitSpark(G.particles, e.x, e.y);
+    },
+    bonusCoins: (x, y, n) => {
+      for (let i = 0; i < n; i++) {
+        const before = _mapCoins.length;
+        const cx = x + (i - (n - 1) / 2) * 34;
+        spawnMapCoin(canvas.width, y, cx, 1);
+        if (_free && _mapCoins.length > before) Object.assign(_mapCoins[_mapCoins.length - 1], { x: cx, y });
+      }
+    },
+    destroy: (e, fx) => {
+      SFX.explode();
+      aimLessonTargetDown(e);
+      ctlTargetDown(e);
+      destroyEnemyByPlayer(e, fx);
+    },
+  });
+  showPowerHud();
   if (_endless) {
     levelCfg = { ...levelCfg, questionCount: 1e9, isBossLevel: false };
     G.lives = endlessHearts(G.activeAircraft);

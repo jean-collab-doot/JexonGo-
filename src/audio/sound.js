@@ -1162,6 +1162,11 @@ export const SFX = {
   fuelLeak() {
     [0, 90, 180].forEach((ms, i) => _after(ms, () => _tone(_ac(), 1400 - i * 200, 'sawtooth', 0.07, 0.08, 1700 - i * 200)));
   },
+  // Flame missile power (game/missile-powers.js): a plane catches fire.
+  powerFire() {
+    if (_sfxVol === 0) return;
+    try { _noiseBurst(_ac(), 'bandpass', 500, 1800, 0.35, 0.32 * _sfxVol, 0.03); } catch (_) {}
+  },
   // A can picked up: a rising "glug" sweep, then a bright chime.
   fuelPickup() {
     const type = gentleFx() ? 'sine' : 'triangle';

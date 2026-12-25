@@ -5,6 +5,7 @@ import { save } from '../utils/storage.js';
 import { AIRCRAFT, AIRCRAFT_ORDER } from '../data/aircraft.js';
 import { paintPlaneInfoFisheye } from './plane-info-fisheye.js';
 import { t, getLang, numLocale, applyI18n } from '../i18n.js';
+import { POWER_INFO, powerIconImg } from '../game/missile-powers.js';
 import { MISSILE_TYPES, SHOOTING_PLANS, renderShotPlanMiniCard, startShopPreview, stopShopPreview, buyOrEquipPlan, buyOrEquipMissile } from './shop.js';
 import { coinIcon, coinPrice, uiIcon } from '../utils/icons.js';
 import { isMultiLobby, renderBotPanel, onHangarTabShown } from './multiplayer.js';
@@ -452,7 +453,7 @@ function refreshAfterPurchase() {
 // The normal missile (the game's own rocket), free, at the bottom of the list.
 function renderDefaultMissileOption(lang, activeMissileType) {
   const active = activeMissileType === 'default';
-  const status = active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT');
+  const status = active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'ÉQUIPER' : 'EQUIP');
   return `
     <button class="jx-slot jx-slot-missile ${active ? 'is-active' : ''}" type="button" data-hangar-missile-default>
       <span class="jx-slot-thumb is-whole" style="background-image:url('/assets/fx/Missile/rocket-straight.png')"></span>
@@ -469,13 +470,14 @@ function renderMissileOption(type, lang, activeMissileType, ownedMissiles) {
   const active = activeMissileType === type.id;
   const status = active
     ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED')
-    : owned ? (lang === 'fr' ? 'CHOISIR' : 'SELECT')
+    : owned ? (lang === 'fr' ? 'ÉQUIPER' : 'EQUIP')
       : coinPrice(type.price.toLocaleString(numLocale()));
   return `
     <button class="jx-slot jx-slot-missile ${active ? 'is-active' : ''} ${owned ? '' : 'is-locked'}" type="button" data-hangar-missile="${type.id}">
       <span class="jx-slot-thumb" style="background-image:url('${type.sprite}')"></span>
       <span class="jx-slot-missile-copy">
         <strong>${type.title[lang]}</strong>
+        <span class="jx-slot-power">${powerIconImg(type.id, 14, 'jx-slot-power-icon')}${POWER_INFO[type.id]?.line[lang] || ''}</span>
         <em>${status}</em>
       </span>
     </button>

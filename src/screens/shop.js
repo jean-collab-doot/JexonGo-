@@ -8,6 +8,8 @@ import { AIRCRAFT } from '../data/aircraft.js';
 import { shotPlanOwned, equippedShotPlan, setShotPlan } from '../data/upgrades.js';
 import { AIRCRAFT_SPRITE, drawFrame, getImage, preloadSprite } from '../game/sprites.js';
 import { makeBottomSheet } from '../utils/bottomsheet.js';
+import { POWER_INFO, ENDLESS_NOTE } from '../game/missile-powers.js';
+import { openPowerDemo, openPurchasedWindow, powerChip } from './missile-power-ui.js';
 
 let _nav = null;
 let _activeTab = 'rewards';
@@ -25,28 +27,28 @@ export const MISSILE_TYPES = [
     id: 'fire',
     price: 500,
     sprite: '/assets/fx/Missile/Fire%20missiles.png',
-    title: { fr: 'Missile feu', en: 'Fire Missile' },
+    title: POWER_INFO.fire.title,
     detail: { fr: 'Missile offensif avec flammes rapides.', en: 'Fast offensive flame missile.' },
   },
   {
     id: 'ice',
     price: 750,
     sprite: '/assets/fx/Missile/Ice%20missile.png',
-    title: { fr: 'Missile glace', en: 'Ice Missile' },
+    title: POWER_INFO.ice.title,
     detail: { fr: 'Missile de glace avec effet bleu.', en: 'Ice missile with a blue effect.' },
   },
   {
     id: 'nuke',
     price: 1500,
     sprite: '/assets/fx/Missile/Nuke%20missile.png',
-    title: { fr: 'Missile nuke', en: 'Nuke Missile' },
+    title: POWER_INFO.nuke.title,
     detail: { fr: 'Missile lourd pour une attaque totale.', en: 'Heavy missile for a total attack.' },
   },
   {
     id: 'ray',
     price: 2000,
     sprite: '/assets/fx/Missile/Ray%20gun%20missile.png',
-    title: { fr: 'Missile rayon', en: 'Ray Missile' },
+    title: POWER_INFO.ray.title,
     detail: { fr: 'Missile energie avec rayon cyan.', en: 'Energy missile with a cyan ray.' },
   },
 ];
@@ -199,7 +201,9 @@ export function renderShop() {
 
   const btnsWrap = $('shop-arsenal-btns');
   if (btnsWrap) {
-    btnsWrap.innerHTML = MISSILE_TYPES.map(m => renderMissileButton(m, lang, specialWeapon)).join('');
+    btnsWrap.innerHTML = MISSILE_TYPES.map(m => renderMissileButton(m, lang, specialWeapon)).join('')
+      // Missile powers are off in Endless mode: said once, under the bays.
+      + (specialWeapon ? '' : `<div class="jx-shop-power-note" data-fx="0.4985" data-fy="0.742">${ENDLESS_NOTE[lang]}</div>`);
     positionArsenalButtons();
   }
   bindJxShop();
@@ -255,17 +259,29 @@ const MISSILE_BUTTON_POS = {
 function renderMissileButton(m, lang, specialWeapon) {
   const owned  = !!G.ownedMissileTypes?.includes(m.id);
   const active = !specialWeapon && G.activeMissileType === m.id;
+  // Owned for good: ÉQUIPER, or ENLEVER (back to the normal missile) when on.
   const label  = owned
-    ? (active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'CHOISIR' : 'SELECT'))
+    ? (active ? (lang === 'fr' ? 'ENLEVER' : 'REMOVE') : (lang === 'fr' ? 'ÉQUIPER' : 'EQUIP'))
     : coinPrice(m.price.toLocaleString(numLocale()));
   const pos = MISSILE_BUTTON_POS[m.id] || { fx: 0.5, fy: 0.5 };
-  return `
-    <button class="jx-arsenal-btn" type="button" data-fx="${pos.fx}" data-fy="${pos.fy}"
-            data-jx-missile="${m.id}" data-owned="${owned ? 1 : 0}" data-active="${active ? 1 : 0}">
-      ${label}
-    </button>
+  // The tag sits on the bay's top edge: ÉQUIPÉ when on, POSSÉDÉ when owned.
+  const tag = owned ? `
+    <span class="jx-arsenal-tag ${active ? 'is-on' : ''}" data-fx="${pos.fx}" data-fy="${pos.fy - TAG_UP}">
+      ${active ? (lang === 'fr' ? 'ÉQUIPÉ' : 'EQUIPPED') : (lang === 'fr' ? 'POSSÉDÉ' : 'OWNED')}
+    </span>` : '';
+  return `${tag}
+    <div class="jx-arsenal-slot" data-fx="${pos.fx}" data-fy="${pos.fy}">
+      <button class="jx-arsenal-btn" type="button"
+              data-jx-missile="${m.id}" data-owned="${owned ? 1 : 0}" data-active="${active ? 1 : 0}">
+        ${label}
+      </button>
+      <button class="jx-power-chip" type="button" data-jx-power="${m.id}"
+              aria-label="${lang === 'fr' ? 'Voir le pouvoir' : 'See the power'}">${powerChip(m.id)}</button>
+    </div>
   `;
 }
+// How far above the button (fraction of the art's height) the bay's top edge is.
+const TAG_UP = 0.155;
 
 // Mirrors the browser's own object-fit:cover / object-position:center math for
 // the #s-shop .jx-bg image, so each button can be placed in real pixels on the
@@ -287,7 +303,7 @@ function positionArsenalButtons() {
     // object-position-y from the CSS (lobby-redesign.css: 22%, not centred).
     const posY = parseFloat((getComputedStyle(bg).objectPosition || '').split(' ')[1]);
     const offsetY = (vh - dh) * (Number.isFinite(posY) ? posY / 100 : 0.5);
-    wrap.querySelectorAll('.jx-arsenal-btn').forEach(btn => {
+    wrap.querySelectorAll('[data-fx]').forEach(btn => {
       btn.style.left = `${offsetX + Number(btn.dataset.fx) * dw}px`;
       btn.style.top  = `${offsetY + Number(btn.dataset.fy) * dh}px`;
     });
@@ -326,7 +342,10 @@ function renderPlanCell(p, lang, specialWeapon) {
 
 function bindJxShop() {
   document.querySelectorAll('[data-jx-missile]').forEach(el => {
-    el.addEventListener('click', () => buyOrEquipMissile(el.dataset.jxMissile));
+    el.addEventListener('click', () => buyOrEquipMissile(el.dataset.jxMissile, renderShop, { canRemove: true }));
+  });
+  document.querySelectorAll('[data-jx-power]').forEach(el => {
+    el.addEventListener('click', () => { SFX.click?.(); openPowerDemo(el.dataset.jxPower); });
   });
   document.querySelectorAll('[data-jx-plan]').forEach(el => {
     el.addEventListener('click', () => buyOrEquipPlan(el.dataset.jxPlan));
@@ -560,12 +579,21 @@ export function buyOrEquipPlan(planId, refresh = renderShop) {
   refresh();
 }
 
-export function buyOrEquipMissile(missileId, refresh = renderShop) {
+// A missile is bought once and kept: buying opens a window to equip it now
+// (or later). Owned: equipped, or (canRemove, the shop's ENLEVER) back to
+// the normal missile.
+export function buyOrEquipMissile(missileId, refresh = renderShop, { canRemove = false } = {}) {
   if (activeAircraftHasSpecialWeapon()) return;
   const missile = getMissile(missileId);
   if (!missile) return;
   if (!Array.isArray(G.ownedMissileTypes)) G.ownedMissileTypes = [];
 
+  const equip = id => {
+    G.activeMissileType = id;
+    save('activeMissileType', G.activeMissileType);
+    saveAll();
+    refresh();
+  };
   const owned = G.ownedMissileTypes.includes(missile.id);
   if (!owned) {
     if ((G.coins || 0) < missile.price) { SFX.noMoney(); return; }
@@ -574,12 +602,13 @@ export function buyOrEquipMissile(missileId, refresh = renderShop) {
     G.ownedMissileTypes.push(missile.id);
     save('coins', G.coins);
     save('ownedMissileTypes', G.ownedMissileTypes);
+    saveAll();
+    refresh();
+    openPurchasedWindow(missile.id, () => equip(missile.id));
+    return;
   }
-
-  G.activeMissileType = missile.id;
-  save('activeMissileType', G.activeMissileType);
-  saveAll();
-  refresh();
+  if (canRemove && G.activeMissileType === missile.id) { SFX.click?.(); equip('default'); return; }
+  equip(missile.id);
 }
 
 export function stopShopPreview() {
