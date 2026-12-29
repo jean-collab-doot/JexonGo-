@@ -2366,3 +2366,21 @@ html body .jx-list.is-gun-plane .jx-slot-missile { opacity: .45; filter: graysca
 /* Sign-in invitation: what the first practice earned (kept with an account). */
 html body #connect-prompt .cp-pending { color: #b34700; }
 html body #connect-prompt .cp-pending b { color: #e06a00; }
+
+/* DUEL: the rules (multiplayer.js showRules) and the rounds score. */
+.mp-rules {
+  margin: 0; padding: 0 6px 0 26px; max-height: min(56vh, 460px); overflow-y: auto;
+  display: grid; gap: 11px; -webkit-overflow-scrolling: touch;
+  font-size: 9px; line-height: 1.75; color: #5a3200;
+}
+.mp-rules li::marker { color: #ff8a00; }
+.mp-rules b { font-weight: normal; color: #d35400; }
+@media (min-width: 700px) { .mp-rules { font-size: 10px; } }
+.mp-rules-btn {
+  justify-self: center; font-family: inherit; font-size: 8px; color: #1f3b73; cursor: pointer;
+  padding: 7px 14px; border: 2px solid #9cc3ff; border-radius: 10px;
+  background: #eaf3ff; box-shadow: 0 3px 0 #9cc3ff;
+}
+.mp-rules-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #9cc3ff; }
+.mp-score { text-align: center; font-size: 9px; color: #7a3d00; }
+.mp-score b { font-weight: normal; font-size: 14px; color: #ff8a00; }

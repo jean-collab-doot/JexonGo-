@@ -5,7 +5,11 @@
 // answer fires a missile at the other plane. The missile follows its target
 // but turns slower than a plane: a hard turn always dodges it.
 // Each pilot answers the questions of the level they chose, and the questions
-// come at the same time: the next one only when both have answered (rounds).
+// come at the same time: the next one only when both have answered.
+// The duel is played in ROUNDS (best of 3): a pilot who loses their 3 hearts
+// loses the round; the first to win 2 rounds wins the duel. Between two
+// rounds: a short break, then everything starts again (hearts, places,
+// boxes, allies). In the code, D.round is one question; D.set is one round.
 // Everything is "the base of the base": no plane ability, no upgrade, no
 // missile power, no extra heart, whatever plane was chosen (game.js).
 // The opponent is a bot of the player's level, or a real player (the same
@@ -41,6 +45,8 @@ export const DUEL = {
   roundMaxMs: 45000,      // a round never waits longer (a message lost on the way)
   sendMs: 200,            // the plane's position goes to the other game 5 times a second
   winBonusCoins: 25,      // coins for the winner (on top of the coins picked up)
+  roundsToWin: 2,         // rounds won to win the duel (best of 3)
+  roundBreakMs: 3800,     // the break between two rounds (the banner)
   // Things to pick up in the red circle (fly into them):
   boxes: 7,               // mystery boxes on the map at the same time
   crates: 3,              // airdrop crates (parachute) at the same time
@@ -179,6 +185,7 @@ export function startDuel(session, e) {
     bot: session.mode === 'bot' ? botSkill(session.myLevel || 1) : null,
     loot: [],                      // { kind: 'box' | 'crate', x, y, t }
     lootDue: [],                   // { kind, at }: comes back later
+    set: { n: 1, me: 0, foe: 0, ended: false, pause: false },   // the round (best of 3) and the score
     clock: 0,                      // ms of duel played (the allies' reloads)
     ally: { me: allySlots(), foe: allySlots() },
     flights: [],                   // allies in the air: { kind, side: 'me' | 'foe', ... }
@@ -233,7 +240,7 @@ function botAnswers() {
 }
 
 function tryAdvance() {
-  if (!D || D.over) return;
+  if (!D || D.over || D.set.pause) return;
   const r = D.round;
   if (!r.myDone) return;
   if (D.mode === 'bot') {
@@ -267,7 +274,7 @@ function nextRound(n, gapMs = DUEL.roundGapMs) {
   const sid = D.sid, until = performance.now() + gapMs;
   // After FEU!: the next question once every missile is gone (or at most gapMs).
   const go = () => {
-    if (!D || D.over || D.sid !== sid || D.round.n !== n) return;
+    if (!D || D.over || D.sid !== sid || D.round.n !== n || D.set.pause) return;
     const now = performance.now();
     if (now < until && (D.mine.length || D.theirs.length)) { setTimeout(go, 150); return; }
     D.round.waiting = false;
@@ -306,7 +313,7 @@ function launch(mine, bots) {
     const nose = dirOf(h);
     const m = { id: `${_nextId++}`, x: me.x + nose.x * 0.55, y: me.y + nose.y * 0.55, h, age: 0 };
     D.mine.push(m);
-    if (D.mode === 'online') wsSend({ type: 'duel_shot', id: m.id, x: +m.x.toFixed(3), y: +m.y.toFixed(3), h: +h.toFixed(3) });
+    if (D.mode === 'online') wsSend({ type: 'duel_shot', s: D.set.n, id: m.id, x: +m.x.toFixed(3), y: +m.y.toFixed(3), h: +h.toFixed(3) });
     env.sound('shot');
   }
   if (bots) botFire();
@@ -349,12 +356,12 @@ export function updateDuel(dt, realMs = 16.7) {
   if (!D || !env) return;
   const now = performance.now();
   const me = env.me();
-  const playing = !D.over && env.playing();
+  const playing = !D.over && !D.set.pause && env.playing();
   const meBusy = env.answering();
   const foeBusy = foeAnswering();
 
   // The opponent's plane (the bot flies straight on during the countdown).
-  if (D.bot) { if (playing) updateBot(dt, me, now); else if (!(D.over && D.foe.hp <= 0)) cruise(D.foe, dt); }
+  if (D.bot) { if (playing || (D.set.pause && D.foe.hp > 0)) updateBot(dt, me, now); else if (!(D.over && D.foe.hp <= 0)) cruise(D.foe, dt); }
   else followOnline(now);
 
   // Bot: it answers on its own time.
@@ -403,10 +410,10 @@ function hurtMe(now, id = '') {
   D.hp = Math.max(0, D.hp - 1);
   D.hitUntil = now + DUEL.hitImmuneMs;
   env.onHit(D.hp);
-  if (D.mode === 'online') { wsSend({ type: 'duel_hit', id }); sendState(true); }
+  if (D.mode === 'online') { wsSend({ type: 'duel_hit', s: D.set.n, id }); sendState(true); }
   if (D.hp <= 0) {
-    if (D.mode === 'online') wsSend({ type: 'duel_over' });
-    finish(false);
+    if (D.mode === 'online') wsSend({ type: 'duel_over', s: D.set.n });
+    endSet(false);
   }
   return true;
 }
@@ -418,9 +425,60 @@ function hurtFoe(now) {
   foe.hitUntil = now + DUEL.hitImmuneMs;
   env.boom(env.screenOf(foe.x, foe.y), foe.hp <= 0);
   env.foeHit();
-  if (foe.hp <= 0) finish(true);
+  if (foe.hp <= 0) endSet(true);
   return true;
 }
+
+// ── ROUNDS (best of 3) ──────────────────────────────────────────────────────
+// A pilot lost their last heart: the round is over. Each game sees it (ours
+// by our hearts, the other one's by its duel_over message or its state), so
+// both count the same score. 2 rounds won: the duel is over.
+function endSet(iWon) {
+  const st = D.set;
+  if (D.over || st.ended) return;
+  st.ended = true;
+  D.pendingRound = 0;   // the host starts the questions again after the break
+  if (iWon) st.me++; else st.foe++;
+  if (st.me >= DUEL.roundsToWin || st.foe >= DUEL.roundsToWin) { finish(st.me > st.foe); return; }
+  // The break: no question, no missile, no attack.
+  st.pause = true;
+  D.mine = []; D.theirs = []; D.bombs = []; D.flights = [];
+  D.round = { ...D.round, myDone: true, foeDone: true, myShot: false, foeShot: false, waiting: true };
+  env.roundOver?.({ won: iWon, n: st.n, me: st.me, foe: st.foe, foeName: D.foe.name });
+  const sid = D.sid;
+  setTimeout(() => { if (D && D.sid === sid && !D.over) startSet(); }, DUEL.roundBreakMs);
+}
+
+// The next round: full hearts, back to the start places, new boxes and
+// crates, the allies ready again (their first wait again).
+function startSet() {
+  const st = D.set;
+  st.n++;
+  st.ended = false;
+  st.pause = false;
+  D.hp = DUEL.lives; D.hitUntil = 0;
+  const f = D.foe;
+  f.hp = DUEL.lives; f.hitUntil = 0;
+  const mySpot = duelStartSpot(D.session);
+  env.resetSpot?.(mySpot);
+  if (D.bot) Object.assign(f, { x: -mySpot.x, y: mySpot.y, h: 0, dodge: null });
+  D.loot = []; D.lootDue = [];
+  for (let i = 0; i < DUEL.boxes; i++) spawnLoot('box', [mySpot, { x: -mySpot.x, y: mySpot.y }]);
+  for (let i = 0; i < DUEL.crates; i++) spawnLoot('crate', [mySpot, { x: -mySpot.x, y: mySpot.y }]);
+  D.ally = { me: allySlots(), foe: allySlots() };
+  D.clock = 0;
+  env.roundStart?.({ n: st.n, me: st.me, foe: st.foe });
+  // The questions again: the bot game and the host start them, the guest
+  // follows the host's duel_round (tryAdvance).
+  const next = D.round.n + 1, gap = DUEL.roundGapMs + 900;
+  if (D.mode === 'bot') nextRound(next, gap);
+  else if (D.session.role !== 'guest') { wsSend({ type: 'duel_round', r: next, gap }); nextRound(next, gap); }
+  else tryAdvance();
+  if (D.mode === 'online') sendState(true);
+}
+
+// game.js: the round number and the score (the result, the HUD).
+export function duelRounds() { return D ? { n: D.set.n, me: D.set.me, foe: D.set.foe, pause: D.set.pause } : null; }
 
 // ── BOXES AND CRATES ────────────────────────────────────────────────────────
 // Mystery boxes and airdrop crates lie in the red circle; the plane takes one
@@ -503,10 +561,10 @@ function useAlly(slots, id) {
 
 // game.js: a button was pressed. False: not ready (used up, reloading).
 export function duelCallAlly(id) {
-  if (!D || D.over || !env?.playing() || !allyReady(D.ally.me, id) || !useAlly(D.ally.me, id)) return false;
+  if (!D || D.over || D.set.pause || !env?.playing() || !allyReady(D.ally.me, id) || !useAlly(D.ally.me, id)) return false;
   const me = env.me(), h = env.heading();
   spawnFlight(id, 'me', { x: me.x, y: me.y, h });
-  if (D.mode === 'online') wsSend({ type: 'duel_ally', kind: id, x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +h.toFixed(3) });
+  if (D.mode === 'online') wsSend({ type: 'duel_ally', s: D.set.n, kind: id, x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +h.toFixed(3) });
   env.allyCalled?.(id, true);
   return true;
 }
@@ -559,7 +617,7 @@ function fly(f, speed, dt) {
 
 function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
   // The bot calls its own allies now and then (not the C-17: it takes no crates).
-  if (D.bot && playing && !D.over) {
+  if (D.bot && playing && !D.over && !D.set.pause) {
     for (const id of ['escort', 'an225']) {
       if (!allyReady(D.ally.foe, id) || D.flights.some(f => f.side === 'foe' && f.kind === id)) continue;
       if (Math.random() < ALLY.botChance * (0.6 + 0.8 * D.bot.dodge) * dt && useAlly(D.ally.foe, id)) {
@@ -841,7 +899,7 @@ function sendState(force = false) {
   D.nextSend = now + DUEL.sendMs;
   const me = env.me();
   wsSend({ type: 'duel_state', x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +env.heading().toFixed(3),
-    hp: D.hp, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
+    hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
 }
 
 // Its plane follows the place it sends, predicted between two messages.
@@ -870,7 +928,9 @@ function ensureHandlers() {
     if (!f.seen) { f.x = x; f.y = y; f.h = Number(msg.h) || 0; f.seen = true; }
     f.tx = x; f.ty = y; f.th = Number(msg.h) || 0;
     f.stateAt = now; f.lastSeen = now;
-    if (Number.isFinite(msg.hp)) f.hp = Math.max(0, Math.min(DUEL.lives, msg.hp | 0));
+    // Its hearts: only those of the round being played (not an old message).
+    const sameSet = (Number(msg.s) || 1) === D.set.n && !D.set.pause;
+    if (sameSet && Number.isFinite(msg.hp)) f.hp = Math.max(0, Math.min(DUEL.lives, msg.hp | 0));
     f.q = !!msg.q;
     if (typeof msg.aircraft === 'string' && msg.aircraft) f.aircraft = msg.aircraft;
     // Rounds (in case a duel_done / duel_round message was lost).
@@ -878,7 +938,7 @@ function ensureHandlers() {
     if (D.session.role === 'guest') {
       if (r > D.round.n) { D.pendingRound = Math.max(D.pendingRound, r); tryAdvance(); }
     } else if (r === D.round.n && msg.done && !D.round.foeDone) { D.round.foeDone = true; D.round.foeShot = !!msg.shot; tryAdvance(); }
-    if (f.hp <= 0 && !D.over) finish(true);
+    if (sameSet && f.hp <= 0 && !D.over) endSet(true);
   });
   wsOn('duel_done', msg => {
     if (!D || D.mode !== 'online' || D.session.role === 'guest') return;
@@ -894,19 +954,19 @@ function ensureHandlers() {
     tryAdvance();
   });
   wsOn('duel_shot', msg => {
-    if (!D || D.mode !== 'online' || D.over) return;
+    if (!D || D.mode !== 'online' || D.over || D.set.pause || (Number(msg.s) || 1) !== D.set.n) return;
     const x = Number(msg.x), y = Number(msg.y), h = Number(msg.h);
     if (![x, y, h].every(Number.isFinite)) return;
     D.theirs.push({ id: String(msg.id || ''), x, y, h, age: 0 });
     env.sound('shot');
   });
   wsOn('duel_ally', msg => {
-    if (!D || D.mode !== 'online' || D.over) return;
+    if (!D || D.mode !== 'online' || D.over || D.set.pause || (Number(msg.s) || 1) !== D.set.n) return;
     foeAllyMessage(msg);
   });
   // The other game was hit by one of my missiles.
   wsOn('duel_hit', msg => {
-    if (!D || D.mode !== 'online') return;
+    if (!D || D.mode !== 'online' || D.over || D.set.ended || (Number(msg.s) || 1) !== D.set.n) return;
     const i = D.mine.findIndex(m => m.id === String(msg.id || ''));
     if (i >= 0) D.mine.splice(i, 1);
     D.foe.hp = Math.max(0, D.foe.hp - 1);
@@ -914,11 +974,12 @@ function ensureHandlers() {
     env.boom(env.screenOf(D.foe.x, D.foe.y), D.foe.hp <= 0);
     env.foeHit();
   });
-  wsOn('duel_over', () => {
-    if (!D || D.mode !== 'online' || D.over) return;
+  // The other pilot lost their last heart: we win this round.
+  wsOn('duel_over', msg => {
+    if (!D || D.mode !== 'online' || D.over || D.set.ended || (Number(msg.s) || 1) !== D.set.n) return;
     D.foe.hp = 0;
     env.boom(env.screenOf(D.foe.x, D.foe.y), true);
-    finish(true);
+    endSet(true);
   });
   // The other pilot left (closed the game, lost the connection): we win.
   wsOn('coop_partner_left', () => {
@@ -937,7 +998,8 @@ function finish(won, { forfeit = false } = {}) {
   D.bombs = D.bombs.filter(b => b.side === 'me');
   const real = D.mode === 'online';
   if (won && real) addDuelWin();
-  env.finish({ won, real, forfeit, foeName: D.foe.name, wins: duelWins(), bonusCoins: won ? DUEL.winBonusCoins : 0 });
+  env.finish({ won, real, forfeit, foeName: D.foe.name, wins: duelWins(), bonusCoins: won ? DUEL.winBonusCoins : 0,
+    rounds: [D.set.me, D.set.foe] });
 }
 
 // ── DRAWING ─────────────────────────────────────────────────────────────────
@@ -1013,7 +1075,13 @@ export function drawDuel(ctx, now) {
   ctx.shadowBlur = 6;
   ctx.fillStyle = '#ffffff';
   const youTxt = fr() ? 'TOI' : 'YOU';
-  ctx.fillText(`${youTxt}  VS  ${f.name}`, W / 2, y0);
+  // The round (best of 3) and the rounds won: TOI 1 - 0 BOT.
+  ctx.save();
+  ctx.fillStyle = '#ffe14d';
+  ctx.font = `${env.mobile() ? 7 : 9}px 'Press Start 2P', monospace`;
+  ctx.fillText(`ROUND ${Math.min(D.set.n, DUEL.roundsToWin * 2 - 1)}/${DUEL.roundsToWin * 2 - 1}`, W / 2, y0 - (env.mobile() ? 14 : 18));
+  ctx.restore();
+  ctx.fillText(`${youTxt}  ${D.set.me} - ${D.set.foe}  ${f.name}`, W / 2, y0);
   drawHearts(ctx, W / 2 - size * 1.25, y0 + size * 0.36, size, D.hp);
   drawHearts(ctx, W / 2 + size * 1.25, y0 + size * 0.36, size, f.hp);
   const r = D.round;
@@ -1050,7 +1118,7 @@ export function duelDebug() {
     hp: D.hp, foeHp: D.foe.hp, round: D.round.n, myDone: D.round.myDone, foeDone: D.round.foeDone,
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
-    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock),
+    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
     flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}`), bombs: D.bombs.length,
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),

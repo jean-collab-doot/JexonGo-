@@ -17,7 +17,8 @@ import { TOTAL_LEVELS } from '../data/levels.js';
 import { publicPilotName } from '../utils/pilot-name.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import { coinPrice } from '../utils/icons.js';
-import { DUEL, duelWins } from '../game/duel.js';
+import { DUEL, DUEL_ALLIES, duelWins } from '../game/duel.js';
+import { load, save } from '../utils/storage.js';
 
 const CODE_MIN = 5;
 const CODE_MAX = 7;
@@ -86,7 +87,48 @@ export function exitMultiplayer() {
 }
 
 export function openMultiChoices() {
+  // The very first time: the rules first (then the choices).
+  if (!load('duelRulesSeen', false)) { save('duelRulesSeen', true); showRules(); return; }
   showChoices();
+}
+
+// THE RULES of the duel, in short lines (RÈGLES button of the DUEL sheet).
+function showRules() {
+  const f = fr();
+  const n = DUEL.roundsToWin * 2 - 1;
+  const a = Object.fromEntries(DUEL_ALLIES.map(x => [x.id, x]));
+  const rules = f ? [
+    `Le duel se joue en <b>${n} rounds</b>. Le premier qui gagne <b>${DUEL.roundsToWin} rounds</b> gagne le duel.`,
+    `À chaque round, tu as <b>${DUEL.lives} cœurs</b>. Tu perds tes ${DUEL.lives} cœurs : tu perds le round.`,
+    `Une question arrive pour vous deux en même temps. Chacun a les questions de <b>son niveau</b>.`,
+    `<b>Bonne réponse = 1 missile.</b> Mauvaise réponse : pas de missile, mais tu ne perds pas de cœur.`,
+    `Quand vous avez répondu tous les deux : <b>FEU !</b> Les missiles partent en même temps.`,
+    `Pour esquiver un missile : <b>tourne fort</b>. Personne n'est touché pendant qu'il répond.`,
+    `Reste dans le <b>cercle rouge</b>. Si tu sors, ton avion revient tout seul.`,
+    `Vole dans les <b>boîtes mystère</b> et les <b>caisses</b> : bouclier, leurres, brouillage, cœur, bulle, pièces.`,
+    `Les <b>boutons à droite</b> appellent tes alliés : C-17 (${a.c17.uses} fois, des caisses), ESCORTE (${a.escort.uses} fois, 2 missiles), AN-225 (${a.an225.uses} fois, des bombes). Ils se rechargent à chaque round.`,
+    `Une bombe tombe dans un <b>cercle rouge</b> au sol : sors du cercle avant qu'elle explose !`,
+    `Dans un duel, tous les avions ont <b>la même force</b>.`,
+    `Le gagnant reçoit <b>${DUEL.winBonusCoins} pièces</b>. Gagner contre un vrai joueur compte au podium DUEL.`,
+  ] : [
+    `The duel is played in <b>${n} rounds</b>. The first to win <b>${DUEL.roundsToWin} rounds</b> wins the duel.`,
+    `Each round, you have <b>${DUEL.lives} hearts</b>. Lose your ${DUEL.lives} hearts: you lose the round.`,
+    `A question comes for both of you at the same time. Each one gets the questions of <b>their own level</b>.`,
+    `<b>Right answer = 1 missile.</b> Wrong answer: no missile, but you lose no heart.`,
+    `When you have both answered: <b>FIRE!</b> The missiles leave at the same time.`,
+    `To dodge a missile: <b>turn hard</b>. Nobody is hit while answering.`,
+    `Stay inside the <b>red circle</b>. If you fly out, your plane comes back by itself.`,
+    `Fly into the <b>mystery boxes</b> and the <b>crates</b>: shield, flares, jamming, heart, bubble, coins.`,
+    `The <b>buttons on the right</b> call your allies: C-17 (${a.c17.uses} times, crates), ESCORT (${a.escort.uses} times, 2 missiles), AN-225 (${a.an225.uses} time, bombs). They reload every round.`,
+    `A bomb falls in a <b>red circle</b> on the ground: get out of the circle before it explodes!`,
+    `In a duel, every plane has <b>the same strength</b>.`,
+    `The winner gets <b>${DUEL.winBonusCoins} coins</b>. Beating a real player counts on the DUEL podium.`,
+  ];
+  const sheet = openSheet(`
+    <div class="mp-title">${f ? 'RÈGLES DU DUEL' : 'DUEL RULES'}</div>
+    <ol class="mp-rules">${rules.map(r => `<li>${r}</li>`).join('')}</ol>
+    <button class="mp-choice mp-choice-small" type="button" data-mp="ok">${f ? "J'AI COMPRIS" : 'GOT IT'}</button>`);
+  sheet.querySelector('[data-mp="ok"]').onclick = showChoices;
 }
 
 // Kept for hangar.js (it calls it after each tab render).
@@ -122,8 +164,8 @@ function showChoices() {
   const sheet = openSheet(`
     <div class="mp-title">DUEL</div>
     <div class="mp-sub">${f
-      ? `Face à face en pilotage libre. ${DUEL.lives} cœurs chacun : une bonne réponse = un missile!`
-      : `Face to face in free flight. ${DUEL.lives} hearts each: a right answer = a missile!`}</div>
+      ? `Face à face en ${DUEL.roundsToWin * 2 - 1} rounds. ${DUEL.lives} cœurs chacun par round : une bonne réponse = un missile!`
+      : `Face to face in ${DUEL.roundsToWin * 2 - 1} rounds. ${DUEL.lives} hearts each per round: a right answer = a missile!`}</div>
     <button class="mp-choice" type="button" data-mp="bot">
       <span class="mp-ico"><img src="/assets/hangar/t6.webp" alt=""><i class="mp-ico-tag">BOT</i></span>
       <span><b>${f ? 'CONTRE UN BOT' : 'AGAINST A BOT'}</b><small>${f ? 'Un bot de ton niveau' : 'A bot of your level'}</small></span>
@@ -132,8 +174,10 @@ function showChoices() {
       <span class="mp-ico mp-ico-duo"><img src="/assets/hangar/t6.webp" alt=""><img src="/assets/hangar/f18.webp" alt=""></span>
       <span><b>${f ? 'CONTRE UN VRAI JOUEUR' : 'AGAINST A REAL PLAYER'}</b><small>${f ? 'Ton ami te rejoint avec un code' : 'Your friend joins with a code'}</small></span>
     </button>
+    <button class="mp-rules-btn" type="button" data-mp="rules">${f ? 'RÈGLES DU DUEL' : 'DUEL RULES'}</button>
     <div class="mp-build">${f ? `Duels gagnés : ${wins.toLocaleString(numLocale())}` : `Duels won: ${wins.toLocaleString(numLocale())}`}</div>
     <button class="mp-cancel" type="button">${f ? 'Annuler' : 'Cancel'}</button>`);
+  sheet.querySelector('[data-mp="rules"]').onclick = showRules;
   sheet.querySelector('[data-mp="bot"]').onclick = () => showLevelPicker(startWithBot, showChoices);
   sheet.querySelector('[data-mp="real"]').onclick = showRealPlayer;
   sheet.querySelector('.mp-cancel').onclick = hideSheet;
@@ -363,6 +407,7 @@ export function showDuelResult(result) {
   const sheet = openSheet(`
     <div class="mp-title">${title}</div>
     <div class="mp-sub">${line}</div>
+    ${Array.isArray(result.rounds) && !result.forfeit ? `<div class="mp-score">ROUNDS <b>${result.rounds[0]} - ${result.rounds[1]}</b></div>` : ''}
     ${coins ? `<div class="mp-wait">+ ${coinPrice(coins.toLocaleString(numLocale()))}</div>` : ''}
     <div class="mp-build">${winsLine}</div>
     ${last?.mode === 'bot' ? `<button class="mp-choice mp-choice-small" type="button" data-mp="again">${f ? 'REJOUER' : 'PLAY AGAIN'}</button>` : ''}

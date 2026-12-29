@@ -70,7 +70,7 @@ import { AIRCRAFT } from '../data/aircraft.js';
 import {
   DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelPlayerFire,
   updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
-  DUEL_ALLIES, duelCallAlly, duelAllyState,
+  DUEL_ALLIES, duelCallAlly, duelAllyState, duelRounds,
 } from '../game/duel.js';
 import { loadMap25d } from '../game/map25d.js';
 import { getLevel } from '../data/levels.js';
@@ -5582,6 +5582,9 @@ function duelEnv() {
     drawMissiles: (c, list, enemy) => drawMissiles(c, list, enemy),
     drawPlane: (c, id, x, y, size, alpha, h) => drawAircraftCrisp(c, id, x, y, size, 0, alpha, h),
     allyCalled: (id, mine) => duelAllyCallout(id, mine),
+    roundOver: r => duelRoundOver(r),
+    roundStart: r => duelRoundStart(r),
+    resetSpot: spot => duelResetSpot(spot),
     allyDrop: () => SFX.airdropRelease?.(),
   };
 }
@@ -5765,16 +5768,66 @@ function duelFinish(result) {
   setTimeout(() => { if (_sessionId === sid) finishLevel(!!result.won); }, DUEL_END_MS);
 }
 
-function showDuelBanner(won) {
+// End of a round (not the last one): the score, then the next round
+// (game/duel.js startSet). The question on screen is put away.
+function duelRoundOver(r) {
+  G.answerLocked = true;
+  clearInterval(G.timerInterval);
+  G.timerInterval = null;
+  clearTimeout(_revealTimer);
+  _revealTimer = null;
+  stopShootingWindow();
+  _correctionWaiting = false;
+  clearQuestionUI();
+  $('game-pause-overlay')?.classList.remove('dimmed', 'correction-dimmed');
+  const fr = getLang() === 'fr';
+  const you = fr ? 'TOI' : 'YOU';
+  showDuelBanner(r.won, {
+    word: r.won ? (fr ? 'ROUND GAGNÉ' : 'ROUND WON') : (fr ? 'ROUND PERDU' : 'ROUND LOST'),
+    sub: `${you} ${r.me} - ${r.foe} ${r.foeName}`,
+    ms: DUEL.roundBreakMs - 300,
+  });
+  if (r.won) SFX.missionComplete?.(4); else SFX.gameOver?.();
+  updateDuelAlliesHud(true);
+  if (!G.animFrame) _queueFrame(_activeSessionId);
+}
+// The next round: full hearts, the plane back at its start place.
+function duelRoundStart(r) {
+  G.lives = DUEL.lives;
+  updateLivesHUD();
+  _playerDestroyed = false;
+  _invincible = 60;
+  G.airdropShieldUntil = 0;
+  G.particles = [];
+  const fr = getLang() === 'fr';
+  const last = r.n >= DUEL.roundsToWin * 2 - 1;
+  callout({ title: last ? (fr ? 'ROUND FINAL !' : 'FINAL ROUND!') : `ROUND ${r.n}`, priority: 3, now: true });
+  updateDuelAlliesHud(true);
+}
+// Back to the start place (the camera jumps there; the map and the clouds
+// jump with it).
+function duelResetSpot(spot) {
+  const ps = getPlayerSize();
+  const nx = spot.x - G.player.x / ps, ny = spot.y - G.player.y / ps;
+  const sx = -(nx - _freeCam.x) * ps, sy = -(ny - _freeCam.y) * ps;
+  _freeCam = { x: nx, y: ny };
+  shiftBackground(sx * FREE_MAP_PARALLAX, sy * FREE_MAP_PARALLAX);
+  shiftClouds(sx, sy, canvas.width, canvas.height);
+  setFreeHeading(spot.h);
+  _mapCoins = [];
+}
+
+function showDuelBanner(won, { word: w = '', sub: sb = '', ms = DUEL_END_MS + 200 } = {}) {
   const host = $('tutorial-countdown')?.parentElement;
   if (!host) return;
   clearAnswerCelebration();
   const fr = getLang() === 'fr';
-  const word = won ? (fr ? 'VICTOIRE' : 'VICTORY') : (fr ? 'DÉFAITE' : 'DEFEAT');
-  const sub = G.duelResult?.forfeit
+  const sc = G.duelResult?.rounds ? ` ${G.duelResult.rounds[0]} - ${G.duelResult.rounds[1]}` : '';
+  const word = w || (won ? (fr ? 'VICTOIRE' : 'VICTORY') : (fr ? 'DÉFAITE' : 'DEFEAT'));
+  const sub = sb || (G.duelResult?.forfeit
     ? (fr ? `${G.duelResult.foeName} A QUITTÉ` : `${G.duelResult.foeName} LEFT`)
-    : won ? (fr ? `${G.duelResult?.foeName || ''} EST TOMBÉ !` : `${G.duelResult?.foeName || ''} IS DOWN!`)
-      : (fr ? 'TU AS PERDU TES 3 CŒURS' : 'YOU LOST YOUR 3 HEARTS');
+    : won ? (fr ? `ROUNDS${sc} : TU GAGNES LE DUEL !` : `ROUNDS${sc}: YOU WIN THE DUEL!`)
+      : (fr ? `ROUNDS${sc} : ${G.duelResult?.foeName || ''} GAGNE` : `ROUNDS${sc}: ${G.duelResult?.foeName || ''} WINS`));
   const letters = [...word].map((ch, i) => `<span style="--i:${i}">${ch}</span>`).join('');
   const streaks = Array.from({ length: 8 }, (_, i) => `<i style="--s:${i}"></i>`).join('');
   const banner = document.createElement('div');
@@ -5787,7 +5840,7 @@ function showDuelBanner(won) {
       <div class="lsb-sub">${sub}</div>
     </div>`;
   host.appendChild(banner);
-  setTimeout(() => banner.remove(), DUEL_END_MS + 200);
+  setTimeout(() => banner.remove(), ms);
 }
 
 function startCoop() {
