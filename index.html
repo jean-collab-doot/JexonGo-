@@ -364,14 +364,14 @@
         <button id="btn-lobby-plane-buy" class="jx-plane-buy hidden" type="button"></button>
       </div>
 
-      <!-- MULTI mode (multiplayer.js): "Player 2" / the bot beside the player's plane. -->
+      <!-- DUEL mode (multiplayer.js): the opponent beside the player's plane. -->
       <div id="mp-lobby-p2" class="mp-lobby-p2" aria-hidden="true">
-        <span id="mp-p2-name" class="mp-tag">Joueur 2</span>
+        <span id="mp-p2-name" class="mp-tag">ADVERSAIRE</span>
         <img id="mp-p2-plane" src="/assets/hangar/f18.webp" alt="">
       </div>
       <button id="btn-play" class="jx-cta" type="button" data-i18n="jxPlay">JOUER</button>
-      <!-- Multiplayer (src/screens/multiplayer.js): bot or real player with a code. -->
-      <button id="btn-lobby-multi" class="jx-multi-btn" type="button" aria-label="Multijoueur"><span class="jx-multi-ico"><img class="jx-multi-t6" src="/assets/hangar/t6.webp" alt=""><img class="jx-multi-f18" src="/assets/hangar/f18.webp" alt=""></span><span id="jx-multi-label">MULTI</span></button>
+      <!-- DUEL (src/screens/multiplayer.js): against a bot or a real player with a code. -->
+      <button id="btn-lobby-multi" class="jx-multi-btn" type="button" aria-label="Duel"><span class="jx-multi-ico"><img class="jx-multi-t6" src="/assets/hangar/t6.webp" alt=""><img class="jx-multi-f18" src="/assets/hangar/f18.webp" alt=""></span><span id="jx-multi-label">DUEL</span></button>
       <div id="mp-sheet" class="mp-sheet hidden"></div>
       <!-- TOP 20 MONDIAL (src/screens/leaderboard.js): most EXP earned since the start. -->
       <button id="btn-lobby-top20" class="jx-multi-btn jx-top20-btn" type="button" aria-label="Top 20">
@@ -424,7 +424,6 @@
             <button class="jx-tab is-active" type="button" data-hangar-tab="planes" data-i18n="jxAircraftTab">AVIONS</button>
             <button class="jx-tab" type="button" data-hangar-tab="missiles" data-i18n="jxMissileTab">TIR DE MISSILE</button>
             <button class="jx-tab" type="button" data-hangar-tab="upgrades" data-i18n="jxUpgradeTab">AMÉLIORER</button>
-            <button class="jx-tab jx-tab-bot" type="button" data-hangar-tab="bot">BOT</button>
           </div>
           <div class="jx-panel-body"></div>
         </div>

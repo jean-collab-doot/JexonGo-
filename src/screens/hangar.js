@@ -8,7 +8,7 @@ import { t, getLang, numLocale, applyI18n } from '../i18n.js';
 import { POWER_INFO, powerIconImg } from '../game/missile-powers.js';
 import { MISSILE_TYPES, SHOOTING_PLANS, renderShotPlanMiniCard, startShopPreview, stopShopPreview, buyOrEquipPlan, buyOrEquipMissile } from './shop.js';
 import { coinIcon, coinPrice, uiIcon } from '../utils/icons.js';
-import { isMultiLobby, renderBotPanel, onHangarTabShown } from './multiplayer.js';
+import { onHangarTabShown } from './multiplayer.js';
 import { visibleSkins, ownsSkin, activeSkin, setActiveSkin, skinEventOpen, aircraftArt, hasNewSkin, markSkinsSeen } from '../data/skins.js';
 import {
   LIFE_UPGRADE_PRICES, SHOT_UPGRADE_PRICES, HOMING_UPGRADE_PRICES, XP_UPGRADE_PRICES, XP_BONUS_PERCENT, WEAPONS,
@@ -227,19 +227,14 @@ export function renderHangarPanels() {
     });
     const body = root.querySelector('.jx-panel-body');
     if (!body) continue;
-    // BOT tab: only in the lobby's MULTI mode (the tab is hidden otherwise).
-    if (_hangarTab === 'bot' && !isMultiLobby()) {
+    // (The MULTI BOT tab is gone: DUEL's bot gets a random plane.)
+    if (_hangarTab === 'bot') {
       _hangarTab = 'planes';
       root.querySelectorAll('[data-hangar-tab]').forEach(btn => {
         btn.classList.toggle('is-active', btn.dataset.hangarTab === _hangarTab);
       });
     }
-    if (_hangarTab === 'bot') {
-      // The full hangar screen has no BOT tab: it keeps showing AVIONS.
-      if (root.querySelector('[data-hangar-tab="bot"]')) renderBotPanel(body);
-      else renderPlanes(body);
-    }
-    else if (_hangarTab === 'missiles') renderMissilesTab(body);
+    if (_hangarTab === 'missiles') renderMissilesTab(body);
     else if (_hangarTab === 'upgrades') renderUpgradesTab(body);
     else renderPlanes(body);
   }

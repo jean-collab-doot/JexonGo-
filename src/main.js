@@ -23,7 +23,7 @@ import { initChest, showChest, setChestReturn } from './screens/chest.js';
 import { initGameover, showGameover } from './screens/gameover.js';
 import { initSettings, loadSettings } from './screens/settings.js';
 import { initBriefing, showBriefing } from './screens/briefing.js';
-import { initMultiplayer, enterMultiplayer, exitMultiplayer, isMultiLobby } from './screens/multiplayer.js';
+import { initMultiplayer, enterMultiplayer, exitMultiplayer, isMultiLobby, showDuelResult } from './screens/multiplayer.js';
 import { initLeaderboard, closeLeaderboard } from './screens/leaderboard.js';
 import { resetIntroBriefing } from './screens/intro-briefing.js';
 import { preloadShips } from './game/sprites.js';
@@ -338,6 +338,34 @@ const nav = {
       showEndlessResult(result, nav);
     });
   },
+  // DUEL (screens/multiplayer.js, game/duel.js): two planes face to face in
+  // free flight, each on the level it picked; then the result in the DUEL
+  // lobby. G.duelSession: { mode: 'bot' | 'online', role, myLevel, foe... }.
+  toDuel(levelNum) {
+    const session = G.duelSession;
+    if (!session) { nav.toMulti(); return; }
+    cleanup();
+    G.duelSession = session;   // (cleanup ends the last game, which clears it)
+    G.coopSession = null;
+    G.coopRetry = false;
+    G.practiceMode = false;
+    const levelBefore = G.currentLevel;
+    showScreen('s-game');
+    trackVirtualPage('/duel/game', { level: levelNum, mode: session.mode });
+    trackAnalytics('Game Started', { level: levelNum, mode: 'duel' });
+    SFX.stopMusic();
+    _cleanup = initGame(levelNum, () => {
+      cleanup();
+      G.currentLevel = levelBefore;   // the map keeps the player's real level
+      save('currentLevel', levelBefore);
+      const result = G.duelResult;
+      G.duelResult = null;
+      leaveCoopLink();   // an online duel closes its room
+      trackAnalytics('Game Finished', { level: levelNum, won: !!result?.won, mode: 'duel' });
+      nav.toMulti();
+      showDuelResult(result);
+    });
+  },
   toHangar(dir) {
     cleanup();
     renderHangar();
@@ -379,7 +407,7 @@ const nav = {
     trackVirtualPage('/briefing', { level: levelNum });
     SFX.playMusic('menu');
   },
-  // MULTI: the solo level map picks the co-op level (only unlocked levels).
+  // DUEL: the solo level map picks the player's own level (only unlocked levels).
   toMapPicker(onPick, onBack) {
     cleanup();
     setLevelMapPicker({ onPick, onBack });
@@ -388,9 +416,10 @@ const nav = {
     trackVirtualPage('/multiplayer/levels');
     SFX.playMusic('menu');
   },
-  // MULTI: the same lobby screen, in multiplayer mode (multiplayer.js).
+  // DUEL: the same lobby screen, in duel mode (multiplayer.js).
   toMulti() {
     cleanup();
+    leaveCoopLink();   // an online duel left with QUITTER closes its room
     renderMenu();
     showScreen('s-menu');
     trackVirtualPage('/multiplayer');
@@ -1112,6 +1141,16 @@ if (import.meta.env?.DEV && new URLSearchParams(location.search).get('coop') ===
   setTimeout(() => {
     G.coopSession = { mode: 'bot', partnerName: 'BOT', partnerAircraft: G.botUpgrades?.aircraft || 't6' };
     nav.toGame(G.currentLevel || 1);
+  }, 800);
+}
+
+// Local test only: http://localhost:5173/?duel=bot starts a DUEL against a
+// bot on the current level (same as DUEL -> AGAINST A BOT).
+if (import.meta.env?.DEV && new URLSearchParams(location.search).get('duel') === 'bot') {
+  setTimeout(() => {
+    const level = Number(new URLSearchParams(location.search).get('lvl')) || G.currentLevel || 1;
+    G.duelSession = { mode: 'bot', role: 'host', myLevel: level, foeName: 'BOT', foeAircraft: 'f16', foeLevel: level };
+    nav.toDuel(level);
   }, 800);
 }
 

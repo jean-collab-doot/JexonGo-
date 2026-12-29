@@ -637,7 +637,7 @@ function _updateLobbyHud() {
 export const MULTI_UNLOCK_LEVEL = 3;
 export const TOP20_UNLOCK_LEVEL = 5;
 const FEATURE_LOCKS = [
-  { id: 'btn-lobby-multi', level: MULTI_UNLOCK_LEVEL, reason: 'multi', fr: 'Le multijoueur se débloque au niveau', en: 'Multiplayer unlocks at level' },
+  { id: 'btn-lobby-multi', level: MULTI_UNLOCK_LEVEL, reason: 'multi', fr: 'Le DUEL se débloque au niveau', en: 'DUEL unlocks at level' },
   { id: 'btn-lobby-top20', level: TOP20_UNLOCK_LEVEL, reason: 'top20', fr: 'Le TOP 20 se débloque au niveau', en: 'The TOP 20 unlocks at level' },
   { id: 'btn-lobby-grades', level: 0, reason: 'grades', fr: '', en: '' },
   { id: 'btn-lobby-endless', level: 0, reason: 'endless', fr: '', en: '' },

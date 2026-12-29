@@ -1722,12 +1722,6 @@ html:not(.touch-phone):not(.touch-tablet):not(.touch-mobile) #s-levelmap #levelm
   #s-menu.is-multi .jx-plane-wrap { left: 42%; top: 58%; }
   #s-menu.is-multi .mp-lobby-p2 { left: 64%; top: 36%; }
 }
-/* BOT tab of the HANGAR sheet: only in MULTI mode. */
-#lobby-sheet .jx-tab-bot { display: none; }
-#s-menu.is-multi #lobby-sheet .jx-tab-bot { display: block; }
-/* Four tabs in MULTI mode: the yellow highlight is a quarter wide. */
-#s-menu.is-multi #lobby-sheet .jx-tabs::before { width: calc((100% - 22px) / 4); }
-#s-menu.is-multi #lobby-sheet .jx-tabs:has(.jx-tab:nth-child(4).is-active)::before { transform: translateX(calc(300% + 12px)); }
 /* BOT tab (UPGRADE-style): ability glyph and the EXP coin in the buy button. */
 .upg-icon-ability { font-size: 26px; color: #ffd84d; display: grid; place-items: center; }
 .upg-exp-mini { width: 18px; height: 18px; vertical-align: middle; image-rendering: pixelated; }

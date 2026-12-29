@@ -61,12 +61,16 @@ import {
 } from '../game/aircraft-draw.js';
 import {
   FREE_QUESTION_SPEED, FREE_MAP_PARALLAX, FREE_ENEMY_MULT, FREE_SPAWN_MULT, bossChase, freeHeading, freeTurn, freeShift, freeVelocity, freeLag,
-  resetFree, steerFree, cameraFree, flyOnlyFree, shiftAll, escortAngle, setEscortAngle, toScreen, toFrame,
+  resetFree, setFreeHeading, steerFree, cameraFree, flyOnlyFree, shiftAll, escortAngle, setEscortAngle, toScreen, toFrame,
   withFrame, onScreen, spawnAround, spawnAhead, moveLoot, placeFreeEnemies, updateFreeEnemies,
   freeCanFire, noseOf, freeTarget, leadAngle, drawEdgeArrow, baseSpeed, angDiff, dirOf,
   crossCourse, drawEdgeMarker, edgeDist,
 } from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
+import {
+  DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelPlayerFire,
+  updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal,
+} from '../game/duel.js';
 import { loadMap25d } from '../game/map25d.js';
 import { getLevel } from '../data/levels.js';
 import { SFX as SOUND } from '../audio/sound.js';
@@ -188,7 +192,7 @@ let _lastTurboHudSecond = -1;
 let _skillPausedAt = 0;
 
 function aircraftSkill() {
-  const id = AIRCRAFT[G.activeAircraft]?.ability?.skill;
+  const id = planeAbility()?.skill;
   return id && AIRCRAFT_SKILLS[id] ? { id, ...AIRCRAFT_SKILLS[id] } : null;
 }
 
@@ -279,7 +283,7 @@ function activateAircraftTurbo() {
 
 // B-2 NUCLEAR BOMB: dropped automatically on every Nth correct answer.
 function maybeLaunchB2Nuke() {
-  const every = AIRCRAFT[G.activeAircraft]?.ability?.nukeEveryCorrect;
+  const every = planeAbility()?.nukeEveryCorrect;
   if (!every || isTutorialActive() || !G.correctAnswers || G.correctAnswers % every !== 0) return;
   launchNuke({ spareBosses: true });
 }
@@ -370,7 +374,7 @@ function updateTurncoatRam(e) {
 }
 
 function maybeTurnEnemies() {
-  const every = AIRCRAFT[G.activeAircraft]?.ability?.turncoatEveryCorrect;
+  const every = planeAbility()?.turncoatEveryCorrect;
   if (!every || isTutorialActive() || !G.correctAnswers || G.correctAnswers % every !== 0) return;
   const candidates = G.enemies
     .filter(e => e.active && !e.turncoat && e.type !== 'boss' && e.type !== 'soldier' && !e.holdEntry
@@ -502,7 +506,7 @@ const PC21_REGEN_INTERVAL_MS = 18000;
 let _nextRegenAt = 0;
 
 function updateAircraftRegen(now = performance.now()) {
-  if (!AIRCRAFT[G.activeAircraft]?.ability?.regen) return;
+  if (!planeAbility()?.regen) return;
   if (isTutorialActive() || (G.practiceMode && !G.practiceHearts) || _godMode) return;
   if (G.lives <= 0 || G.lives >= _maxLives) { _nextRegenAt = now + PC21_REGEN_INTERVAL_MS; return; }
   if (now < _nextRegenAt) return;
@@ -1745,6 +1749,8 @@ function stopShootingWindow() {
 
 function advanceAfterCorrectAnswer(sid) {
   if (_sessionId !== sid) return;
+  // DUEL: the next question comes when the other pilot has answered too.
+  if (_duel) { stopShootingWindow(); duelQuestionDone(); return; }
   // Tutorial aiming lessons: keep firing until the marked plane is down.
   if (aimLessonHolds()) {
     _shootingWindowUntil = performance.now() + 1500;
@@ -1826,7 +1832,7 @@ const JS_RADIUS    = 72;     // max joystick drag radius (px on screen)
 
 function _moveSpeed() {
   const turboSpeed = aircraftTurboActive() ? SR71_TURBO_SPEED_MULT : 1;
-  return (isTouchMobile() ? 4.4 : MOVE_SPEED) * (AIRCRAFT[G.activeAircraft]?.ability?.moveSpeed || 1) * turboSpeed
+  return (isTouchMobile() ? 4.4 : MOVE_SPEED) * (planeAbility()?.moveSpeed || 1) * turboSpeed
     * _moveSensitivity * boostMult();
 }
 
@@ -1837,6 +1843,9 @@ function _moveSpeed() {
 // of the screen. Chosen with the lobby's LIBRE / DROIT button (and in the
 // new-player intro); co-op always flies straight (shared screen positions).
 let _free = false;          // this game is flown freely
+// DUEL (lobby DUEL button, game/duel.js): two planes face to face in free
+// flight, in a red dotted circle; no enemy, 3 hearts, only hits cost one.
+let _duel = false;
 // Free flight: where the screen's top-left corner is in the world, in player
 // sizes (the same on a phone and a computer). Co-op sends the plane's world
 // place with it, so the teammate shows at the right place on each screen.
@@ -1899,7 +1908,8 @@ function freeSteer(input) {
 // One frame of free flight: steer, move the camera, move the world.
 function freeFlightStep() {
   const busy = _cutsceneActive || _playerDestroyed || _fuelCrash || _correctionWaiting;
-  freeSteer(_spectating && _coop?.seen && !_cutsceneActive ? steerToward(_coop.x, _coop.y) : busy ? 0 : freeInput());
+  freeSteer(_spectating && _coop?.seen && !_cutsceneActive ? steerToward(_coop.x, _coop.y) : busy ? 0
+    : _duel ? duelSteer(freeInput()) : freeInput());   // DUEL: back into the red circle
   if (_cutsceneActive) flyOnlyFree(_frameStep);
   else {
     const rest = freeRest();
@@ -2005,6 +2015,7 @@ function withTrail(owner, draw) {
 const MARK = {
   box: '#ffb13b', item: '#ff5fa2', can: '#5ee87a', crate: '#b98cff',
   c17: '#ffe14d', a400m: '#e8c07a', tanker: '#4cc9ff', mate: '#7dd3fc', boss: '#ff3b6b', soldier: '#ff7a3d', an225: '#ff4040',
+  foe: '#ff2a2a',
 };
 const METERS_PER_PLANE = 15;
 function drawFreeArrows(now) {
@@ -2028,6 +2039,9 @@ function drawFreeArrows(now) {
   if (_coop && _coop.seen && !_coop.left) {
     mark({ x: _coop.x, y: _coop.y }, MARK.mate, (c, x, y, s) => drawAircraftCrisp(c, _coop.aircraft, x, y, s * 1.15, 0, 1, _coop.h || 0));
   }
+  // DUEL: the other plane, never lost.
+  const foe = _duel ? duelFoeMarker() : null;
+  if (foe) mark({ x: foe.x, y: foe.y }, MARK.foe, (c, x, y, s) => drawAircraftCrisp(c, foe.aircraft, x, y, s * 1.15, 0, 1, foe.h || 0));
   if (fuelOn() && tankerOnScreen()) {
     const t = tankerCenter();
     mark(toScreen(t.x, t.y, p.x, p.y, _tkH), MARK.tanker, (c, x, y, s) => drawTankerIcon(c, x, y, s, now));
@@ -3215,7 +3229,7 @@ function aimPadRelease(e) {
 }
 
 function _turnRate() {
-  return AIRCRAFT[G.activeAircraft]?.ability?.turnRate || 1;
+  return planeAbility()?.turnRate || 1;
 }
 
 function normaliseKey(k) {
@@ -4059,6 +4073,7 @@ function frame(ts = 0) {
   // Readability (game/readability.js): the world a little darker and less
   // colourful, so the planes and shots drawn next stand out.
   drawWorldDim(ctx, canvas.width, canvas.height);
+  if (_duel) drawDuelArena(ctx, ts || performance.now());   // DUEL: the red dotted circle
 
   if (_cutsceneActive) {
     if (_bossDialogueActive) {
@@ -4094,6 +4109,8 @@ function frame(ts = 0) {
       const plane = countdownPlanePosition(ts || performance.now());
       if (_free) drawAircraftCrisp(ctx, G.activeAircraft, plane.x, plane.y, getPlayerSize(), _shipFrame, 1, freeHeading());
       else drawAircraftSprite(ctx, G.activeAircraft, plane.x, plane.y, _shipFrame, 1, 0);
+      // DUEL: the other plane flies in too (the countdown).
+      if (_duel) { updateDuel(_frameStep / (isTouchMobile() ? 60 : 102), frameMs); drawDuel(ctx, ts || performance.now()); }
     }
     drawWeatherLayer(_frameStep, null);
     if (shaking) ctx.restore();
@@ -4120,7 +4137,7 @@ function frame(ts = 0) {
   // The first boss shot's grace: no new enemies.
   // Tutorial flying lesson: no enemy plane yet.
   // The C-17 in front of the player: it has the sky for itself.
-  const spawnPaused = bossFirstShotGraceActive || introNoEnemies() || c17OnScreen() || mysteryNoSpawn();   // lightning: 5 s with no enemy
+  const spawnPaused = _duel || bossFirstShotGraceActive || introNoEnemies() || c17OnScreen() || mysteryNoSpawn();   // lightning: 5 s with no enemy
   if (!spawnPaused) {
     spawnTimer -= _frameStep;
     // Keep planes coming one after another: an empty sky brings the next wave
@@ -4788,6 +4805,13 @@ function frame(ts = 0) {
   if (_mysteryOn) { const menv = mysteryEnv(); updateMystery(_frameStep, menv); drawMystery(ctx, menv); }
   withTrail('air', () => updateAndDrawAirSupport(ts || performance.now()));
   withTrail(_coop || 'coop', () => updateAndDrawCoop(ts || performance.now()));
+  // DUEL: the other plane, the missiles, the hits (game/duel.js). A mystery
+  // box opens when the plane flies into it (no missile is fired at it).
+  if (_duel) {
+    if (!_playerDestroyed && _mysteryOn) hitMysteryBox({ x: G.player.x, y: G.player.y }, mysteryRoll);
+    updateDuel(_frameStep / (isTouchMobile() ? 60 : 102), frameMs);
+    withTrail('duel', () => drawDuel(ctx, ts || performance.now()));
+  }
 
   // Escort planes of the wingmen shot types (game/wingmen.js): they fly in
   // from both sides once the countdown is over (the loop starts again when
@@ -4839,7 +4863,7 @@ function frame(ts = 0) {
       ctx.restore();
     }
     // 3 s immunity after an answer: a soft golden ring, fading at the end.
-    const immuneLeft = _answerImmuneUntil - (ts || performance.now());
+    const immuneLeft = _duel ? 0 : _answerImmuneUntil - (ts || performance.now());   // DUEL: no answer immunity
     if (immuneLeft > 0) {
       const fade = Math.min(1, immuneLeft / 800);
       const pulse = 0.5 + 0.5 * Math.sin(tick * 0.2);
@@ -5047,16 +5071,22 @@ function nearestEnemy() {
   return best;
 }
 
+// The plane's own ability (data/aircraft.js). DUEL: "the base of the base",
+// no ability whatever plane was chosen (game/duel.js).
+function planeAbility() {
+  return _duel ? {} : (AIRCRAFT[G.activeAircraft]?.ability || {});
+}
+
 function activeShootingPlan() {
-  // The shot type equipped on the plane flown (bought per plane).
-  const id = equippedShotPlan(G.activeAircraft);
+  // The shot type equipped on the plane flown (bought per plane); DUEL: the base one.
+  const id = _duel ? 'default' : equippedShotPlan(G.activeAircraft);
   return SHOOTING_PLANS.find(plan => plan.id === id)
     || SHOOTING_PLANS.find(plan => plan.id === 'default')
     || SHOOTING_PLANS[0];
 }
 
 function activeAircraftAbility() {
-  return AIRCRAFT[G.activeAircraft]?.ability || {};
+  return planeAbility();
 }
 
 function sourceForShot(shot) {
@@ -5154,6 +5184,7 @@ function targetPointForShot(source, shot) {
 }
 
 function firePlayerShootingPlan() {
+  if (_duel) return duelPlayerFire();   // DUEL: one missile at the other plane
   if (_fuelCrash || _tk.attached >= 0) return false;   // engine stopped / on the tanker: no shots
   if (mysteryAimItem()) return false;   // blowtorch / laser item: no missile
   const plan = activeShootingPlan();
@@ -5479,6 +5510,122 @@ function ensureCoopHandlers() {
   });
 }
 
+// ── DUEL (game/duel.js) ─────────────────────────────────────────────────────
+// What the duel needs from the game: where the plane is in the world, how to
+// draw, the hits, the next question, the end.
+function startDuelGame() {
+  const session = G.duelSession;
+  if (!session || !canvas || !G.player) return;
+  const spot = duelStartSpot(session);
+  setFreeHeading(spot.h);
+  const ps = getPlayerSize();
+  _freeCam = { x: spot.x - G.player.x / ps, y: spot.y - G.player.y / ps };
+  preloadCoopSprites(session.foeAircraft || 't6');
+  startDuel(session, duelEnv());
+  if (session.mode === 'online') G.coopLinkOpen = true;   // main.js leaveCoopLink closes the room
+}
+
+function duelEnv() {
+  return {
+    sid: () => _sessionId,
+    me: () => freeWorldOf(G.player.x, G.player.y),
+    heading: () => freeHeading(),
+    playing: () => !_cutsceneActive && !_levelEnding && !_playerDestroyed,
+    answering: () => isQuestionAwaitingAnswer() || _correctionWaiting,
+    step: () => _frameStep,
+    screenOf: (x, y) => freeScreenOf(x, y),
+    planeSize: () => getPlayerSize(),
+    width: () => canvas.width,
+    height: () => canvas.height,
+    mobile: () => isTouchMobile(),
+    nextQuestion: () => nextQuestion(),
+    sound: () => SFX.missile('missile'),
+    spark: p => spawnHitSpark(G.particles, p.x, p.y),
+    boom: (p, big) => {
+      spawnMissileExplosion(G.particles, p.x, p.y, 'default', big ? 30 : 16);
+      SFX.explode?.();
+      shakeFrames = Math.max(shakeFrames, big ? 12 : 5);
+    },
+    jammed: () => mysteryJamActive(),
+    flares: () => mysteryFlaresActive(),
+    blockHit: () => mysteryShieldBlock(G.player.x, G.player.y, getPlayerSize()),
+    onHit: hp => duelOnHit(hp),
+    foeHit: () => trackMission('duel_hits', 1),
+    notice: text => showTutorialNotice(text, true, 2600),
+    finish: result => duelFinish(result),
+    drawMissiles: (c, list, enemy) => drawMissiles(c, list, enemy),
+    drawPlane: (c, id, x, y, size, alpha, h) => drawAircraftCrisp(c, id, x, y, size, 0, alpha, h),
+  };
+}
+
+// A missile of the other plane hit ours: one heart less.
+function duelOnHit(hp) {
+  G.lives = hp;
+  updateLivesHUD();
+  _invincible = Math.ceil(DUEL.hitImmuneMs / 16.7);   // the plane blinks
+  shakeFrames = Math.max(shakeFrames, 14);
+  spawnMissileExplosion(G.particles, G.player.x, G.player.y, 'default', hp > 0 ? 16 : 30);
+  SFX.explode?.();
+  if (hp <= 0) _playerDestroyed = true;
+}
+
+// Coins after a right answer: 2 of them somewhere in the red circle.
+function duelCoins() {
+  for (let i = 0; i < 2; i++) {
+    const w = duelArenaSpot();
+    const p = freeScreenOf(w.x, w.y);
+    const before = _mapCoins.length;
+    spawnMapCoin(canvas.width, p.y, p.x, 1);
+    if (_mapCoins.length > before) Object.assign(_mapCoins[_mapCoins.length - 1], { x: p.x, y: p.y });
+  }
+}
+
+// The end: VICTOIRE / DÉFAITE, then the result in the DUEL lobby (main.js).
+const DUEL_END_MS = 2800;
+function duelFinish(result) {
+  G.duelResult = { ...result, level: G.currentLevel };
+  G.answerLocked = true;
+  clearInterval(G.timerInterval);
+  G.timerInterval = null;
+  clearTimeout(_revealTimer);
+  _revealTimer = null;
+  stopShootingWindow();
+  _correctionWaiting = false;
+  clearQuestionUI();
+  $('game-pause-overlay')?.classList.remove('dimmed', 'correction-dimmed');
+  $('timer-bar-wrap')?.classList.add('timer-finished');
+  showDuelBanner(result.won);
+  if (result.won) SFX.missionComplete?.(8); else SFX.gameOver?.();
+  if (!G.animFrame) _queueFrame(_activeSessionId);
+  const sid = _sessionId;
+  setTimeout(() => { if (_sessionId === sid) finishLevel(!!result.won); }, DUEL_END_MS);
+}
+
+function showDuelBanner(won) {
+  const host = $('tutorial-countdown')?.parentElement;
+  if (!host) return;
+  clearAnswerCelebration();
+  const fr = getLang() === 'fr';
+  const word = won ? (fr ? 'VICTOIRE' : 'VICTORY') : (fr ? 'DÉFAITE' : 'DEFEAT');
+  const sub = G.duelResult?.forfeit
+    ? (fr ? `${G.duelResult.foeName} A QUITTÉ` : `${G.duelResult.foeName} LEFT`)
+    : won ? (fr ? `${G.duelResult?.foeName || ''} EST TOMBÉ !` : `${G.duelResult?.foeName || ''} IS DOWN!`)
+      : (fr ? 'TU AS PERDU TES 3 CŒURS' : 'YOU LOST YOUR 3 HEARTS');
+  const letters = [...word].map((ch, i) => `<span style="--i:${i}">${ch}</span>`).join('');
+  const streaks = Array.from({ length: 8 }, (_, i) => `<i style="--s:${i}"></i>`).join('');
+  const banner = document.createElement('div');
+  banner.className = `level-start-banner streak-banner mission-complete-banner duel-end-banner ${won ? 'is-win' : 'is-loss'}`;
+  banner.setAttribute('aria-hidden', 'true');
+  banner.innerHTML = `
+    <div class="lsb-streaks">${streaks}</div>
+    <div class="lsb-stack">
+      <div class="lsb-word lsb-word-long" style="--n:${word.length}">${letters}</div>
+      <div class="lsb-sub">${sub}</div>
+    </div>`;
+  host.appendChild(banner);
+  setTimeout(() => banner.remove(), DUEL_END_MS + 200);
+}
+
 function startCoop() {
   const session = G.coopSession;
   if (!session || G.practiceMode || !canvas || !G.player) { _coop = null; return; }
@@ -5555,7 +5702,7 @@ function updateCoopBotAbility(now) {
 function coopMaybeNuke() {
   const every = coopBotAbility()?.nukeEveryCorrect;
   if (!every || !G.correctAnswers || G.correctAnswers % every !== 0) return;
-  const own = AIRCRAFT[G.activeAircraft]?.ability?.nukeEveryCorrect;
+  const own = planeAbility()?.nukeEveryCorrect;
   if (own && G.correctAnswers % own === 0) return;
   launchNuke({ spareBosses: true });
 }
@@ -6164,7 +6311,7 @@ function mysteryEnv() {
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
     enemySize: getEnemyDrawSize,
     roll: mysteryRoll, crateTarget: airdropTarget, openCrate: openAirdrop,
-    addLife: () => { G.lives = Math.min(_maxLives, (G.lives || 0) + 1); updateLivesHUD(); SFX.bonusHeart?.(); },
+    addLife: () => { G.lives = _duel ? duelHeal() : Math.min(_maxLives, (G.lives || 0) + 1); updateLivesHUD(); SFX.bonusHeart?.(); },
     nuke: () => launchNuke(),
     onActivate: (key, ally) => {
       // online co-op: an item of the whole screen reaches the teammate too
@@ -6175,6 +6322,7 @@ function mysteryEnv() {
 const mysteryFlaresActive = () => _mysteryOn && mysteryItemActive('flares') && !answeringQuestion() && !_correctionWaiting;
 function mysteryRoll() {
   return rollItem({
+    only: _duel ? DUEL_ITEMS : null,   // DUEL: shield, flares, jamming, heart
     livesFull: (G.lives || 0) >= _maxLives || _godMode || (G.practiceMode && !G.practiceHearts),
     nukeBusy: _nukeMissileAnim > 0 || _nukeAnim > 0,
   });
@@ -6201,6 +6349,7 @@ function forceMysteryBox() {
 }
 // Free flight: a new box appears off the screen, most often ahead.
 function freeLootSpot() {
+  if (_duel) { const w = duelArenaSpot(); return freeScreenOf(w.x, w.y); }   // inside the red circle
   return _free ? spawnAround(canvas.width, canvas.height, G.player.x, G.player.y, mysteryBoxSize() * 1.5, 0.9) : null;
 }
 // The size of a map coin (32 / 48: whole pixel steps of the 32 px picture).
@@ -6819,9 +6968,9 @@ function updatePowerCharge() {
 }
 function showPowerHud() {
   const id = G.activeMissileType;
-  const owned = POWER_MISSILES.includes(id) && !AIRCRAFT[G.activeAircraft]?.ability?.weapon;
+  const owned = POWER_MISSILES.includes(id) && !planeAbility()?.weapon;
   let el = document.getElementById('hud-power');
-  const on = owned && !_endless && powerReady(id);
+  const on = owned && !_endless && !_duel && powerReady(id);
   if (on && !el) {
     const row = hudUnder();
     if (row) {
@@ -6928,6 +7077,7 @@ function nextQuestion() {
   _transitioning = true;
   G.answerLocked = false;
   const _nqSid = _sessionId; // capture session at start of transition
+  if (_duel) duelQuestionShown();   // the bot starts thinking too
 
   // Remove any pending skip listener
   if (_skipHandler) {
@@ -7156,7 +7306,7 @@ function startTimer(resetTime = true) {
   const adjustedBaseTime = isTutorialActive()
     ? Math.max(9, baseTime + 4)
     : G.practiceMode ? baseTime : baseTime + getOnboardingTimerBonus()
-      + (AIRCRAFT[G.activeAircraft]?.ability?.extraAnswerTime || 0)
+      + (planeAbility()?.extraAnswerTime || 0)
       + (coopBotAbility()?.extraAnswerTime || 0);
   const typedBonus = G.question?.typed ? TYPED_QUESTION_EXTRA_S : 0;
   if (resetTime) {
@@ -7604,7 +7754,7 @@ function handleAnswer(choice, btn) {
     if (_endless) endlessOnCorrect();
     // Coins are earned only by answering correctly. A missed, timed-out, or
     // incorrect question never releases a collectible coin.
-    releaseCorrectAnswerCoins();
+    if (_duel) duelCoins(); else releaseCorrectAnswerCoins();
     const startsGuidedBreak = _guidedRun && G.questionsAnswered + 1 === GUIDED_FREE_QUESTIONS && !_guidedBreakDone;
     if (G.correctAnswers > 0 && G.correctAnswers % 5 === 0 && !lastQuestion && !startsGuidedBreak) showAnswerCelebration();
     if (!lastQuestion) {
@@ -7633,6 +7783,7 @@ function handleAnswer(choice, btn) {
     trackMission('correct_answers', 1);
     trackMission('max_streak', G.streak);
     if (_coop) trackMission('coop_correct', 1);
+    if (_duel) trackMission('duel_correct', 1);
     if (G.practiceMode) {
       trackMission('practice_correct', 1);
       trackMission('practice_streak', G.streak);
@@ -7649,7 +7800,7 @@ function handleAnswer(choice, btn) {
     comboAfterMistake({ seconds: answerSeconds(), questionXp: calcSpeedXP(G.timeLeft, _timerTotal) });
     // Wrong answer breaks the SR-71 run — reset all cube progress
     revealCorrectAnswer(choice);
-    if (!G.practiceMode && !_endless && G.currentLevel <= 30) {
+    if (!G.practiceMode && !_endless && !_duel && G.currentLevel <= 30) {
       G.sr71WrongAnswers = (G.sr71WrongAnswers || 0) + 1;
       G.sr71CleanLevels  = [];
       save('sr71WrongAnswers', G.sr71WrongAnswers);
@@ -7672,6 +7823,7 @@ function handleAnswer(choice, btn) {
     // question 5: the break starts at once.
     if (gameQuestionsDone()) endLevel(true);
     else if (guidedBreakDue()) startGuidedBreak();
+    else if (_duel) duelQuestionDone();   // DUEL: the missile waits for FEU! (game/duel.js)
     else _revealTimer = setTimeout(() => advanceAfterCorrectAnswer(sid), GOOD_ANSWER_SHOOTING_WINDOW_MS);
   }
 
@@ -8140,6 +8292,9 @@ function loseLife({ resumeDelayMs = 900, fromEnemyHit = false } = {}) {
   // A wrong answer is charged once CONTINUE is pressed: the equation is over,
   // so a shield paused by it counts again.
   if (!fromEnemyHit) syncAbilityPause(false);
+  // DUEL: a wrong answer (or no answer) costs no heart, it only fires no
+  // missile; only the other plane's missiles take hearts (game/duel.js).
+  if (_duel) { if (!fromEnemyHit) duelQuestionDone(); return; }
   if (_guidedRun) {
     if (_levelEnding) return;
     // questionsAnswered already counts this question: > 3 = questions 4-6.
@@ -8312,6 +8467,16 @@ function endlessOnCorrect() {
 // ── LEVEL END ────────────────────────────────────────────────────────────────
 function finishLevel(won) {
   if (_coop?.mode === 'online' && !_coop.left) wsSend({ type: 'coop_done', won: !!won });
+  // DUEL: the coins picked up are kept (won or lost), + the winner's bonus;
+  // no EXP, no level progress. main.js shows the result in the DUEL lobby.
+  if (_duel && G.duelResult) {
+    const coins = Math.max(0, G.airdropSessionCoins || 0) + (G.duelResult.bonusCoins || 0);
+    G.duelResult.coins = coins;
+    G.coins = clampCoins((G.coins || 0) + coins);
+    save('coins', G.coins);
+    if (G.duelResult.won) trackMission('duel_wins', 1);
+    if (G.duelResult.won && G.duelResult.real) trackMission('duel_real_wins', 1);
+  }
   // Beginner practice won (last question or T key): main.js shows the Google
   // sign-in invitation to guests.
   G.beginnerPracticeDone = !!(won && _guidedRun);
@@ -8350,7 +8515,7 @@ function finishLevel(won) {
       save('xp', G.xp);
       save('totalXpEarned', G.totalXpEarned);
     }
-  } else if (won || _endless) {
+  } else if ((won || _endless) && !_duel) {
     // Coins picked up during play + the shot coins (steps of hits).
     // + the nuke rewards (systems/nuke-reward.js).
     const nuke = comboOn() ? nukeRewardTotal() : { xp: 0, coins: 0 };
@@ -8386,7 +8551,7 @@ function finishLevel(won) {
   G.answerLocked  = true;
   if (ctx) { ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = 1; }
   recordGuestGamePlayed();
-  if (won) {
+  if (won && !_duel) {
     trackMission('levels_won', 1);
     if (G.coopSession) trackMission('coop_wins', 1);
     if (G.coopSession?.mode === 'online') trackMission('coop_real_wins', 1);
@@ -8408,7 +8573,7 @@ function updateGameCurrencyHUD() {
 // Real games only: no EXP in practice, the beginner practice, the mistake
 // review or the tutorial.
 function comboOn() {
-  return (!G.practiceMode || _guidedReal) && !isTutorialActive();
+  return (!G.practiceMode || _guidedReal) && !isTutorialActive() && !_duel;   // DUEL: no EXP
 }
 
 // A shot of any of the player's weapons (own shots, airdrop weapons and air
@@ -8434,6 +8599,7 @@ function practiceFullFuel() {
   return G.practiceFullFuel;
 }
 function fuelModeOn() {
+  if (_duel) return false;   // DUEL: no fuel, no tanker
   if (_guidedRun) return _guidedReal;
   return (!G.practiceMode || !practiceFullFuel()) && !G.mistakesReview && !isTutorialActive();
 }
@@ -9453,7 +9619,9 @@ function drawSpeedLines(ctx, cw, ch) {
 
 export function initGame(levelNum, onComplete) {
   _sessionId++;
-  const airdropSelected = rollAirdropForLevel({ practice: G.practiceMode, tutorial: !!G.tutorialMode && !G.practiceMode });
+  stopDuel();
+  _duel = !!G.duelSession && !G.practiceMode;
+  const airdropSelected = !_duel && rollAirdropForLevel({ practice: G.practiceMode, tutorial: !!G.tutorialMode && !G.practiceMode });
   _activeSessionId = _sessionId;
   _gamePausedFromQuit = false;
   G.pausedGameResume = null;
@@ -9550,6 +9718,7 @@ export function initGame(levelNum, onComplete) {
   _speedLines = [];
   trackMission('games_played', 1);
   if (G.coopSession) trackMission('coop_games', 1);
+  if (_duel) trackMission('duel_games', 1);
   if (G.practiceMode) trackMission('practice_games', 1);
   const snap = G.continueState;
   G.continueState = null;
@@ -9635,6 +9804,11 @@ export function initGame(levelNum, onComplete) {
     levelCfg = { ...levelCfg, spawnRate: lvl1.spawnRate, maxEnemies: lvl1.maxEnemies,
       enemySpeedMult: lvl1.enemySpeedMult, enemyFireRateMult: lvl1.enemyFireRateMult };
   }
+  // DUEL: no end to the questions, no boss, normal weather, no enemy plane.
+  if (_duel) {
+    levelCfg = { ...levelCfg, questionCount: 1e9, isBossLevel: false, weather: WEATHER_TYPES.CLOUDY, maxEnemies: 0, bossCompanionMax: 0 };
+    G.lives = DUEL.lives;
+  }
   _maxLives = G.lives;
   _lastHudLives = null;
   if (snap) {
@@ -9698,7 +9872,7 @@ export function initGame(levelNum, onComplete) {
     enemies: () => G.enemies,
     planeSize: getPlayerSize,
     streak: () => G.streak || 0,
-    powersOff: () => !!_endless || !!AIRCRAFT[G.activeAircraft]?.ability?.weapon,
+    powersOff: () => !!_endless || _duel || !!planeAbility()?.weapon,
     sound: kind => ({ fire: SFX.powerFire, ice: SFX.powerIce, ray: SFX.powerRay, nuke: SFX.powerNuke })[kind]?.call(SFX),
     // A power's hit on a plane or a boss (normal rewards when it goes down).
     damage: (e, d, fx) => {
@@ -9738,9 +9912,16 @@ export function initGame(levelNum, onComplete) {
     $('hud-level').textContent = getLang() === 'fr' ? 'MODE INFINI' : 'ENDLESS';
     showEndlessHud({ correct: 0, errors: 0, wave: 1, gentle: gentleFx() });
   } else hideEndlessHud();
+  if (_duel) {
+    baseMaxEnemies = 0; maxEnemies = 0;
+    G.lives = DUEL.lives;
+    _maxLives = DUEL.lives;
+    updateLivesHUD();
+    $('hud-level').textContent = `DUEL · ${getLang() === 'fr' ? 'NIV.' : 'LV'} ${levelNum}`;
+  }
 
   loadControlSensitivity();
-  _free = _freeWanted;   // co-op too (each player's LIBRE / DROIT choice)
+  _free = _freeWanted || _duel;   // co-op too (each player's LIBRE / DROIT choice); DUEL: always free flight
   _freeCam = { x: 0, y: 0 };
   resetFree(_free);
   setBackgroundFree(_free);
@@ -9871,13 +10052,14 @@ export function initGame(levelNum, onComplete) {
       initWeatherFx(levelCfg.weather, canvas.width, canvas.height);
       initAirdrop(airdropSelected, canvas.width, canvas.height);
       setupMystery();
-      setupC17(!!levelCfg?.isBossLevel);
-      setupAn225(!!levelCfg?.isBossLevel);
+      setupC17(!!levelCfg?.isBossLevel || _duel);
+      setupAn225(!!levelCfg?.isBossLevel || _duel);
       if (airdropSelected) preloadSprite('ship-b2').catch(() => {});
       _qboxH = $('question-box').offsetHeight || 180;
       placePlayer();
       _planeWaitingOffscreen = true;   // flies in with the countdown
       startCoop();   // MULTI teammate (bot or real player), if any
+      if (_duel) startDuelGame();   // DUEL: the other plane, the arena
       // The canvas has its final dimensions here. Creating map coins earlier
       // can place them outside the visible playfield on a fresh game launch.
       resetMapCoins();
@@ -10059,13 +10241,13 @@ export function initGame(levelNum, onComplete) {
         drawCountdownSafeFrame();
         _lastFrameTs = 0;
         showStartCountdown(() => {
-          if ([10, 20, 30, 40, 50].includes(levelNum)) startA330BossIntro(nextQuestion);
+          if (!_duel && [10, 20, 30, 40, 50].includes(levelNum)) startA330BossIntro(nextQuestion);
           else nextQuestion();
         });
       };
       const startLevelFlow = startLevelFlowNow;
       const afterLoading = () => {
-      if (shouldForceIntroBriefingBeforeFirstRound() || shouldShowIntroBriefing(levelNum)) {
+      if (!_duel && (shouldForceIntroBriefingBeforeFirstRound() || shouldShowIntroBriefing(levelNum))) {
         _cutsceneActive = true;
         _stopGameLoop();
         drawCountdownSafeFrame();
@@ -10082,7 +10264,7 @@ export function initGame(levelNum, onComplete) {
       // once it has gone; nothing moves underneath meanwhile.
       // The level's music starts once loading is over (from the beginning,
       // for a new or replayed level).
-      const startMusic = () => SFX.playMusic([10, 20, 30, 40, 50].includes(levelNum) ? 'dialogue' : 'game', { restart: true });
+      const startMusic = () => SFX.playMusic(!_duel && [10, 20, 30, 40, 50].includes(levelNum) ? 'dialogue' : 'game', { restart: true });
       const startPlay = () => {
         _levelLoading = false;
         startMusic();
@@ -10120,9 +10302,12 @@ export function initGame(levelNum, onComplete) {
     SFX.engineStop();
     SFX.airdropPlaneStop();
     stopCoop();
+    stopDuel();
     // Kept for RETRY: the teammate comes back (full hearts) in the new run.
     G.lastCoopSession = G.coopSession || null;
     G.coopSession = null;
+    if (G.duelSession) G.lastDuelSession = G.duelSession;
+    G.duelSession = null;
     _countdownPlaneAnim = null;
     _planeWaitingOffscreen = false;
     clearControlHints();

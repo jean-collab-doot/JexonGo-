@@ -106,12 +106,14 @@ export const itemName = (key, fr) => {
 
 // One item, with the chances of the plan (an extra life when the hearts are
 // full, or a nuke while one is flying, is drawn again).
-export function rollItem({ livesFull = false, nukeBusy = false } = {}) {
-  if (S?.forceItem) return S.forceItem;
+// only: the items allowed (DUEL, game/duel.js DUEL_ITEMS), or all of them.
+export function rollItem({ livesFull = false, nukeBusy = false, only = null } = {}) {
+  if (S?.forceItem && (!only || only.includes(S.forceItem))) return S.forceItem;
+  const keys = only ? ITEM_KEYS.filter(k => only.includes(k)) : ITEM_KEYS;
   for (let i = 0; i < 20; i++) {
-    const total = ITEM_KEYS.reduce((s, k) => s + ITEMS[k].w, 0);
+    const total = keys.reduce((s, k) => s + ITEMS[k].w, 0);
     let r = Math.random() * total, key = 'shield';
-    for (const k of ITEM_KEYS) { if (r < ITEMS[k].w) { key = k; break; } r -= ITEMS[k].w; }
+    for (const k of keys) { if (r < ITEMS[k].w) { key = k; break; } r -= ITEMS[k].w; }
     if (key === 'life' && livesFull) continue;
     if (key === 'bomb' && nukeBusy) continue;
     return key;

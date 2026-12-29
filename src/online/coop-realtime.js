@@ -25,7 +25,9 @@ const JOIN_MAX_MS = 90000;
 // A teammate who leaves the room (phone locked, other app) has this long to
 // come back before "… left the game".
 const PARTNER_GRACE_MS = 12000;
-const RELAYED = new Set(['coop_state', 'coop_shot', 'coop_done', 'coop_revive', 'coop_item']);
+const RELAYED = new Set(['coop_state', 'coop_shot', 'coop_done', 'coop_revive', 'coop_item',
+  // DUEL (game/duel.js): planes, missiles, hits, questions, the end.
+  'duel_state', 'duel_shot', 'duel_hit', 'duel_done', 'duel_round', 'duel_over']);
 // Both teammates must run the same version of the game (an old cached copy
 // does not send hearts / spectator state, so the other screen shows them wrong).
 /* global __BUILD_ID__ */
@@ -72,6 +74,10 @@ function _hearts(value) {
   return Math.max(1, Math.min(9, Number(value) | 0 || 3));
 }
 
+function _level(value) {
+  return Math.max(1, Math.min(50, Number(value) || 1));
+}
+
 function _aircraft(value) {
   return String(value || 't6').replace(/[^a-z0-9]/gi, '').slice(0, 12) || 't6';
 }
@@ -106,16 +112,10 @@ function _onMessage(msg) {
       _emit('coop_version', { name });
       return;
     }
-    // Both players must have unlocked the host's level (as server.js did).
-    const joinerMax = Math.max(1, Number(msg.maxLevel) || 1);
-    if (_host.level > joinerMax) {
-      _post({ type: 'locked', to: msg.from, level: _host.level, hostName: _host.name });
-      _emit('coop_join_refused', { name, level: _host.level, maxLevel: joinerMax });
-      return;
-    }
+    // DUEL: each pilot plays their own level (no level lock any more).
     _partnerId = msg.from;
     _post({ type: 'accept', to: msg.from, level: _host.level, hostName: _host.name, hostAircraft: _host.aircraft, hostHearts: _host.hearts, build: BUILD });
-    _emit('coop_start', { level: _host.level, partnerName: name, partnerAircraft: _aircraft(msg.aircraft), partnerHearts: _hearts(msg.hearts) });
+    _emit('coop_start', { level: _host.level, partnerLevel: _level(msg.level), partnerName: name, partnerAircraft: _aircraft(msg.aircraft), partnerHearts: _hearts(msg.hearts) });
     return;
   }
 
@@ -256,8 +256,9 @@ async function _join(msg) {
   }
   if (!_channel) return;                          // cancelled meanwhile
   const session = _session;
+  const myLevel = _level(msg.level || msg.maxLevel);
   const request = { type: 'join', name: publicPilotName(msg.name, 20), aircraft: _aircraft(msg.aircraft), maxLevel: Number(msg.maxLevel) || 1,
-    hearts: _hearts(msg.hearts), build: BUILD };
+    level: myLevel, hearts: _hearts(msg.hearts), build: BUILD };
   const start = Date.now();
   let hostSeen = false;
   const answer = await new Promise(resolve => {
@@ -286,7 +287,8 @@ async function _join(msg) {
   if (answer?.type === 'accept') {
     _partnerId = answer.from;
     _emit('coop_start', {
-      level: Math.max(1, Math.min(50, Number(answer.level) || 1)),
+      level: myLevel,                          // DUEL: the guest plays the level it picked
+      partnerLevel: _level(answer.level),
       partnerName: publicPilotName(answer.hostName, 20),
       partnerAircraft: _aircraft(answer.hostAircraft),
       partnerHearts: _hearts(answer.hostHearts),

@@ -72,6 +72,8 @@ const PERSIST_KEYS = [
   'acquiredAircraft', 'unlockedBadges', 'totalCorrectAnswers', 'bestAnswerStreak',
   'flawlessLevels', 'comboAcePermanent', 'secretAircraftUnlocked', 'ownedShootingPlans',
   'activeShootingPlan', 'ownedMissileTypes', 'activeMissileType', 'botUpgrades', 'hasSeenBriefing',
+  // DUEL: duels won against a real player (game/duel.js, the DUEL podium).
+  'duelWins',
 ];
 
 let _pushTimer = null;
@@ -161,6 +163,7 @@ export function mergeSaveSnapshots(local, remote) {
   out.totalXpEarned = Math.max(local.totalXpEarned || 0, remote.totalXpEarned || 0);
   out.lifetimeXpEarned = Math.max(local.lifetimeXpEarned || 0, remote.lifetimeXpEarned || 0);
   out.multiXpEarned = Math.max(local.multiXpEarned || 0, remote.multiXpEarned || 0);
+  out.duelWins      = Math.max(Number(local.duelWins) || 0, Number(remote.duelWins) || 0);
   out.coins         = clampCoins(Math.max(local.coins || 0, remote.coins || 0));
   out.highestLevel  = Math.max(local.highestLevel || 0, remote.highestLevel || 0);
   out.chestsWithoutEpic = Math.max(local.chestsWithoutEpic || 0, remote.chestsWithoutEpic || 0);

@@ -19,7 +19,7 @@ const GOOGLE_G = `<svg viewBox="0 0 48 48" aria-hidden="true">
 // reason 'daily': a player without an account tapped the daily reward.
 // reason 'signin': the SE CONNECTER button of the RÉGLAGE drawer.
 const REASON_SUB = {
-  multi: ['Connecte-toi pour jouer en multijoueur!', 'Sign in to play multiplayer!'],
+  multi: ['Connecte-toi pour jouer en DUEL!', 'Sign in to play DUEL!'],
   top20: ['Connecte-toi pour voir le TOP 20!', 'Sign in to see the TOP 20!'],
   daily: ['Connecte-toi pour récupérer ta récompense!', 'Sign in to claim your reward!'],
   skin: ['Connecte-toi pour obtenir ton skin Halloween 2026!', 'Sign in to get your Halloween 2026 skin!'],
@@ -61,8 +61,8 @@ export function showConnectPrompt({ onGoogle, onEmail, onLater, onLegal, reason 
   const fr = getLang() === 'fr';
   // What an account gives: everything else is open to every player.
   const perks = fr
-    ? [['gear', 'Configure ton profil : ton pays, ton niveau scolaire et tes calculs'], ['swords', 'Le multijoueur'], ['crown', 'Ton nom dans le TOP 20'], ['save', 'Ta progression, tes pièces et tes avions sauvegardés'], ['phone', 'Joue sur tous tes appareils'], ['upgrade', 'Tes grades et leurs récompenses'], ['bolt', 'Le Mode Infini et son classement'], ['star', 'Envoie ton avis sur le jeu']]
-    : [['gear', 'Set up your profile: your country, your school year and your calculations'], ['swords', 'Multiplayer'], ['crown', 'Your name in the TOP 20'], ['save', 'Your progress, coins and planes saved'], ['phone', 'Play on all your devices'], ['upgrade', 'Your grades and their rewards'], ['bolt', 'Endless mode and its leaderboard'], ['star', 'Send your feedback about the game']];
+    ? [['gear', 'Configure ton profil : ton pays, ton niveau scolaire et tes calculs'], ['swords', 'Le mode DUEL'], ['crown', 'Ton nom dans le TOP 20'], ['save', 'Ta progression, tes pièces et tes avions sauvegardés'], ['phone', 'Joue sur tous tes appareils'], ['upgrade', 'Tes grades et leurs récompenses'], ['bolt', 'Le Mode Infini et son classement'], ['star', 'Envoie ton avis sur le jeu']]
+    : [['gear', 'Set up your profile: your country, your school year and your calculations'], ['swords', 'DUEL mode'], ['crown', 'Your name in the TOP 20'], ['save', 'Your progress, coins and planes saved'], ['phone', 'Play on all your devices'], ['upgrade', 'Your grades and their rewards'], ['bolt', 'Endless mode and its leaderboard'], ['star', 'Send your feedback about the game']];
   const overlay = document.createElement('div');
   overlay.id = 'connect-prompt';
   overlay.className = 'cp';

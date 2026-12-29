@@ -1,47 +1,33 @@
-// MULTI screen (MULTI button in the hangar / lobby): CO-OP. The player's
-// plane ("YOU") and a second plane ("Player 2") on the hangar background, and
-// a big "Multi" button that opens the choices:
-//   - WITH A BOT: an allied plane joins you in your current level;
-//   - WITH A REAL PLAYER: CREATE a game (the server gives a 6-character code to
-//     share) or JOIN one by typing a friend's code (5 to 7 letters / digits).
-//     Both then play the host's level together: each sees the other's plane
-//     and each one's shots help destroy the other's enemies (game.js, "CO-OP
-//     TEAMMATE").
+// DUEL screen (DUEL button of the lobby; it used to be MULTI, co-op).
+// The player's plane ("TOI") and the opponent ("ADVERSAIRE") on the hangar
+// background, and JOUER opens the choices:
+//   - AGAINST A BOT: a bot of the player's level, with a random plane;
+//   - AGAINST A REAL PLAYER: CREATE a duel (a 6-character code to share) or
+//     JOIN one by typing a friend's code (5 to 7 letters / digits).
+// Each pilot picks their own level on the level map (the questions of that
+// level). The duel itself: game/duel.js (rules) and screens/game.js.
 import { SFX } from '../audio/sound.js';
 import { G, startingLives } from '../state.js';
 import { getLang, numLocale } from '../i18n.js';
-// Co-op runs over Supabase Realtime (no game server to host).
-import { coopConnect as wsConnect, coopSend as wsSend, coopOn as wsOn, coopDisconnect as wsDisconnect } from '../online/coop-realtime.js';
+// The duel runs over Supabase Realtime (no game server to host), the same
+// rooms and codes as the old co-op.
+import { coopConnect as wsConnect, coopSend as wsSend, coopOn as wsOn, coopDisconnect as wsDisconnect, coopRole } from '../online/coop-realtime.js';
 import { highestUnlockedLevel } from '../systems/progression.js';
 import { TOTAL_LEVELS } from '../data/levels.js';
 import { publicPilotName } from '../utils/pilot-name.js';
-import { AIRCRAFT, AIRCRAFT_ORDER } from '../data/aircraft.js';
-import { save } from '../utils/storage.js';
-import { paintPlaneInfoFisheye } from './plane-info-fisheye.js';
-import { coinIcon, coinPrice, uiIcon } from '../utils/icons.js';
-import { TYPE_LABELS } from './hangar.js';
-
-// Bot UPGRADE costs (coins) to reach each level.
-const BOT_FIRE_MAX = 5;
-const BOT_HP_MIN = 3;
-const BOT_HP_MAX = 6;
-const BOT_FIRE_COST = { 2: 300, 3: 600, 4: 1000, 5: 1500 };
-const BOT_HP_COST = { 4: 400, 5: 800, 6: 1200 };
-const COIN_IMG = '/assets/fx/Caisse/JexonGo_Coin_frame_01.png';
-const XP_IMG = '/assets/fx/Caisse/JexonGo_EXP_frame_01.png';
-// Bot planes are bought with EXP like the hangar's, but cheaper.
-const BOT_PLANE_PRICE = 0.5;
-const botPlanePrice = id => Math.ceil((AIRCRAFT[id]?.xpCost || 0) * BOT_PLANE_PRICE);
-let _botView = null;           // plane shown in TON BOT (may not be bought yet)
+import { AIRCRAFT } from '../data/aircraft.js';
+import { coinPrice } from '../utils/icons.js';
+import { DUEL, duelWins } from '../game/duel.js';
 
 const CODE_MIN = 5;
 const CODE_MAX = 7;
 
 let _nav = null;
-let _waiting = false;          // waiting for a teammate (created or joining)
+let _waiting = false;          // waiting for the opponent (created or joining)
 let _handlersReady = false;
-let _hostLevel = 1;            // level chosen for the game we create
+let _hostLevel = 1;            // level chosen for the duel we create
 let _hostCode = '';            // its code (shown while waiting)
+let _joinLevel = 1;            // level chosen by the player who joins
 
 // Highest level this player has unlocked (the same rule as the level map).
 function maxUnlockedLevel() {
@@ -51,20 +37,21 @@ function maxUnlockedLevel() {
 
 const $ = id => document.getElementById(id);
 const fr = () => getLang() === 'fr';
+const foeTag = () => (fr() ? 'ADVERSAIRE' : 'OPPONENT');
 
 export function initMultiplayer(nav) {
   _nav = nav;
 }
 
-// MULTI mode is the lobby itself (#s-menu.is-multi): same hangar, top bar,
-// arrows, minutes tab and HANGAR sheet, plus "Player 2" beside the player's
-// plane. JOUER opens the multiplayer choices; the MULTI button reads SOLO.
+// DUEL mode is the lobby itself (#s-menu.is-multi): same hangar, top bar,
+// arrows, minutes tab and HANGAR sheet, plus the opponent beside the
+// player's plane. JOUER opens the duel choices; the DUEL button reads SOLO.
 export function isMultiLobby() {
   return !!$('s-menu')?.classList.contains('is-multi');
 }
 
-// Player 2 always matches the size of the player's own lobby plane (its width
-// varies per device and per aircraft), so the formation reads as two equals.
+// The opponent always matches the size of the player's own lobby plane (its
+// width varies per device and per aircraft), so the two read as equals.
 let _sizeObserver = null;
 function syncPartnerSize() {
   const own = $('menu-selected-plane');
@@ -81,13 +68,12 @@ export function enterMultiplayer() {
     _sizeObserver.observe($('menu-selected-plane'));
   }
   requestAnimationFrame(syncPartnerSize);
-  setPartner(fr() ? 'Joueur 2' : 'Player 2', 'f18');
+  setPartner(foeTag(), 'f18');
   const youTag = $('mp-you-name');
   if (youTag) youTag.textContent = fr() ? 'TOI' : 'YOU';
   const label = $('jx-multi-label');
   if (label) label.textContent = 'SOLO';
   hideSheet();
-  document.querySelector('#lobby-sheet [data-hangar-tab="bot"]')?.click();
 }
 
 export function exitMultiplayer() {
@@ -96,14 +82,15 @@ export function exitMultiplayer() {
   hideSheet();
   $('s-menu')?.classList.remove('is-multi');
   const label = $('jx-multi-label');
-  if (label) label.textContent = 'MULTI';
-  const botTab = document.querySelector('#lobby-sheet [data-hangar-tab="bot"]');
-  if (botTab?.classList.contains('is-active')) document.querySelector('#lobby-sheet [data-hangar-tab="planes"]')?.click();
+  if (label) label.textContent = 'DUEL';
 }
 
 export function openMultiChoices() {
   showChoices();
 }
+
+// Kept for hangar.js (it calls it after each tab render).
+export function onHangarTabShown() {}
 
 function setPartner(name, aircraft, locked = false) {
   const tag = $('mp-p2-name');
@@ -128,227 +115,62 @@ function openSheet(html, { closable = true } = {}) {
   return sheet;
 }
 
-// Step 1: bot teammate or real teammate.
+// Step 1: a bot or a real player.
 function showChoices() {
   const f = fr();
+  const wins = duelWins();
   const sheet = openSheet(`
-    <div class="mp-title">${f ? 'MULTIJOUEUR' : 'MULTIPLAYER'}</div>
-    <div class="mp-sub">${f ? 'Joue en équipe dans la même partie!' : 'Play as a team in the same game!'}</div>
+    <div class="mp-title">DUEL</div>
+    <div class="mp-sub">${f
+      ? `Face à face en pilotage libre. ${DUEL.lives} cœurs chacun : une bonne réponse = un missile!`
+      : `Face to face in free flight. ${DUEL.lives} hearts each: a right answer = a missile!`}</div>
     <button class="mp-choice" type="button" data-mp="bot">
-      <span class="mp-ico"><img src="/assets/hangar/${botUpgrades().aircraft}.webp" alt=""><i class="mp-ico-tag">BOT</i></span>
-      <span><b>${f ? 'AVEC UN BOT' : 'WITH A BOT'}</b><small>${f ? 'Un avion allié vole et tire avec toi' : 'An allied plane flies and shoots with you'}</small></span>
+      <span class="mp-ico"><img src="/assets/hangar/t6.webp" alt=""><i class="mp-ico-tag">BOT</i></span>
+      <span><b>${f ? 'CONTRE UN BOT' : 'AGAINST A BOT'}</b><small>${f ? 'Un bot de ton niveau' : 'A bot of your level'}</small></span>
     </button>
     <button class="mp-choice" type="button" data-mp="real">
       <span class="mp-ico mp-ico-duo"><img src="/assets/hangar/t6.webp" alt=""><img src="/assets/hangar/f18.webp" alt=""></span>
-      <span><b>${f ? 'AVEC UN VRAI JOUEUR' : 'WITH A REAL PLAYER'}</b><small>${f ? 'Ton ami te rejoint avec un code' : 'Your friend joins with a code'}</small></span>
+      <span><b>${f ? 'CONTRE UN VRAI JOUEUR' : 'AGAINST A REAL PLAYER'}</b><small>${f ? 'Ton ami te rejoint avec un code' : 'Your friend joins with a code'}</small></span>
     </button>
+    <div class="mp-build">${f ? `Duels gagnés : ${wins.toLocaleString(numLocale())}` : `Duels won: ${wins.toLocaleString(numLocale())}`}</div>
     <button class="mp-cancel" type="button">${f ? 'Annuler' : 'Cancel'}</button>`);
   sheet.querySelector('[data-mp="bot"]').onclick = () => showLevelPicker(startWithBot, showChoices);
   sheet.querySelector('[data-mp="real"]').onclick = showRealPlayer;
   sheet.querySelector('.mp-cancel').onclick = hideSheet;
 }
 
-function botUpgrades() {
-  const up = G.botUpgrades || (G.botUpgrades = { aircraft: 't6', planes: ['t6'], fire: 1, hp: BOT_HP_MIN });
-  if (!Array.isArray(up.planes)) up.planes = ['t6'];
-  if (!up.planes.includes('t6')) up.planes.unshift('t6');
-  if (!up.planes.includes(up.aircraft)) up.aircraft = 't6';
-  return up;
-}
-
-// Every plane the bot can fly (the secret F-117 is not for sale).
-function botPlaneList() {
-  return Object.keys(AIRCRAFT).filter(id => !AIRCRAFT[id].secret);
-}
-
-function refreshCoinsHud() {
-  const coins = $('menu-hud-coins');
-  if (coins) coins.textContent = (G.coins || 0).toLocaleString(numLocale());
-  const xp = $('menu-hud-xp');
-  if (xp) xp.textContent = (G.xp || 0).toLocaleString(numLocale());
-}
-
-// BOT tab of the lobby HANGAR sheet (MULTI mode), laid out like the UPGRADE
-// tab: radar screen with ◀︎ ▶︎ to browse the bot's planes (bought with EXP,
-// cheaper than the hangar), EQUIP / BUY button, then one bar + row for the
-// plane's ability, the bot's LIVES and its FIRE POWER (coins). While it is
-// open, "Player 2" on the hangar floor shows the bot's plane.
-const HEART_IMG = '/assets/fx/Iteam/heart-full.png';
-const SHOT_DEMO_ICON = '<span class="upg-shot-demo" aria-hidden="true"><i class="upg-shot-missile"></i><i class="upg-shot-plane"></i></span>';
-const BOT_FIRE_TEXT = {
-  fr: ['1 missile', '1 missile, tir +20 %', '2 missiles, tir +20 %', '2 missiles, tir +35 %', '3 missiles, tir +40 %'],
-  en: ['1 missile', '1 missile, +20% fire rate', '2 missiles, +20% fire rate', '2 missiles, +35% fire rate', '3 missiles, +40% fire rate'],
-};
-
-export function renderBotPanel(body) {
-  const f = fr();
-  const lang = f ? 'fr' : 'en';
-  const up = botUpgrades();
-  const planes = botPlaneList();
-  if (!planes.includes(_botView)) _botView = up.aircraft;
-  const id = _botView;
-  const plane = AIRCRAFT[id];
-  const owned = up.planes.includes(id);
-  const equipped = up.aircraft === id;
-  const price = botPlanePrice(id);
-  const ability = plane?.ability;
-  const coins = G.coins || 0;
-  const tier = Math.max(1, Math.ceil(((AIRCRAFT_ORDER.indexOf(id) + 1) / AIRCRAFT_ORDER.length) * 5));
-  const typeLabel = TYPE_LABELS[plane.type]?.[lang] || (plane.type || '').toUpperCase();
-  const pips = (level, max) =>
-    `<span class="upg-pips">${Array.from({ length: max }, (_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</span>`;
-  const coinPriceOf = amount => coinPrice(amount.toLocaleString(numLocale()));
-  const levelRow = (kind, icon, name, desc, level, max, cost) => {
-    const maxed = cost === undefined;
-    return `
-      <div class="pi-ability upg-row">
-        <span class="pi-ability-icon upg-icon upg-icon-${kind}">${icon}</span>
-        <div class="upg-copy">
-          <strong>${name}</strong>
-          <p>${desc}</p>
-          ${pips(level, max)}
-        </div>
-        <button class="upg-buy ${maxed ? 'is-max' : ''}" type="button" data-buy="${kind}" ${!maxed && coins >= cost ? '' : 'disabled'}>
-          ${maxed ? 'MAX' : coinPriceOf(cost)}
-        </button>
-      </div>`;
-  };
-
-  let actionLabel, actionDisabled = false;
-  if (equipped)   { actionLabel = f ? 'BOT ÉQUIPÉ' : 'BOT EQUIPPED'; actionDisabled = true; }
-  else if (owned) actionLabel = f ? 'ÉQUIPER LE BOT' : 'EQUIP THE BOT';
-  else {
-    actionLabel = `${f ? 'ACHETER' : 'BUY'} · ${price.toLocaleString(numLocale())} <img class="upg-exp-mini" src="${XP_IMG}" alt="EXP">`;
-    actionDisabled = (G.xp || 0) < price;
-  }
-  const nextFire = BOT_FIRE_TEXT[lang][Math.min(up.fire, BOT_FIRE_MAX - 1)];
-
-  body.className = 'jx-panel-body upg-body';
-  body.innerHTML = `
-    <div class="pi-card upg-card">
-      <div class="pi-head">
-        <h2 class="pi-title">BOT</h2>
-      </div>
-      <div class="upg-left">
-      <div class="pi-stars" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<span class="${i < tier ? 'on' : ''}">${uiIcon('star')}</span>`).join('')}</div>
-      <div class="pi-stage">
-        <button class="pi-arrow pi-arrow-left" type="button" data-cycle="-1" aria-label="${f ? 'Avion précédent' : 'Previous plane'}">&#9664;&#65038;</button>
-        <div class="pi-screen">
-          <canvas class="pi-img" data-bot-canvas role="img" aria-label="${plane.name}"></canvas>
-          <div class="pi-scanlines" aria-hidden="true"></div>
-          <span class="pi-corner pi-corner-tl">${typeLabel}</span>
-          <span class="pi-corner pi-corner-bl"><img class="upg-heart-mini" src="${HEART_IMG}" alt=""> ${up.hp} · ${uiIcon('plus')} ${up.fire}</span>
-          <span class="pi-corner pi-corner-br">BOT</span>
-        </div>
-        <button class="pi-arrow pi-arrow-right" type="button" data-cycle="1" aria-label="${f ? 'Avion suivant' : 'Next plane'}">&#9654;&#65038;</button>
-      </div>
-      <h3 class="pi-bar pi-name">${plane.name}</h3>
-      ${owned ? '' : `<p class="pi-text upg-locked">${f
-        ? `Prix du hangar : ${(plane.xpCost || 0).toLocaleString(numLocale())} EXP. Le bot volera en ${AIRCRAFT[up.aircraft]?.name || up.aircraft} en attendant.`
-        : `Hangar price: ${(plane.xpCost || 0).toLocaleString(numLocale())} XP. The bot flies the ${AIRCRAFT[up.aircraft]?.name || up.aircraft} meanwhile.`}</p>`}
-      <div class="pi-actions">
-        <button class="pi-btn ${equipped ? 'is-equipped' : ''}" type="button" data-bot-action ${actionDisabled ? 'disabled' : ''}>${actionLabel}</button>
-      </div>
-      </div>
-      <div class="upg-scroll">
-        <h4 class="pi-bar">${f ? 'CAPACITÉ' : 'ABILITY'}</h4>
-        <div class="pi-ability upg-row">
-          <span class="pi-ability-icon upg-icon upg-icon-ability">${uiIcon(ability?.icon || 'plane')}</span>
-          <div class="upg-copy">
-            <strong>${ability?.name?.[lang] || ''}</strong>
-            <p>${ability?.description?.[lang] || ''}</p>
-          </div>
-        </div>
-        <h4 class="pi-bar">${f ? 'VIES DU BOT' : 'BOT LIVES'}</h4>
-        ${levelRow('hp', `<img class="upg-heart" src="${HEART_IMG}" alt="">`,
-          f ? `+1 VIE (${up.hp - BOT_HP_MIN}/${BOT_HP_MAX - BOT_HP_MIN})` : `+1 LIFE (${up.hp - BOT_HP_MIN}/${BOT_HP_MAX - BOT_HP_MIN})`,
-          f ? `Le bot a ${up.hp} cœurs. 3 bonnes réponses lui rendent toutes ses vies.`
-            : `The bot has ${up.hp} hearts. 3 correct answers refill them all.`,
-          up.hp - BOT_HP_MIN, BOT_HP_MAX - BOT_HP_MIN, BOT_HP_COST[up.hp + 1])}
-        <h4 class="pi-bar">${f ? 'PUISSANCE DE FEU' : 'FIRE POWER'}</h4>
-        ${levelRow('fire', SHOT_DEMO_ICON,
-          f ? `PUISSANCE (${up.fire - 1}/${BOT_FIRE_MAX - 1})` : `POWER (${up.fire - 1}/${BOT_FIRE_MAX - 1})`,
-          up.fire < BOT_FIRE_MAX
-            ? (f ? `Prochain niveau : ${nextFire}.` : `Next level: ${nextFire}.`)
-            : BOT_FIRE_TEXT[lang][BOT_FIRE_MAX - 1] + '.',
-          up.fire - 1, BOT_FIRE_MAX - 1, BOT_FIRE_COST[up.fire + 1])}
-      </div>
-    </div>`;
-
-  const canvas = body.querySelector('[data-bot-canvas]');
-  if (canvas) paintPlaneInfoFisheye(canvas, `/assets/hangar/${id}.webp`, !owned);
-
-  const rerender = () => renderBotPanel(body);
-  body.querySelectorAll('[data-cycle]').forEach(btn => {
-    btn.onclick = () => {
-      const i = planes.indexOf(_botView);
-      _botView = planes[(i + Number(btn.dataset.cycle) + planes.length) % planes.length];
-      rerender();
-    };
-  });
-  body.querySelectorAll('[data-buy]').forEach(btn => {
-    btn.onclick = () => {
-      const key = btn.dataset.buy;
-      const next = up[key] + 1;
-      const cost = (key === 'fire' ? BOT_FIRE_COST : BOT_HP_COST)[next];
-      if (cost === undefined) return;
-      if ((G.coins || 0) < cost) { SFX.noMoney(); return; }
-      SFX.buy();
-      G.coins -= cost;
-      up[key] = next;
-      save('coins', G.coins);
-      save('botUpgrades', up);
-      refreshCoinsHud();
-      rerender();
-    };
-  });
-  body.querySelector('[data-bot-action]')?.addEventListener('click', () => {
-    if (!up.planes.includes(id)) {
-      if ((G.xp || 0) < price) { SFX.noMoney(); return; }
-      SFX.buy();
-      G.xp -= price;
-      up.planes.push(id);
-      save('xp', G.xp);
-    }
-    up.aircraft = id;
-    save('botUpgrades', up);
-    refreshCoinsHud();
-    rerender();
-  });
-  setPartner('BOT', id, !owned);
-}
-
-// Called by hangar.js after each tab render: "Player 2" goes back to the
-// generic teammate when another tab is shown.
-export function onHangarTabShown(tab) {
-  if (tab !== 'bot' && isMultiLobby()) setPartner(fr() ? 'Joueur 2' : 'Player 2', 'f18');
+// The bot flies a random plane (no BOT tab any more: everything is the base
+// of the base in a duel anyway).
+function randomBotPlane() {
+  const ids = Object.keys(AIRCRAFT).filter(id => !AIRCRAFT[id].secret);
+  return ids[Math.floor(Math.random() * ids.length)] || 't6';
 }
 
 function startWithBot(level) {
   hideSheet();
-  const up = botUpgrades();
-  G.coopSession = {
-    mode: 'bot', partnerName: 'BOT', partnerAircraft: up.aircraft,
-    fireLevel: up.fire, maxHp: up.hp,
+  const aircraft = randomBotPlane();
+  G.duelSession = {
+    mode: 'bot', role: 'host', myLevel: level,
+    foeName: 'BOT', foeAircraft: aircraft, foeLevel: level,
   };
-  _nav.toGame(level);
+  _nav.toDuel(level);
 }
 
 // Pick the level on the solo level map (same worlds, same unlocked levels).
-// Back returns to the MULTI lobby with the given sheet reopened.
+// Back returns to the DUEL lobby with the given sheet reopened.
 function showLevelPicker(onPick, onBack) {
   hideSheet();
   _nav.toMapPicker(onPick, () => { _nav.toMulti(); onBack?.(); });
 }
 
-// Step 2: create a game (get a code) or join with a code.
+// Step 2: create a duel (get a code) or join with a code.
 function showRealPlayer() {
   const f = fr();
   const sheet = openSheet(`
     <div class="mp-title">${f ? 'VRAI JOUEUR' : 'REAL PLAYER'}</div>
     <button class="mp-choice" type="button" data-mp="host">
       <span class="mp-ico mp-ico-plus" aria-hidden="true"></span>
-      <span><b>${f ? 'CRÉER UNE PARTIE' : 'CREATE A GAME'}</b><small>${f ? 'Tu reçois un code à donner à ton ami' : 'You get a code to give your friend'}</small></span>
+      <span><b>${f ? 'CRÉER UN DUEL' : 'CREATE A DUEL'}</b><small>${f ? 'Tu reçois un code à donner à ton ami' : 'You get a code to give your friend'}</small></span>
     </button>
     <div class="mp-join">
       <label for="mp-code">${f ? 'REJOINDRE AVEC UN CODE' : 'JOIN WITH A CODE'}</label>
@@ -357,7 +179,7 @@ function showRealPlayer() {
           spellcheck="false" maxlength="${CODE_MAX}" placeholder="4KNDJW">
         <button class="mp-go" type="button" disabled>${f ? 'REJOINDRE' : 'JOIN'}</button>
       </div>
-      <small class="mp-hint">${f ? `Code de ${CODE_MIN} à ${CODE_MAX} caractères` : `${CODE_MIN} to ${CODE_MAX} characters`}</small>
+      <small class="mp-hint">${f ? `Code de ${CODE_MIN} à ${CODE_MAX} caractères, puis choisis ton niveau` : `${CODE_MIN} to ${CODE_MAX} characters, then pick your level`}</small>
     </div>
     <button class="mp-cancel" type="button">${f ? '← Retour' : '← Back'}</button>`);
   const input = sheet.querySelector('#mp-code');
@@ -367,7 +189,12 @@ function showRealPlayer() {
     input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_MAX);
     go.disabled = !valid();
   });
-  const join = () => { if (valid()) joinGame(input.value); };
+  // Each pilot plays their own level: the one who joins picks it now.
+  const join = () => {
+    if (!valid()) return;
+    const code = input.value;
+    showLevelPicker(level => joinGame(code, level), showRealPlayer);
+  };
   go.onclick = join;
   input.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
   sheet.querySelector('[data-mp="host"]').onclick = () => showLevelPicker(createGame, showRealPlayer);
@@ -384,17 +211,17 @@ function coopStatusText(step, info = {}) {
     case 'connecting': return f ? 'Connexion au réseau…' : 'Connecting…';
     case 'connected': return f ? 'Connecté ✓' : 'Connected ✓';
     case 'searching': return f
-      ? `Connecté ✓ · partie pas encore trouvée (${info.seconds} s)`
-      : `Connected ✓ · game not found yet (${info.seconds}s)`;
+      ? `Connecté ✓ · duel pas encore trouvé (${info.seconds} s)`
+      : `Connected ✓ · duel not found yet (${info.seconds}s)`;
     case 'host_seen': return f
-      ? `Partie trouvée ✓ · en attente de la réponse de ton ami (${info.seconds} s)`
-      : `Game found ✓ · waiting for your friend to answer (${info.seconds}s)`;
+      ? `Duel trouvé ✓ · en attente de la réponse de ton ami (${info.seconds} s)`
+      : `Duel found ✓ · waiting for your friend to answer (${info.seconds}s)`;
     case 'join_request': return f ? `${info.name} essaie de te rejoindre…` : `${info.name} is trying to join…`;
     default: return '';
   }
 }
 
-function showWaiting(title, text, code = '', note = '') {
+function showWaiting(title, text, code = '') {
   const f = fr();
   const sheet = openSheet(`
     <div class="mp-title">${title}</div>
@@ -402,20 +229,14 @@ function showWaiting(title, text, code = '', note = '') {
     <div class="mp-wait"><span class="mp-dots"><i></i><i></i><i></i></span>${text}</div>
     <div class="mp-status" aria-live="polite">${_lastStatus}</div>
     <div class="mp-build">v ${BUILD_ID}</div>
-    ${note ? `<div class="mp-error">${note}</div>
-      <button class="mp-choice mp-choice-small" type="button" data-mp="relevel">${f ? 'CHANGER DE NIVEAU' : 'CHANGE LEVEL'}</button>` : ''}
     <button class="mp-cancel" type="button">${f ? 'Annuler' : 'Cancel'}</button>`, { closable: false });
   sheet.querySelector('.mp-cancel').onclick = () => { cancelWaiting(); showRealPlayer(); };
-  sheet.querySelector('[data-mp="relevel"]')?.addEventListener('click', () => {
-    cancelWaiting();
-    showLevelPicker(createGame, showRealPlayer);
-  });
 }
 
-function showHostCode(note = '') {
+function showHostCode() {
   showWaiting(fr() ? 'TON CODE' : 'YOUR CODE',
-    fr() ? `Niveau ${_hostLevel}. Donne ce code à ton ami, puis reviens ici : garde JexonGo ouvert à l’écran. En attente de ton coéquipier...`
-      : `Level ${_hostLevel}. Give this code to your friend, then come back here: keep JexonGo open on screen. Waiting for your teammate...`, _hostCode, note);
+    fr() ? `Ton niveau : ${_hostLevel}. Donne ce code à ton ami, puis reviens ici : garde JexonGo ouvert à l’écran. En attente de ton adversaire...`
+      : `Your level: ${_hostLevel}. Give this code to your friend, then come back here: keep JexonGo open on screen. Waiting for your opponent...`, _hostCode);
 }
 
 function showError(text) {
@@ -442,21 +263,6 @@ function ensureHandlers() {
     _hostCode = code;
     showHostCode();
   });
-  // A friend tried our code but hasn't unlocked our level: the game stays open.
-  wsOn('coop_join_refused', ({ name, level, maxLevel }) => {
-    if (!_waiting || !_hostCode) return;
-    showHostCode(fr()
-      ? `${name} n'a pas encore débloqué le niveau ${level} (il est rendu au niveau ${maxLevel}). Les 2 joueurs doivent avoir débloqué le niveau.`
-      : `${name} hasn't unlocked level ${level} yet (reached level ${maxLevel}). Both players need the level unlocked.`);
-  });
-  wsOn('coop_locked', ({ level, hostName }) => {
-    if (!_waiting) return;
-    _waiting = false;
-    wsDisconnect();
-    showError(fr()
-      ? `${hostName || 'Ton ami'} joue au niveau ${level}, mais tu ne l'as pas encore débloqué. Vous devez avoir débloqué le même niveau pour jouer ensemble.`
-      : `${hostName || 'Your friend'} is playing level ${level}, but you haven't unlocked it yet. You both need that level unlocked to play together.`);
-  });
   // Supabase Realtime could not be reached (offline, blocked network).
   wsOn('coop_unavailable', () => {
     if (!_waiting) return;
@@ -477,17 +283,21 @@ function ensureHandlers() {
     _waiting = false;
     wsDisconnect();
     showError(fr()
-      ? 'Aucune partie trouvée avec ce code. Vérifie chaque caractère, et que ton ami a JexonGo ouvert sur l’écran du code.'
-      : 'No game found with this code. Check each character, and that your friend has JexonGo open on the code screen.');
+      ? 'Aucun duel trouvé avec ce code. Vérifie chaque caractère, et que ton ami a JexonGo ouvert sur l’écran du code.'
+      : 'No duel found with this code. Check each character, and that your friend has JexonGo open on the code screen.');
   });
   wsOn('coop_start', msg => {
     if (!_waiting) return;
     _waiting = false;
-    setPartner(msg.partnerName || 'PILOT', msg.partnerAircraft);
-    G.coopSession = { mode: 'online', partnerName: msg.partnerName, partnerAircraft: msg.partnerAircraft, partnerHearts: msg.partnerHearts };
-    showWaiting(fr() ? "C'EST PARTI!" : "LET'S GO!",
-      fr() ? `${msg.partnerName} est ton coéquipier!` : `${msg.partnerName} is your teammate!`);
-    setTimeout(() => { hideSheet(); _nav.toGame(Number(msg.level) || 1); }, 1400);
+    const myLevel = Math.max(1, Number(msg.level) || 1);
+    setPartner(msg.partnerName || 'PILOTE', msg.partnerAircraft);
+    G.duelSession = {
+      mode: 'online', role: coopRole() || 'host', myLevel,
+      foeName: msg.partnerName, foeAircraft: msg.partnerAircraft, foeLevel: Number(msg.partnerLevel) || 1,
+    };
+    showWaiting(fr() ? 'EN GARDE!' : 'EN GARDE!',
+      fr() ? `Duel contre ${msg.partnerName} (niveau ${G.duelSession.foeLevel})!` : `Duel against ${msg.partnerName} (level ${G.duelSession.foeLevel})!`);
+    setTimeout(() => { hideSheet(); _nav.toDuel(myLevel); }, 1400);
   });
 }
 
@@ -514,14 +324,17 @@ async function createGame(level) {
   wsSend({ type: 'coop_create', name: publicPilotName(G.playerName, 20), aircraft: G.activeAircraft, level: _hostLevel, hearts: startingLives() });
 }
 
-async function joinGame(code) {
+async function joinGame(code, level) {
   _lastStatus = '';
+  _joinLevel = level;
+  if ($('s-menu')?.classList.contains('hidden')) _nav.toMulti();   // back from the level map
   _waiting = true;
   showWaiting(fr() ? 'CONNEXION...' : 'JOINING...', fr()
-    ? 'Recherche de la partie. Ton ami doit avoir JexonGo ouvert à l’écran.'
-    : 'Looking for the game. Your friend must have JexonGo open on screen.');
+    ? `Ton niveau : ${_joinLevel}. Recherche du duel. Ton ami doit avoir JexonGo ouvert à l’écran.`
+    : `Your level: ${_joinLevel}. Looking for the duel. Your friend must have JexonGo open on screen.`);
   if (!(await connect()) || !_waiting) return;
-  wsSend({ type: 'coop_join', code, name: publicPilotName(G.playerName, 20), aircraft: G.activeAircraft, maxLevel: maxUnlockedLevel(), hearts: startingLives() });
+  wsSend({ type: 'coop_join', code, name: publicPilotName(G.playerName, 20), aircraft: G.activeAircraft,
+    maxLevel: maxUnlockedLevel(), level: _joinLevel, hearts: startingLives() });
 }
 
 function cancelWaiting() {
@@ -529,4 +342,37 @@ function cancelWaiting() {
   _waiting = false;
   wsSend({ type: 'coop_leave' });
   wsDisconnect();
+}
+
+// After a duel (main.js toDuel): VICTOIRE / DÉFAITE, the coins, the wins
+// (real players only), REJOUER against the same bot, OK.
+export function showDuelResult(result) {
+  if (!result) return;
+  const f = fr();
+  const won = !!result.won;
+  const last = G.lastDuelSession;
+  const coins = Math.max(0, result.coins || 0);
+  const title = won ? (f ? 'VICTOIRE!' : 'VICTORY!') : (f ? 'DÉFAITE' : 'DEFEAT');
+  const line = result.forfeit
+    ? (f ? `${result.foeName} a quitté le duel.` : `${result.foeName} left the duel.`)
+    : won ? (f ? `Tu as battu ${result.foeName}!` : `You beat ${result.foeName}!`)
+      : (f ? `${result.foeName} a gagné cette fois. Réessaie!` : `${result.foeName} won this time. Try again!`);
+  const winsLine = result.real
+    ? (f ? `Duels gagnés : ${(result.wins || 0).toLocaleString(numLocale())}` : `Duels won: ${(result.wins || 0).toLocaleString(numLocale())}`)
+    : (f ? 'Contre un bot : la victoire ne compte pas au podium.' : 'Against a bot: the win does not count on the podium.');
+  const sheet = openSheet(`
+    <div class="mp-title">${title}</div>
+    <div class="mp-sub">${line}</div>
+    ${coins ? `<div class="mp-wait">+ ${coinPrice(coins.toLocaleString(numLocale()))}</div>` : ''}
+    <div class="mp-build">${winsLine}</div>
+    ${last?.mode === 'bot' ? `<button class="mp-choice mp-choice-small" type="button" data-mp="again">${f ? 'REJOUER' : 'PLAY AGAIN'}</button>` : ''}
+    <button class="mp-cancel" type="button">OK</button>`);
+  if (won) SFX.buy?.();
+  setPartner(result.foeName || foeTag(), last?.foeAircraft || 'f18');
+  sheet.querySelector('[data-mp="again"]')?.addEventListener('click', () => {
+    hideSheet();
+    G.duelSession = { ...last, foeAircraft: randomBotPlane() };
+    _nav.toDuel(last.myLevel || 1);
+  });
+  sheet.querySelector('.mp-cancel').onclick = () => { hideSheet(); setPartner(foeTag(), 'f18'); };
 }

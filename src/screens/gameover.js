@@ -16,6 +16,13 @@ export function initGameover(nav) {
     window._gameResume = null;
     G.pausedGameResume = null;
     G.continueState = null;
+    // DUEL (paused with QUITTER): again against the same bot; an online duel
+    // goes back to the DUEL lobby (the other player won by forfeit).
+    if (G.duelSession) {
+      if (G.duelSession.mode === 'bot') nav.toDuel(G.duelSession.myLevel || G.currentLevel);
+      else nav.toMulti();
+      return;
+    }
     G.coopRetry = true;   // MULTI: replay with the same teammate (main.js toGame)
     // Mistake review (lobby ERREURS): again with the mistakes left.
     if (G.mistakesReviewRun) {

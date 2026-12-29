@@ -43,6 +43,9 @@ export const freeVelocity = () => ({ x: F.vx, y: F.vy });
 // The plane's heading, followed with a little delay (escort planes).
 export const freeLag = () => F.lag;
 
+// DUEL (game/duel.js): the plane starts pointing a given way (0 = up).
+export function setFreeHeading(h) { F.heading = F.lag = F.esc = Number(h) || 0; }
+
 export function resetFree(on) {
   F.on = !!on;
   F.heading = 0; F.turn = 0; F.vx = 0; F.vy = 0; F.sx = 0; F.sy = 0;

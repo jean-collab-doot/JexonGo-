@@ -130,14 +130,15 @@ const MISSION_POOL = [
   { id: 'open_chest3', label: 'Open 3 chests',              labelFr: 'Ouvrir 3 coffres',                       type: 'open_chest',      target: 3,  coins: 500, xp: 300 },
 ];
 
-// Team missions (MULTI mode, with the bot or a real player) and practice
-// mode missions: every day adds one of each to the 3 regular missions.
+// DUEL missions (lobby DUEL, against the bot or a real player; they replaced
+// the MULTI team missions, same ids) and practice mode missions: every day
+// adds one of each to the 3 regular missions.
 const COOP_MISSION_POOL = [
-  { id: 'coop_play2',    label: 'Play 2 MULTI games',                     labelFr: 'Jouer 2 parties en MULTI',                         type: 'coop_games',     target: 2,  coins: 200, xp: 100 },
-  { id: 'coop_win1',     label: 'Win 1 level with a teammate',            labelFr: 'Gagner 1 niveau avec un coéquipier',               type: 'coop_wins',      target: 1,  coins: 300, xp: 150 },
-  { id: 'coop_heal2',    label: 'Repair your teammate 2 times',           labelFr: 'Réparer ton coéquipier 2 fois',                    type: 'coop_heals',     target: 2,  coins: 250, xp: 120 },
-  { id: 'coop_correct20',label: 'Answer 20 questions correctly in MULTI', labelFr: 'Répondre juste à 20 questions en MULTI',           type: 'coop_correct',   target: 20, coins: 250, xp: 120 },
-  { id: 'coop_real1',    label: 'Win 1 level with a real player',         labelFr: 'Gagner 1 niveau avec un vrai joueur',              type: 'coop_real_wins', target: 1,  coins: 500, xp: 250 },
+  { id: 'coop_play2',    label: 'Play 2 DUEL games',                      labelFr: 'Jouer 2 parties en DUEL',                          type: 'duel_games',     target: 2,  coins: 200, xp: 100 },
+  { id: 'coop_win1',     label: 'Win 1 duel',                             labelFr: 'Gagner 1 duel',                                    type: 'duel_wins',      target: 1,  coins: 300, xp: 150 },
+  { id: 'coop_heal2',    label: 'Hit the other plane 3 times in DUEL',    labelFr: 'Toucher l’autre avion 3 fois en DUEL',             type: 'duel_hits',      target: 3,  coins: 250, xp: 120 },
+  { id: 'coop_correct20',label: 'Answer 20 questions correctly in DUEL',  labelFr: 'Répondre juste à 20 questions en DUEL',            type: 'duel_correct',   target: 20, coins: 250, xp: 120 },
+  { id: 'coop_real1',    label: 'Win 1 duel against a real player',       labelFr: 'Gagner 1 duel contre un vrai joueur',              type: 'duel_real_wins', target: 1,  coins: 500, xp: 250 },
 ].map(m => ({ ...m, group: 'coop' }));
 const PRACTICE_MISSION_POOL = [
   { id: 'prac_play2',     label: 'Play 2 practice games',                        labelFr: 'Jouer 2 parties en mode pratique',                    type: 'practice_games',   target: 2,  coins: 150, xp: 60  },
