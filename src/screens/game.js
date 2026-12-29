@@ -69,7 +69,7 @@ import {
 import { AIRCRAFT } from '../data/aircraft.js';
 import {
   DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelPlayerFire,
-  updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal,
+  updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
 } from '../game/duel.js';
 import { loadMap25d } from '../game/map25d.js';
 import { getLevel } from '../data/levels.js';
@@ -92,7 +92,7 @@ import {
   resetMystery, setMysteryTestAllowed, mysteryForcedEveryQuestion, spawnMysteryBox, mysteryBusy,
   hitMysteryBox, rollItem, updateMystery, drawMystery, mysteryOnCorrect, mysteryWeaponOpenAll, mysteryShieldBlock, mysteryUseSecondChance,
   mysteryTakeDoubleXp, mysteryNoSpawn, mysteryJamActive, allyItem, TEAM_ITEMS, itemActive as mysteryItemActive,
-  mysteryLootPos, mysteryLootKind, drawLootIcon,
+  mysteryLootPos, mysteryLootKind, drawLootIcon, giveMysteryItem, drawMysteryItem,
 } from '../game/mystery.js';
 import { trackMission } from '../systems/daily.js';
 import { getPilotGrade } from '../data/pilots.js';
@@ -2042,6 +2042,20 @@ function drawFreeArrows(now) {
   // DUEL: the other plane, never lost.
   const foe = _duel ? duelFoeMarker() : null;
   if (foe) mark({ x: foe.x, y: foe.y }, MARK.foe, (c, x, y, s) => drawAircraftCrisp(c, foe.aircraft, x, y, s * 1.15, 0, 1, foe.h || 0));
+  // DUEL: the nearest box and the nearest crate of the red circle.
+  if (_duel) {
+    for (const kind of ['box', 'crate']) {
+      let best = null, bestD = Infinity;
+      for (const l of duelLoot()) {
+        if (l.kind !== kind) continue;
+        const q = freeScreenOf(l.x, l.y), d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d < bestD) { bestD = d; best = { q, t: l.t }; }
+      }
+      if (!best) continue;
+      if (kind === 'box') mark(best.q, MARK.box, (c, x, y, s) => drawMysteryItem(c, 'box', best.t / 5, x, y, s));
+      else mark(best.q, MARK.crate, (c, x, y, s) => drawDuelCrate(c, x, y, best.t, s * 1.1));
+    }
+  }
   if (fuelOn() && tankerOnScreen()) {
     const t = tankerCenter();
     mark(toScreen(t.x, t.y, p.x, p.y, _tkH), MARK.tanker, (c, x, y, s) => drawTankerIcon(c, x, y, s, now));
@@ -4073,7 +4087,7 @@ function frame(ts = 0) {
   // Readability (game/readability.js): the world a little darker and less
   // colourful, so the planes and shots drawn next stand out.
   drawWorldDim(ctx, canvas.width, canvas.height);
-  if (_duel) drawDuelArena(ctx, ts || performance.now());   // DUEL: the red dotted circle
+  if (_duel) { drawDuelArena(ctx, ts || performance.now()); drawDuelLoot(ctx); }   // DUEL: the red dotted circle, its boxes and crates
 
   if (_cutsceneActive) {
     if (_bossDialogueActive) {
@@ -4805,10 +4819,9 @@ function frame(ts = 0) {
   if (_mysteryOn) { const menv = mysteryEnv(); updateMystery(_frameStep, menv); drawMystery(ctx, menv); }
   withTrail('air', () => updateAndDrawAirSupport(ts || performance.now()));
   withTrail(_coop || 'coop', () => updateAndDrawCoop(ts || performance.now()));
-  // DUEL: the other plane, the missiles, the hits (game/duel.js). A mystery
-  // box opens when the plane flies into it (no missile is fired at it).
+  // DUEL: the other plane, the missiles, the hits, the boxes and crates of
+  // the red circle (game/duel.js).
   if (_duel) {
-    if (!_playerDestroyed && _mysteryOn) hitMysteryBox({ x: G.player.x, y: G.player.y }, mysteryRoll);
     updateDuel(_frameStep / (isTouchMobile() ? 60 : 102), frameMs);
     withTrail('duel', () => drawDuel(ctx, ts || performance.now()));
   }
@@ -5548,7 +5561,11 @@ function duelEnv() {
     },
     jammed: () => mysteryJamActive(),
     flares: () => mysteryFlaresActive(),
-    blockHit: () => mysteryShieldBlock(G.player.x, G.player.y, getPlayerSize()),
+    blockHit: () => playerShieldActive() || mysteryShieldBlock(G.player.x, G.player.y, getPlayerSize()),
+    openBox: p => duelOpenBox(p),
+    openCrate: p => duelOpenCrate(p),
+    drawBox: (c, x, y, t) => drawMysteryItem(c, 'box', t / 5, x, y, mysteryBoxSize()),
+    drawCrate: (c, x, y, t) => drawDuelCrate(c, x, y, t, getPlayerSize()),
     onHit: hp => duelOnHit(hp),
     foeHit: () => trackMission('duel_hits', 1),
     notice: text => showTutorialNotice(text, true, 2600),
@@ -5556,6 +5573,18 @@ function duelEnv() {
     drawMissiles: (c, list, enemy) => drawMissiles(c, list, enemy),
     drawPlane: (c, id, x, y, size, alpha, h) => drawAircraftCrisp(c, id, x, y, size, 0, alpha, h),
   };
+}
+
+// DUEL, CONTINUE pressed after a correction: the correction froze the game
+// (no frame any more); the next question comes from the duel's round
+// (game/duel.js), so the game has to start again here.
+function resumeAfterDuelCorrection() {
+  _correctionWaiting = false;
+  const overlay = $('game-pause-overlay');
+  if (_smoothResumeAfterCorrection) overlay?.classList.remove('correction-dimmed');
+  else overlay?.classList.remove('dimmed', 'correction-dimmed');
+  _smoothResumeAfterCorrection = false;
+  if (!G.animFrame && !_cutsceneActive) _queueFrame(_sessionId);
 }
 
 // A missile of the other plane hit ours: one heart less.
@@ -5567,6 +5596,49 @@ function duelOnHit(hp) {
   spawnMissileExplosion(G.particles, G.player.x, G.player.y, 'default', hp > 0 ? 16 : 30);
   SFX.explode?.();
   if (hp <= 0) _playerDestroyed = true;
+}
+
+// A mystery box of the red circle: it bursts and its item's card shows
+// (shield, flares, jamming or a heart, game/mystery.js).
+function duelOpenBox(p) {
+  spawnMissileExplosion(G.particles, p.x, p.y, 'default', 18);
+  spawnExplosion(G.particles, p.x, p.y, '#ffb13b', 14);
+  SFX.airdropBreak?.();
+  giveMysteryItem(mysteryRoll());
+}
+// An airdrop crate of the red circle: a heart (hearts not full), the
+// protection bubble (the next missiles fizzle), or a shower of coins.
+function duelOpenCrate(p) {
+  spawnExplosion(G.particles, p.x, p.y, '#b98cff', 18);
+  SFX.airdropBreak?.();
+  const roll = Math.random();
+  if (roll < 0.25 && (G.lives || 0) < DUEL.lives) {
+    G.lives = duelHeal();
+    updateLivesHUD();
+    SFX.bonusHeart?.();
+  } else if (roll < 0.55) {
+    G.airdropShieldUntil = Math.max(G.airdropShieldUntil || 0, performance.now() + DUEL.crateShieldMs);
+    SFX.airdropPickup?.();
+  } else {
+    // 5 coins around the crate: fly through them
+    const ps = getPlayerSize();
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + Math.random() * 0.5;
+      const x = p.x + Math.sin(a) * ps * 0.9, y = p.y - Math.cos(a) * ps * 0.9;
+      const before = _mapCoins.length;
+      spawnMapCoin(canvas.width, y, x, 1);
+      if (_mapCoins.length > before) Object.assign(_mapCoins[_mapCoins.length - 1], { x, y });
+    }
+    SFX.airdropPickup?.();
+  }
+}
+// The airdrop crate under its parachute, swinging a little.
+function drawDuelCrate(c, x, y, t, ps) {
+  const w = ps * 0.85;
+  c.save();
+  c.imageSmoothingEnabled = false;
+  drawFrame(c, 'airdrop-parachute-final', 0, x, y, w * 0.89, w, { rotate: Math.sin(t * 0.05) * 0.12 });
+  c.restore();
 }
 
 // Coins after a right answer: 2 of them somewhere in the red circle.
@@ -6328,7 +6400,7 @@ function mysteryRoll() {
   });
 }
 function maybeSpawnMystery() {
-  if (!_mysteryOn || _spectating) return;
+  if (!_mysteryOn || _spectating || _duel) return;   // DUEL: its own boxes in the red circle (game/duel.js)
   const idx = G.questionsAnswered || 0;
   const block = Math.floor(idx / MYSTERY_BLOCK);
   // Boss levels, Endless and practice go on past 10 questions: next block.
@@ -8294,7 +8366,10 @@ function loseLife({ resumeDelayMs = 900, fromEnemyHit = false } = {}) {
   if (!fromEnemyHit) syncAbilityPause(false);
   // DUEL: a wrong answer (or no answer) costs no heart, it only fires no
   // missile; only the other plane's missiles take hearts (game/duel.js).
-  if (_duel) { if (!fromEnemyHit) duelQuestionDone(); return; }
+  if (_duel) {
+    if (!fromEnemyHit) { duelQuestionDone(); resumeAfterDuelCorrection(); }
+    return;
+  }
   if (_guidedRun) {
     if (_levelEnding) return;
     // questionsAnswered already counts this question: > 3 = questions 4-6.

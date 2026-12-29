@@ -1,7 +1,7 @@
 // ── DUEL (lobby DUEL button, screens/multiplayer.js) ─────────────────────────
 // Two planes face to face in free flight, inside a red dotted circle (the
 // arena, much smaller than the free-flight map). No enemy planes: only the two
-// pilots, the mystery boxes and the coins. Each pilot has 3 hearts; a right
+// pilots, the mystery boxes, the airdrop crates and the coins. Each pilot has 3 hearts; a right
 // answer fires a missile at the other plane. The missile follows its target
 // but turns slower than a plane: a hard turn always dodges it.
 // Each pilot answers the questions of the level they chose, and the questions
@@ -36,6 +36,13 @@ export const DUEL = {
   roundMaxMs: 45000,      // a round never waits longer (a message lost on the way)
   sendMs: 200,            // the plane's position goes to the other game 5 times a second
   winBonusCoins: 25,      // coins for the winner (on top of the coins picked up)
+  // Things to pick up in the red circle (fly into them):
+  boxes: 7,               // mystery boxes on the map at the same time
+  crates: 3,              // airdrop crates (parachute) at the same time
+  boxRespawnMs: 3500,     // a new box this long after one is taken
+  crateRespawnMs: 7000,   // a new crate this long after one is taken
+  pickupReach: 0.62,      // plane sizes: how close the plane must fly
+  crateShieldMs: 8000,    // airdrop protection bubble: this long
 };
 
 // Mystery box items in a duel (game/mystery.js rollItem): only these.
@@ -46,6 +53,17 @@ export function duelArenaSpot() {
   const a = Math.random() * Math.PI * 2;
   const r = DUEL.arenaRadius * 0.8 * Math.sqrt(Math.random());
   return { x: Math.sin(a) * r, y: -Math.cos(a) * r };
+}
+// A free place for a new box or crate: not on a plane, not on another one.
+function freeLootSpot(away) {
+  let best = null, bestD = -1;
+  for (let i = 0; i < 12; i++) {
+    const p = duelArenaSpot();
+    const d = Math.min(...away.map(o => Math.hypot(p.x - o.x, p.y - o.y) / (o.r || 1)));
+    if (d >= 1) return p;
+    if (d > bestD) { bestD = d; best = p; }
+  }
+  return best;
 }
 
 let D = null;          // the duel being played
@@ -118,7 +136,12 @@ export function startDuel(session, e) {
     pendingRound: 0, pendingGap: 0, fireFlashUntil: 0,
     nextSend: 0, over: false, outside: false,
     bot: session.mode === 'bot' ? botSkill(session.myLevel || 1) : null,
+    loot: [],                      // { kind: 'box' | 'crate', x, y, t }
+    lootDue: [],                   // { kind, at }: comes back later
   };
+  // The circle starts full of boxes and crates (not on the two planes).
+  for (let i = 0; i < DUEL.boxes; i++) spawnLoot('box', [mySpot, foeSpot]);
+  for (let i = 0; i < DUEL.crates; i++) spawnLoot('crate', [mySpot, foeSpot]);
   if (D.mode === 'online') ensureHandlers();
 }
 
@@ -334,8 +357,53 @@ export function updateDuel(dt, realMs = 16.7) {
 
   // Out of the arena: the plane turns back in (game.js steers it).
   D.outside = Math.hypot(me.x, me.y) > DUEL.arenaRadius;
+  updateLoot(dt, me, now, playing);
 
   if (D.mode === 'online' && now >= D.nextSend) sendState();
+}
+
+// ── BOXES AND CRATES ────────────────────────────────────────────────────────
+// Mystery boxes and airdrop crates lie in the red circle; the plane takes one
+// by flying into it, and a new one comes a little later somewhere else. Each
+// game has its own (only its own plane takes them).
+function spawnLoot(kind, away = []) {
+  const planes = [...away.map(p => ({ x: p.x, y: p.y, r: 2.2 }))];
+  if (env) { const me = env.me(); planes.push({ x: me.x, y: me.y, r: 2.2 }); }
+  if (D?.foe) planes.push({ x: D.foe.x, y: D.foe.y, r: 2.2 });
+  const others = (D?.loot || []).map(l => ({ x: l.x, y: l.y, r: 1.6 }));
+  const p = freeLootSpot([...planes, ...others]);
+  if (!p) return;
+  D.loot.push({ kind, x: p.x, y: p.y, t: Math.random() * 100 });
+}
+function updateLoot(dt, me, now, playing) {
+  for (const l of D.loot) l.t += dt * 60;
+  if (!playing || D.over) return;
+  for (let i = D.loot.length - 1; i >= 0; i--) {
+    const l = D.loot[i];
+    if (Math.hypot(l.x - me.x, l.y - me.y) > DUEL.pickupReach) continue;
+    D.loot.splice(i, 1);
+    D.lootDue.push({ kind: l.kind, at: now + (l.kind === 'box' ? DUEL.boxRespawnMs : DUEL.crateRespawnMs) });
+    const p = env.screenOf(l.x, l.y);
+    if (l.kind === 'box') env.openBox?.(p);
+    else env.openCrate?.(p);
+  }
+  for (let i = D.lootDue.length - 1; i >= 0; i--) {
+    if (now < D.lootDue[i].at) continue;
+    spawnLoot(D.lootDue[i].kind);
+    D.lootDue.splice(i, 1);
+  }
+}
+// Where the boxes and crates are (game.js: markers on the screen edge).
+export function duelLoot() { return D ? D.loot : []; }
+// Drawn under the planes.
+export function drawDuelLoot(ctx) {
+  if (!D || !env) return;
+  for (const l of D.loot) {
+    const p = env.screenOf(l.x, l.y);
+    if (p.x < -80 || p.y < -80 || p.x > env.width() + 80 || p.y > env.height() + 80) continue;
+    if (l.kind === 'box') env.drawBox?.(ctx, p.x, p.y, l.t);
+    else env.drawCrate?.(ctx, p.x, p.y, l.t);
+  }
 }
 
 // Steering while out of the red circle: back toward the centre (-1..1).
@@ -617,5 +685,6 @@ export function duelDebug() {
     hp: D.hp, foeHp: D.foe.hp, round: D.round.n, myDone: D.round.myDone, foeDone: D.round.foeDone,
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
+    h: env?.heading?.(), loot: D.loot.length,
   };
 }

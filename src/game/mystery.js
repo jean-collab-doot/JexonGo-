@@ -69,6 +69,7 @@ function fresh() {
     box: null,            // { x, y, vx, phase, life, t, size }
     item: null,           // { key, x, y, t, size }: the item out of the box, to pick up
     reveal: null,         // { key, x, y, t, fromX, fromY, ally }
+    queue: [],            // DUEL: items taken while a card was showing (one after another)
     active: {},           // key -> { left (frames) | count }
     beams: [], bolts: [], flares: [], pops: [], sparks: [],
     lightningQueue: [], lightningGap: 0, noSpawn: 0,
@@ -176,6 +177,13 @@ function collectItem(key, ally = false) {
   S.reveal = { key, t: 0, ally };
   showBanner(key, ally);
   SFX.airdropPickup?.();
+}
+// DUEL (game/duel.js): the plane flew into a box of the arena; its item's
+// card shows at once, or after the card already on screen.
+export function giveMysteryItem(key) {
+  if (!S || !key) return;
+  if (S.reveal) S.queue.push(key);
+  else collectItem(key);
 }
 // The teammate opened a box with a team item (online co-op): it shows here too.
 export function allyItem(key, cw, skyTop, skyBottom) {
@@ -445,6 +453,7 @@ export function updateMystery(step, env) {
       env.onActivate?.(r.key, r.ally);
     }
   }
+  if (!S.reveal && S.queue.length) collectItem(S.queue.shift());
   // timers (paused while a question waits)
   for (const key of Object.keys(S.active)) {
     const a = S.active[key];
