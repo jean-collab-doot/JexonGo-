@@ -70,6 +70,7 @@ import { AIRCRAFT } from '../data/aircraft.js';
 import {
   DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelPlayerFire,
   updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
+  DUEL_ALLIES, duelCallAlly, duelAllyState,
 } from '../game/duel.js';
 import { loadMap25d } from '../game/map25d.js';
 import { getLevel } from '../data/levels.js';
@@ -3259,6 +3260,11 @@ function onKeyDown(e) {
   if (typedAnswerKey(e)) return;
   const k = normaliseKey(e.key);
   if (!k) return;
+  // DUEL: J K L call the allies (the buttons on the right).
+  if (_duel && !e.repeat) {
+    const ally = Object.keys(ALLY_UI).find(id => ALLY_UI[id].key === k);
+    if (ally) { callDuelAlly(ally); e.preventDefault(); return; }
+  }
   const mk = ZQSD[k] || k;   // French keyboards (AZERTY): Z Q S D like W A S D
   if (mk in keys) { keys[mk] = true; pointerTarget = null; e.preventDefault(); }
   // Test shortcuts, local dev server only (never in the published game):
@@ -4824,6 +4830,7 @@ function frame(ts = 0) {
   if (_duel) {
     updateDuel(_frameStep / (isTouchMobile() ? 60 : 102), frameMs);
     withTrail('duel', () => drawDuel(ctx, ts || performance.now()));
+    updateDuelAlliesHud();
   }
 
   // Escort planes of the wingmen shot types (game/wingmen.js): they fly in
@@ -5534,7 +5541,9 @@ function startDuelGame() {
   const ps = getPlayerSize();
   _freeCam = { x: spot.x - G.player.x / ps, y: spot.y - G.player.y / ps };
   preloadCoopSprites(session.foeAircraft || 't6');
+  for (const key of ['c17-fly', 'enemy-f15-v1', 'enemy-an225', 'nuke-pivot']) preloadSprite(key).catch(() => {});
   startDuel(session, duelEnv());
+  showDuelAllies(true);
   if (session.mode === 'online') G.coopLinkOpen = true;   // main.js leaveCoopLink closes the room
 }
 
@@ -5572,6 +5581,8 @@ function duelEnv() {
     finish: result => duelFinish(result),
     drawMissiles: (c, list, enemy) => drawMissiles(c, list, enemy),
     drawPlane: (c, id, x, y, size, alpha, h) => drawAircraftCrisp(c, id, x, y, size, 0, alpha, h),
+    allyCalled: (id, mine) => duelAllyCallout(id, mine),
+    allyDrop: () => SFX.airdropRelease?.(),
   };
 }
 
@@ -5585,6 +5596,86 @@ function resumeAfterDuelCorrection() {
   else overlay?.classList.remove('dimmed', 'correction-dimmed');
   _smoothResumeAfterCorrection = false;
   if (!G.animFrame && !_cutsceneActive) _queueFrame(_sessionId);
+}
+
+// ── DUEL: the allies' square buttons (game/duel.js DUEL_ALLIES) ────────────
+// One button per ally on the right of the screen, like the lobby's square
+// buttons: its picture, its name, the calls left, and its reload (a dark
+// cover going down, with the seconds). Rarity: green common, blue rare,
+// gold legendary. Computer: keys J, K, L too.
+const ALLY_UI = {
+  c17:    { fr: 'C-17', en: 'C-17', key: 'j' },
+  escort: { fr: 'ESCORTE', en: 'ESCORT', key: 'k' },
+  an225:  { fr: 'AN-225', en: 'AN-225', key: 'l' },
+};
+let _allyHudAt = 0;
+function showDuelAllies(on) {
+  let box = $('duel-allies');
+  if (!on) { box?.remove(); return; }
+  const wrap = $('game-canvas-wrap');
+  if (!wrap) return;
+  box?.remove();
+  box = document.createElement('div');
+  box.id = 'duel-allies';
+  box.className = 'duel-allies';
+  const fr = getLang() === 'fr';
+  for (const a of DUEL_ALLIES) {
+    const ui = ALLY_UI[a.id];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `duel-ally is-${a.rarity}`;
+    b.dataset.ally = a.id;
+    b.setAttribute('aria-label', fr ? ui.fr : ui.en);
+    b.innerHTML = `<i class="duel-ally-ico ico-${a.id}" aria-hidden="true"></i>`
+      + `<span class="duel-ally-name">${fr ? ui.fr : ui.en}</span>`
+      + `<b class="duel-ally-left">${a.uses}</b>`
+      + `<span class="duel-ally-cd" aria-hidden="true"><em></em></span>`
+      + (isTouchMobile() ? '' : `<kbd class="duel-ally-key">${ui.key.toUpperCase()}</kbd>`);
+    // Not the stick of the phones (it starts on the canvas only).
+    b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); callDuelAlly(a.id); });
+    box.appendChild(b);
+  }
+  wrap.appendChild(box);
+  _allyHudAt = 0;
+  updateDuelAlliesHud(true);
+}
+function callDuelAlly(id) {
+  if (!_duel) return;
+  if (!duelCallAlly(id)) { SFX.wrong?.(); return; }
+  updateDuelAlliesHud(true);
+}
+// The buttons follow the duel (5 times a second is enough).
+function updateDuelAlliesHud(force = false) {
+  const box = $('duel-allies');
+  if (!box) return;
+  const now = performance.now();
+  if (!force && now - _allyHudAt < 200) return;
+  _allyHudAt = now;
+  for (const st of duelAllyState()) {
+    const b = box.querySelector(`[data-ally="${st.id}"]`);
+    if (!b) continue;
+    b.classList.toggle('is-ready', st.ready);
+    b.classList.toggle('is-empty', st.left <= 0);
+    b.classList.toggle('is-wait', st.left > 0 && !st.ready);
+    b.querySelector('.duel-ally-left').textContent = String(st.left);
+    b.style.setProperty('--wait', st.waitShare.toFixed(3));
+    b.querySelector('.duel-ally-cd em').textContent = st.left > 0 && !st.ready ? String(Math.ceil(st.waitMs / 1000)) : '';
+  }
+}
+// An ally called (by us, or by the other pilot against us): a callout.
+function duelAllyCallout(id, mine) {
+  const fr = getLang() === 'fr';
+  const ui = ALLY_UI[id];
+  if (!ui) return;
+  if (mine) {
+    const what = { c17: fr ? 'CAISSES EN APPROCHE' : 'CRATES INBOUND', escort: fr ? 'EN ROUTE' : 'INBOUND', an225: fr ? 'EN ROUTE' : 'INBOUND' }[id];
+    callout({ title: `${fr ? ui.fr : ui.en} : ${what}`, priority: 3, now: true });
+  } else {
+    const warn = id === 'an225' ? (fr ? 'AN-225 ENNEMI ! SORS DES CERCLES ROUGES' : 'ENEMY AN-225! LEAVE THE RED CIRCLES')
+      : (fr ? 'ESCORTE ENNEMIE ! ESQUIVE' : 'ENEMY ESCORT! DODGE');
+    callout({ title: warn, priority: 3, now: true });
+  }
+  if (id === 'an225' || id === 'c17') SFX.tankerArrive?.();
 }
 
 // A missile of the other plane hit ours: one heart less.
@@ -5667,6 +5758,7 @@ function duelFinish(result) {
   $('game-pause-overlay')?.classList.remove('dimmed', 'correction-dimmed');
   $('timer-bar-wrap')?.classList.add('timer-finished');
   showDuelBanner(result.won);
+  showDuelAllies(false);
   if (result.won) SFX.missionComplete?.(8); else SFX.gameOver?.();
   if (!G.animFrame) _queueFrame(_activeSessionId);
   const sid = _sessionId;
@@ -9695,6 +9787,7 @@ function drawSpeedLines(ctx, cw, ch) {
 export function initGame(levelNum, onComplete) {
   _sessionId++;
   stopDuel();
+  showDuelAllies(false);
   _duel = !!G.duelSession && !G.practiceMode;
   const airdropSelected = !_duel && rollAirdropForLevel({ practice: G.practiceMode, tutorial: !!G.tutorialMode && !G.practiceMode });
   _activeSessionId = _sessionId;
@@ -10378,6 +10471,7 @@ export function initGame(levelNum, onComplete) {
     SFX.airdropPlaneStop();
     stopCoop();
     stopDuel();
+    showDuelAllies(false);
     // Kept for RETRY: the teammate comes back (full hearts) in the new run.
     G.lastCoopSession = G.coopSession || null;
     G.coopSession = null;

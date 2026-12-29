@@ -26,8 +26,8 @@ const JOIN_MAX_MS = 90000;
 // come back before "… left the game".
 const PARTNER_GRACE_MS = 12000;
 const RELAYED = new Set(['coop_state', 'coop_shot', 'coop_done', 'coop_revive', 'coop_item',
-  // DUEL (game/duel.js): planes, missiles, hits, questions, the end.
-  'duel_state', 'duel_shot', 'duel_hit', 'duel_done', 'duel_round', 'duel_over']);
+  // DUEL (game/duel.js): planes, missiles, hits, questions, the end, the allies.
+  'duel_state', 'duel_shot', 'duel_hit', 'duel_done', 'duel_round', 'duel_over', 'duel_ally']);
 // Both teammates must run the same version of the game (an old cached copy
 // does not send hearts / spectator state, so the other screen shows them wrong).
 /* global __BUILD_ID__ */

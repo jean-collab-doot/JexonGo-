@@ -9208,3 +9208,69 @@ body { position: fixed; inset: 0; overflow: hidden; }
   font-size: 9px; color: #fff; text-shadow: 1px 1px 0 #3a1d00;
 }
 @media (prefers-reduced-motion: reduce) { .obf-art * { animation: none !important; } }
+
+/* ---- DUEL: the allies' square buttons (game.js showDuelAllies) ------------
+   Like the lobby's square buttons. Rarity: green common, blue rare, gold
+   legendary. Reloading: a dark cover going down with the seconds. */
+.duel-allies {
+  position: absolute; z-index: 24; right: 8px; top: 17%;
+  display: flex; flex-direction: column; gap: 9px;
+  pointer-events: none;
+}
+.duel-ally {
+  --c1: #7cf29a; --c2: #2fbf5a; --c3: #1d8a3e; --edge: #0f5a26;
+  position: relative; pointer-events: auto; touch-action: manipulation;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 1px;
+  width: 70px; height: 66px; padding: 3px 2px 5px;
+  border: 0; border-radius: 14px; cursor: pointer; overflow: visible;
+  font-family: 'Press Start 2P', monospace; font-size: 8px; color: #fff;
+  text-shadow: 1px 1px 0 #10202c, -1px 1px 0 #10202c;
+  background: linear-gradient(180deg, var(--c1), var(--c2) 55%, var(--c3));
+  box-shadow: 0 4px 0 var(--edge), 0 0 12px color-mix(in srgb, var(--c2) 55%, transparent), inset 0 3px 0 rgba(255,255,255,.4);
+  -webkit-tap-highlight-color: transparent;
+}
+.duel-ally.is-rare { --c1: #8fdcff; --c2: #2f9ee8; --c3: #1d68b4; --edge: #0d3b70; }
+.duel-ally.is-legendary { --c1: #ffe680; --c2: #ffb52e; --c3: #e07a00; --edge: #8a4300; }
+.duel-ally.is-legendary.is-ready { animation: duelAllyGlow 1.1s ease-in-out infinite alternate; }
+@keyframes duelAllyGlow { from { filter: brightness(1); } to { filter: brightness(1.22); } }
+.duel-ally:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge), inset 0 3px 0 rgba(255,255,255,.4); }
+.duel-ally-ico {
+  position: absolute; left: 50%; top: -4px; width: 52px; height: 52px; translate: -50% 0;
+  image-rendering: pixelated; pointer-events: none;
+  filter: drop-shadow(1px 2px 0 rgba(0,0,0,.45));
+}
+.duel-ally-ico.ico-c17 { background: url('/assets/enemies/planes/c17-fly-v1.png') 75% 100% / 500% 600% no-repeat; width: 60px; height: 60px; top: -9px; }
+.duel-ally-ico.ico-escort { background: url('/assets/enemies/planes/enemy-f15-v1.png') 0 80% / 500% 600% no-repeat; rotate: 180deg; width: 46px; height: 46px; top: 0; }
+.duel-ally-ico.ico-an225 { background: url('/assets/enemies/planes/an225.webp') 0 80% / 500% 600% no-repeat; rotate: 180deg; width: 62px; height: 62px; top: -9px; }
+.duel-ally-name { position: relative; z-index: 2; white-space: nowrap; letter-spacing: -.5px; }
+.duel-ally-left {
+  position: absolute; z-index: 3; right: -5px; top: -5px; min-width: 17px; height: 17px; padding: 0 3px;
+  display: grid; place-items: center; border-radius: 9px;
+  background: #10202c; border: 2px solid #fff; color: #fff; font-size: 8px; font-weight: normal;
+}
+.duel-ally-key {
+  position: absolute; z-index: 3; left: -5px; top: -5px; width: 16px; height: 16px;
+  display: grid; place-items: center; border-radius: 4px;
+  background: #fff; color: #10202c; font: 7px 'Press Start 2P', monospace; text-shadow: none;
+  box-shadow: 0 2px 0 #8aa;
+}
+.duel-ally-cd { position: absolute; inset: 0; z-index: 2; border-radius: 14px; overflow: hidden; pointer-events: none; }
+.duel-ally-cd::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0;
+  height: calc(var(--wait, 0) * 100%); background: rgba(8,14,24,.5);
+}
+.duel-ally-cd em {
+  position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 8px;
+  font-style: normal; font-size: 13px; color: #fff; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000;
+}
+.duel-ally.is-wait { filter: saturate(.7); }
+.duel-ally.is-empty { filter: grayscale(.9) brightness(.8); opacity: .5; }
+.duel-ally.is-ready { box-shadow: 0 4px 0 var(--edge), 0 0 16px var(--c1), inset 0 3px 0 rgba(255,255,255,.45); }
+.duel-ally.is-empty .duel-ally-left { background: #6b1d1d; }
+@media (max-width: 600px) {
+  .duel-allies { right: 5px; top: 15%; gap: 8px; }
+  .duel-ally { width: 54px; height: 52px; font-size: 6px; }
+  .duel-ally-ico { width: 40px; height: 40px; }
+  .duel-ally-ico.ico-c17, .duel-ally-ico.ico-an225 { width: 46px; height: 46px; }
+  .duel-ally-ico.ico-escort { width: 34px; height: 34px; }
+}
