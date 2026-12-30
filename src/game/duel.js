@@ -65,12 +65,13 @@ export const DUEL_ITEMS = ['shield', 'flares', 'jam', 'life'];
 // it is ready this long after the start of the duel.
 //  · C-17 (common): flies over your plane and drops 3 airdrop crates just
 //    ahead of it (heart, protection bubble or coins).
-//  · ESCORTE (rare): 2 F-15 fly to the other plane and fire 1 missile each
+//  · ESCORTE (rare): 2 F-15 fly to the other plane and fire 2 missiles each
 //    (dodged like every missile: a hard turn).
 //  · AN-225 (legendary): flies over the other plane and drops 3 big bombs
 //    ahead of it: red circles on the ground, get out before they explode.
-// Like the missiles: nobody is attacked while answering a question (the
-// F-15 wait to fire, the An-225 waits to drop its bombs).
+// Like the missiles: nobody is hit while answering a question (the F-15's
+// missiles do not follow a plane that answers, the An-225 waits to drop its
+// bombs).
 export const DUEL_ALLIES = [
   { id: 'c17',    rarity: 'common',    uses: 3, firstMs: 5000,  reloadMs: 15000 },
   { id: 'escort', rarity: 'rare',      uses: 2, firstMs: 15000, reloadMs: 30000 },
@@ -82,7 +83,9 @@ const ALLY = {
   c17Crates: 3,
   escortSpeed: 3.4,
   escortTurn: 2.4,        // rad per second
-  escortFire: [2.6, 6.5], // the F-15 fire from this far (plane sizes)
+  escortFire: [1.8, 8],   // the F-15 fire from this far (plane sizes)
+  escortAmmo: 2,          // missiles per F-15
+  escortGapMs: 1100,      // between two missiles of one F-15
   an225Speed: 2.8,
   an225Turn: 0.8,
   bombs: 3,               // dropped side by side, across the plane's path
@@ -594,7 +597,7 @@ function spawnFlight(kind, side, from) {
     const d = dirOf(from.h), sx = -d.y, sy = d.x;
     for (const k of [-1, 1]) {
       D.flights.push({ kind, side, x: from.x - d.x * 1.6 + sx * k, y: from.y - d.y * 1.6 + sy * k, h: from.h,
-        t: k > 0 ? -450 : 0, phase: 'in', born: now });
+        t: k > 0 ? -450 : 0, phase: 'in', born: now, ammo: ALLY.escortAmmo, shotAt: 0 });
     }
   } else if (kind === 'an225') {
     // From far behind the caller, toward the other plane.
@@ -608,6 +611,24 @@ function turnToward(f, want, rate, dt) {
   const maxT = rate * dt;
   const turn = Math.max(-maxT, Math.min(maxT, angDiff(want, f.h)));
   f.h = angDiff(f.h + turn, 0);
+  f.tr = dt > 0 ? turn / dt : 0;   // rad / s, > 0: turning right
+}
+
+// The roll pictures follow the turn, smoothly (like the free-flight enemies,
+// game/free-flight.js bankFrom): f.bank > 0 banks left, < 0 banks right.
+function rollAlly(f, dt, realMs) {
+  f.bank = (f.bank || 0) + (-(f.tr || 0) * 1.33 - (f.bank || 0)) * Math.min(1, 10.8 * dt);
+  f.burn = Math.abs(f.bank) > 0.08 ? 0 : (f.burn || 0) + realMs;
+  f.tr = 0;
+}
+// Its picture in the sheet: 0-9 bank left, 10-19 bank right, 20-29 level
+// flight (C-17: 28-29, the engines' loop).
+function allyFrame(f) {
+  const b = Math.min(9, Math.round(Math.abs(f.bank || 0) * 6));
+  if (b > 0) return (f.bank > 0 ? 0 : 10) + b;
+  const k = Math.floor((f.burn || 0) / 117);
+  if (f.kind === 'c17') return 28 + k % 2;
+  return 20 + (k < 10 ? k : 8 + k % 2);
 }
 function fly(f, speed, dt) {
   const d = dirOf(f.h);
@@ -635,7 +656,10 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
     const caller = f.side === 'me' ? env.me() : D.foe;
     const age = now - f.born;
     if (f.phase === 'leave') {
+      // It breaks away (a smooth turn), then flies straight home.
+      if (f.leaveH != null) turnToward(f, f.leaveH, f.kind === 'escort' ? ALLY.escortTurn : 1, dt);
       fly(f, f.kind === 'an225' ? ALLY.an225Speed : f.kind === 'c17' ? ALLY.c17Speed : ALLY.escortSpeed, dt);
+      rollAlly(f, dt, realMs);
       f.out = (f.out || 0) + realMs;
       if (f.out > 4500) D.flights.splice(i, 1);
       continue;
@@ -644,6 +668,7 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
       // It flies to the caller's plane and drops the crates just ahead of it.
       turnToward(f, headingTo(f, caller), 1.4, dt);
       fly(f, ALLY.c17Speed, dt);
+      rollAlly(f, dt, realMs);
       if (dist(f, caller) < 1.1 || age > 9000) {
         if (f.side === 'me' && !D.over) dropCrates(caller, env.heading());
         env.allyDrop?.(f.kind, env.screenOf(f.x, f.y));
@@ -657,11 +682,16 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
       // Too close: it flies on and comes round again.
       if (d > ALLY.escortFire[0] || f.t < 900) turnToward(f, want, ALLY.escortTurn, dt);
       fly(f, ALLY.escortSpeed, dt);
-      const aimed = Math.abs(angDiff(want, f.h)) < 0.5;
-      if (target && playing && !D.over && !busy && f.t > 900 && aimed && d > ALLY.escortFire[0] && d < ALLY.escortFire[1]) {
+      rollAlly(f, dt, realMs);
+      const aimed = Math.abs(angDiff(want, f.h)) < 0.6;
+      // It fires even while the other pilot answers: its missile then flies
+      // straight on and cannot hit (the duel's rule), until the answer is in.
+      if (target && playing && !D.over && f.t > 700 && f.t >= f.shotAt && aimed
+        && d > ALLY.escortFire[0] && d < ALLY.escortFire[1]) {
         allyMissile(f, target);
-        f.phase = 'leave';
-        f.h = angDiff(f.h + (Math.random() < 0.5 ? 1 : -1) * 0.9, 0);
+        f.ammo--;
+        f.shotAt = f.t + ALLY.escortGapMs;
+        if (f.ammo <= 0) { f.phase = 'leave'; f.leaveH = angDiff(f.h + (Math.random() < 0.5 ? 1 : -1) * 1.2, 0); }
       } else if (age > ALLY.giveUpMs || D.over) f.phase = 'leave';
       continue;
     }
@@ -673,6 +703,7 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
       const spot = { x: target.x + lead.x * ahead, y: target.y + lead.y * ahead };
       turnToward(f, headingTo(f, spot), ALLY.an225Turn, dt);
       fly(f, ALLY.an225Speed, dt);
+      rollAlly(f, dt, realMs);
       if (playing && !D.over && !busy && f.t > 1500 && dist(f, spot) < 2.6) {
         dropBombs(f, spot, targetHeading(f.side));
         f.phase = 'leave';
@@ -768,10 +799,10 @@ function drawAllies(ctx, now) {
     ctx.save();
     ctx.globalAlpha = a;
     ctx.imageSmoothingEnabled = false;
-    const burn = Math.floor(f.t / 117);
-    if (f.kind === 'c17') drawFrame(ctx, 'c17-fly', 28 + burn % 2, p.x, p.y, size, size, { rotate: f.h });
-    else drawFrame(ctx, f.kind === 'an225' ? 'enemy-an225' : 'enemy-f15-v1', 20 + (burn < 10 ? burn : 8 + burn % 2),
-      p.x, p.y, size, size, { rotate: Math.PI + f.h });
+    // The sheets are drawn nose up: turned by its heading, the nose points
+    // where it flies (0 = up), rolling in its turns.
+    const key = f.kind === 'c17' ? 'c17-fly' : f.kind === 'an225' ? 'enemy-an225' : 'enemy-f15-v1';
+    drawFrame(ctx, key, allyFrame(f), p.x, p.y, size, size, { rotate: f.h });
     // Whose side it is on: a small green (ours) or red (theirs) tag.
     ctx.globalAlpha = a * 0.95;
     ctx.textAlign = 'center';
@@ -899,7 +930,7 @@ function sendState(force = false) {
   D.nextSend = now + DUEL.sendMs;
   const me = env.me();
   wsSend({ type: 'duel_state', x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +env.heading().toFixed(3),
-    hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
+    tn: +(env.turn?.() || 0).toFixed(2), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
 }
 
 // Its plane follows the place it sends, predicted between two messages.
@@ -912,7 +943,8 @@ function followOnline(now) {
   f.y += (f.ty + f.vy * ahead - f.y) * k;
   const dh = angDiff(f.th, f.h) * Math.min(1, 0.2 * (env.step() || 1));
   f.h = angDiff(f.h + dh, 0);
-  f.turnRate = Math.max(-1, Math.min(1, dh * 30));
+  // Its own stick (sent with its place), else guessed from its heading.
+  f.turnRate = Number.isFinite(f.tn) ? f.tn : Math.max(-1, Math.min(1, dh * 30));
 }
 
 function ensureHandlers() {
@@ -927,6 +959,7 @@ function ensureHandlers() {
     if (f.seen && dt > 0.03 && dt < 1.5) { f.vx = (x - f.tx) / dt; f.vy = (y - f.ty) / dt; } else { f.vx = f.vy = 0; }
     if (!f.seen) { f.x = x; f.y = y; f.h = Number(msg.h) || 0; f.seen = true; }
     f.tx = x; f.ty = y; f.th = Number(msg.h) || 0;
+    f.tn = Number.isFinite(msg.tn) ? Math.max(-1, Math.min(1, msg.tn)) : undefined;
     f.stateAt = now; f.lastSeen = now;
     // Its hearts: only those of the round being played (not an old message).
     const sameSet = (Number(msg.s) || 1) === D.set.n && !D.set.pause;
@@ -1119,7 +1152,7 @@ export function duelDebug() {
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
     h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
-    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}`), bombs: D.bombs.length,
+    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length,
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),
   };

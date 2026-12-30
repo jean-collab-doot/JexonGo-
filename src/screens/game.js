@@ -5547,11 +5547,27 @@ function startDuelGame() {
   if (session.mode === 'online') G.coopLinkOpen = true;   // main.js leaveCoopLink closes the room
 }
 
+// The other duel plane (bot or real player): rolling in its turns with its
+// roll pictures, like the player's plane and the co-op teammate.
+const _duelRoll = { turnRight: 0, turnLeft: 0 };
+function drawDuelFoePlane(c, id, x, y, size, alpha, h, turnRate = 0) {
+  const r = _duelRoll, step = _frameStep * 0.4;
+  const dir = Math.abs(turnRate || 0) > 0.35 ? Math.sign(turnRate) : 0;
+  if (hasTurnArt(id, 'right') && dir > 0 && !r.turnLeft) r.turnRight = Math.min(9, r.turnRight + step);
+  else if (r.turnRight > 0) { r.turnRight += step; if (r.turnRight >= 20) r.turnRight = 0; }
+  if (hasTurnArt(id, 'left') && dir < 0 && !r.turnRight) r.turnLeft = Math.min(9, r.turnLeft + step);
+  else if (r.turnLeft > 0) { r.turnLeft += step; if (r.turnLeft >= 20) r.turnLeft = 0; }
+  if (r.turnRight > 0) drawAircraftCrisp(c, id, x, y, size, Math.floor(r.turnRight), alpha, h, 1, 'right');
+  else if (r.turnLeft > 0) drawAircraftCrisp(c, id, x, y, size, Math.floor(r.turnLeft), alpha, h, 1, 'left');
+  else drawAircraftCrisp(c, id, x, y, size, _shipFrame, alpha, h, 1 - Math.abs(turnRate || 0) * 0.16);
+}
+
 function duelEnv() {
   return {
     sid: () => _sessionId,
     me: () => freeWorldOf(G.player.x, G.player.y),
     heading: () => freeHeading(),
+    turn: () => freeTurn(),
     playing: () => !_cutsceneActive && !_levelEnding && !_playerDestroyed,
     answering: () => isQuestionAwaitingAnswer() || _correctionWaiting,
     step: () => _frameStep,
@@ -5580,7 +5596,7 @@ function duelEnv() {
     notice: text => showTutorialNotice(text, true, 2600),
     finish: result => duelFinish(result),
     drawMissiles: (c, list, enemy) => drawMissiles(c, list, enemy),
-    drawPlane: (c, id, x, y, size, alpha, h) => drawAircraftCrisp(c, id, x, y, size, 0, alpha, h),
+    drawPlane: (c, id, x, y, size, alpha, h, turnRate) => drawDuelFoePlane(c, id, x, y, size, alpha, h, turnRate),
     allyCalled: (id, mine) => duelAllyCallout(id, mine),
     roundOver: r => duelRoundOver(r),
     roundStart: r => duelRoundStart(r),
