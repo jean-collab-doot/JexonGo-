@@ -54,6 +54,12 @@ export const DUEL = {
   crateRespawnMs: 7000,   // a new crate this long after one is taken
   pickupReach: 0.62,      // plane sizes: how close the plane must fly
   crateShieldMs: 8000,    // airdrop protection bubble: this long
+  // THE SHIELD (the user's rule): the other pilot answered first and you are
+  // still answering: you get a shield, seen by the other pilot only. It lasts
+  // at most shieldMaxMs after the other one's answer (being slow on purpose
+  // gives nothing), then shieldAfterMs more once you have answered in time.
+  shieldMaxMs: 5000,
+  shieldAfterMs: 3000,
 };
 
 // Mystery box items in a duel (game/mystery.js rollItem): only these.
@@ -69,9 +75,8 @@ export const DUEL_ITEMS = ['shield', 'flares', 'jam', 'life'];
 //    (dodged like every missile: a hard turn).
 //  · AN-225 (legendary): flies over the other plane and drops 3 big bombs
 //    ahead of it: red circles on the ground, get out before they explode.
-// Like the missiles: nobody is hit while answering a question (the F-15's
-// missiles do not follow a plane that answers, the An-225 waits to drop its
-// bombs).
+// Like the missiles: a pilot behind THE SHIELD (see DUEL) cannot be hit (the
+// F-15 wait to fire, the An-225 waits to drop its bombs).
 export const DUEL_ALLIES = [
   { id: 'c17',    rarity: 'common',    uses: 3, firstMs: 5000,  reloadMs: 15000 },
   { id: 'escort', rarity: 'rare',      uses: 2, firstMs: 15000, reloadMs: 30000 },
@@ -193,6 +198,8 @@ export function startDuel(session, e) {
     ally: { me: allySlots(), foe: allySlots() },
     flights: [],                   // allies in the air: { kind, side: 'me' | 'foe', ... }
     bombs: [], blasts: [],         // the An-225's bombs and their blasts
+    shield: { me: 0, foe: 0 },     // THE SHIELD: up to this time (performance.now)
+    held: { mine: false, bot: false },   // FEU! missiles waiting for a shield to end
   };
   // The circle starts full of boxes and crates (not on the two planes).
   for (let i = 0; i < DUEL.boxes; i++) spawnLoot('box', [mySpot, foeSpot]);
@@ -207,8 +214,8 @@ export function stopDuel() { D = null; }
 // 2. A right answer loads one missile; a wrong one (or no answer) loads none.
 // 3. Once BOTH have answered: FEU! Every loaded missile leaves at once.
 // 4. Time to dodge (no question), then the next question.
-// So nobody is shot while busy with the maths, and the slower pilot's
-// missile is never wasted.
+// A wrong answer (or no answer) costs a heart. The slower pilot gets THE
+// SHIELD (see DUEL): a missile at it waits until the shield is gone.
 // game.js: a new question is on screen.
 export function duelQuestionShown() {
   if (!D || D.over) return;
@@ -231,16 +238,54 @@ export function duelQuestionDone() {
   if (r.myDone || r.waiting || !r.shownAt) return;
   r.myDone = true;
   r.doneAt = performance.now();
+  // Answered while behind the shield, in time: 3 seconds more of shield.
+  if (r.foeDoneAt && r.doneAt <= r.foeDoneAt + DUEL.shieldMaxMs) D.shield.me = r.doneAt + DUEL.shieldAfterMs;
   if (D.mode === 'online') { wsSend({ type: 'duel_done', r: r.n, shot: !!r.myShot }); sendState(true); }
   tryAdvance();
 }
 
 function botAnswers() {
-  const r = D.round;
+  const r = D.round, now = performance.now();
   if (r.foeDone) return;
   r.foeDone = true;
+  r.foeDoneAt = now;
   r.foeShot = r.botCorrect;
+  if (r.myDone && now <= r.doneAt + DUEL.shieldMaxMs) D.shield.foe = now + DUEL.shieldAfterMs;
+  if (!r.botCorrect) foeLosesHeart(now);   // a wrong answer costs it a heart too
 }
+
+// game.js: a wrong answer (or no answer, after CONTINUE): one heart less.
+export function duelWrongAnswer() {
+  if (!D || D.over || D.set.pause) return;
+  D.hp = Math.max(0, D.hp - 1);
+  env.onHit(D.hp);
+  if (D.mode === 'online') sendState(true);
+  if (D.hp <= 0) {
+    if (D.mode === 'online') wsSend({ type: 'duel_over', s: D.set.n });
+    endSet(false);
+  }
+}
+// The bot's wrong answer (a real player's game counts its own).
+function foeLosesHeart(now) {
+  const foe = D.foe;
+  if (D.over || D.set.pause || foe.hp <= 0) return;
+  foe.hp = Math.max(0, foe.hp - 1);
+  foe.hitUntil = Math.max(foe.hitUntil, now + 600);   // it blinks a little
+  env.spark(env.screenOf(foe.x, foe.y));
+  if (foe.hp <= 0) { env.boom(env.screenOf(foe.x, foe.y), true); endSet(true); }
+}
+
+// THE SHIELD, every frame (see DUEL). Our game gives our own shield (and the
+// bot's); a real player's game sends its own (duel_state "sh").
+function updateShields(now) {
+  const r = D.round, S = D.shield;
+  if (r.waiting || !r.shownAt || D.set.pause || D.over) return;
+  // Still answering: the shield lasts until the end of its time (it never
+  // waits longer); the answer, in time, gives 3 seconds more instead.
+  if (r.foeDoneAt && !r.myDone) S.me = r.foeDoneAt + DUEL.shieldMaxMs;
+  if (D.bot && r.myDone && !r.foeDone) S.foe = r.doneAt + DUEL.shieldMaxMs;
+}
+const shielded = (side, now = performance.now()) => !!D && now < D.shield[side];
 
 function tryAdvance() {
   if (!D || D.over || D.set.pause) return;
@@ -274,12 +319,14 @@ function nextRound(n, gapMs = DUEL.roundGapMs) {
   if (!D || D.over || D.round.n >= n) return;
   D.round = { n, myDone: false, foeDone: false, myShot: false, foeShot: false, doneAt: 0, botAt: Infinity,
     botCorrect: false, waiting: true, shownAt: 0 };
-  const sid = D.sid, until = performance.now() + gapMs;
+  const held = D.held.mine || D.held.bot;
+  const sid = D.sid, until = performance.now() + gapMs + (held ? DUEL.shieldAfterMs : 0);
   // After FEU!: the next question once every missile is gone (or at most gapMs).
   const go = () => {
     if (!D || D.over || D.sid !== sid || D.round.n !== n || D.set.pause) return;
     const now = performance.now();
-    if (now < until && (D.mine.length || D.theirs.length)) { setTimeout(go, 150); return; }
+    if (now < until && (D.mine.length || D.theirs.length || D.held.mine || D.held.bot)) { setTimeout(go, 150); return; }
+    D.held.mine = D.held.bot = false;
     D.round.waiting = false;
     env.nextQuestion();
   };
@@ -307,6 +354,10 @@ export function duelPlayerFire() {
 // FEU! Our loaded missile (and the bot's) leave the noses.
 function launch(mine, bots) {
   if (!D || D.over) return;
+  // Behind its shield, the other plane cannot be hit: the missile waits for
+  // the shield to end (updateDuel), then leaves.
+  if (mine && shielded('foe')) { D.held.mine = true; mine = false; }
+  if (bots && shielded('me')) { D.held.bot = true; bots = false; }
   if (mine || bots) D.fireFlashUntil = performance.now() + 900;
   // Each missile leaves toward the other plane (no aiming needed: the
   // whole game is to dodge), then follows it, slower to turn than a plane.
@@ -332,9 +383,8 @@ function botFire() {
 
 // One missile: straight out of the nose, then it turns toward its target
 // (slower than a plane), until its fuel is out.
-// While the target answers a question (or reads its correction) the missile
-// does not follow it: it flies straight on and cannot hit it, so nobody is
-// shot while busy with the maths. Its fuel counts real time (ms).
+// Jammed (mystery box), the missile flies straight on. Its fuel counts real
+// time (ms).
 function flyMissile(m, target, dt, realMs, homing = true) {
   m.age += realMs;
   if (homing && target && !m.lost && m.age > DUEL.missileArmMs) {
@@ -360,8 +410,16 @@ export function updateDuel(dt, realMs = 16.7) {
   const now = performance.now();
   const me = env.me();
   const playing = !D.over && !D.set.pause && env.playing();
-  const meBusy = env.answering();
-  const foeBusy = foeAnswering();
+  updateShields(now);
+  const meBusy = shielded('me', now);    // behind THE SHIELD: cannot be hit
+  const foeBusy = shielded('foe', now);
+  // FEU! missiles that waited for a shield: they leave now.
+  if (playing && (D.held.mine && !foeBusy || D.held.bot && !meBusy)) {
+    const m = D.held.mine && !foeBusy, b = D.held.bot && !meBusy;
+    if (m) D.held.mine = false;
+    if (b) D.held.bot = false;
+    launch(m, b);
+  }
 
   // The opponent's plane (the bot flies straight on during the countdown).
   if (D.bot) { if (playing || (D.set.pause && D.foe.hp > 0)) updateBot(dt, me, now); else if (!(D.over && D.foe.hp <= 0)) cruise(D.foe, dt); }
@@ -378,8 +436,11 @@ export function updateDuel(dt, realMs = 16.7) {
   const foe = D.foe;
   for (let i = D.mine.length - 1; i >= 0; i--) {
     const m = D.mine[i];
-    if (!flyMissile(m, foe.left ? null : foe, dt, realMs, !foeBusy)) { env.spark(env.screenOf(m.x, m.y)); D.mine.splice(i, 1); continue; }
-    if (!D.bot || D.over || foeBusy || dist(m, foe) > DUEL.hitRadius) continue;
+    if (!flyMissile(m, foe.left ? null : foe, dt, realMs)) { env.spark(env.screenOf(m.x, m.y)); D.mine.splice(i, 1); continue; }
+    if (D.over || dist(m, foe) > DUEL.hitRadius) continue;
+    // Its shield stops the missile (a real player's game says itself when hit).
+    if (foeBusy) { env.spark(env.screenOf(m.x, m.y)); D.mine.splice(i, 1); continue; }
+    if (!D.bot) continue;
     D.mine.splice(i, 1);
     if (!hurtFoe(now)) env.spark(env.screenOf(m.x, m.y));
   }
@@ -387,13 +448,14 @@ export function updateDuel(dt, realMs = 16.7) {
   const jammed = env.jammed();
   for (let i = D.theirs.length - 1; i >= 0; i--) {
     const m = D.theirs[i];
-    if (!flyMissile(m, me, dt, realMs, !jammed && !meBusy)) { env.spark(env.screenOf(m.x, m.y)); D.theirs.splice(i, 1); continue; }
+    if (!flyMissile(m, me, dt, realMs, !jammed)) { env.spark(env.screenOf(m.x, m.y)); D.theirs.splice(i, 1); continue; }
     if (D.over) continue;
     const d = dist(m, me);
     // Mystery box flares: a missile close to the plane is caught by a decoy.
     if (d < 1.4 && env.flares()) { env.spark(env.screenOf(m.x, m.y)); D.theirs.splice(i, 1); continue; }
-    if (d > DUEL.hitRadius || !playing || meBusy) continue;
+    if (d > DUEL.hitRadius || !playing) continue;
     D.theirs.splice(i, 1);
+    if (meBusy) { env.spark(env.screenOf(m.x, m.y)); continue; }   // stopped by the shield
     if (!hurtMe(now, m.id)) env.spark(env.screenOf(m.x, m.y));
   }
 
@@ -441,6 +503,7 @@ function endSet(iWon) {
   if (D.over || st.ended) return;
   st.ended = true;
   D.pendingRound = 0;   // the host starts the questions again after the break
+  D.held.mine = D.held.bot = false;
   if (iWon) st.me++; else st.foe++;
   if (st.me >= DUEL.roundsToWin || st.foe >= DUEL.roundsToWin) { finish(st.me > st.foe); return; }
   // The break: no question, no missile, no attack.
@@ -546,7 +609,6 @@ export function drawDuelLoot(ctx) {
 const CRATE_FALL_MS = 900;
 const targetOf = side => (side === 'me' ? D.foe : env.me());
 const targetHeading = side => (side === 'me' ? D.foe.h : env.heading());
-const targetBusy = side => (side === 'me' ? foeAnswering() : env.answering());
 const counts = side => side === 'foe' || !!D.bot;   // its attacks hurt here
 
 // Can this ally be called now? (game.js: the buttons)
@@ -684,9 +746,8 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
       fly(f, ALLY.escortSpeed, dt);
       rollAlly(f, dt, realMs);
       const aimed = Math.abs(angDiff(want, f.h)) < 0.6;
-      // It fires even while the other pilot answers: its missile then flies
-      // straight on and cannot hit (the duel's rule), until the answer is in.
-      if (target && playing && !D.over && f.t > 700 && f.t >= f.shotAt && aimed
+      // It holds its fire while the other plane is behind its shield.
+      if (target && playing && !D.over && !busy && f.t > 700 && f.t >= f.shotAt && aimed
         && d > ALLY.escortFire[0] && d < ALLY.escortFire[1]) {
         allyMissile(f, target);
         f.ammo--;
@@ -863,11 +924,6 @@ export function duelSteer(input) {
 }
 
 // Is the other pilot busy with a question? (Its plane cannot be hit then.)
-function foeAnswering() {
-  if (D.bot) return !D.round.foeDone && !D.round.waiting && !!D.round.shownAt;
-  return !!D.foe.q;
-}
-
 function cruise(b, dt) {
   const d = dirOf(b.h);
   b.x += d.x * PLANE_SPEED * dt;
@@ -930,7 +986,7 @@ function sendState(force = false) {
   D.nextSend = now + DUEL.sendMs;
   const me = env.me();
   wsSend({ type: 'duel_state', x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +env.heading().toFixed(3),
-    tn: +(env.turn?.() || 0).toFixed(2), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
+    tn: +(env.turn?.() || 0).toFixed(2), sh: Math.max(0, Math.round(D.shield.me - now)), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
 }
 
 // Its plane follows the place it sends, predicted between two messages.
@@ -964,18 +1020,23 @@ function ensureHandlers() {
     // Its hearts: only those of the round being played (not an old message).
     const sameSet = (Number(msg.s) || 1) === D.set.n && !D.set.pause;
     if (sameSet && Number.isFinite(msg.hp)) f.hp = Math.max(0, Math.min(DUEL.lives, msg.hp | 0));
+    // Its shield (its game decides it): seen on its plane here.
+    if (sameSet && Number.isFinite(msg.sh)) D.shield.foe = now + Math.max(0, Math.min(DUEL.shieldMaxMs + DUEL.shieldAfterMs, msg.sh));
     f.q = !!msg.q;
     if (typeof msg.aircraft === 'string' && msg.aircraft) f.aircraft = msg.aircraft;
     // Rounds (in case a duel_done / duel_round message was lost).
     const r = Number(msg.r) || 0;
+    if (r === D.round.n && msg.done && !D.round.foeDoneAt && !D.round.waiting) D.round.foeDoneAt = now;
     if (D.session.role === 'guest') {
       if (r > D.round.n) { D.pendingRound = Math.max(D.pendingRound, r); tryAdvance(); }
     } else if (r === D.round.n && msg.done && !D.round.foeDone) { D.round.foeDone = true; D.round.foeShot = !!msg.shot; tryAdvance(); }
     if (sameSet && f.hp <= 0 && !D.over) endSet(true);
   });
   wsOn('duel_done', msg => {
-    if (!D || D.mode !== 'online' || D.session.role === 'guest') return;
+    if (!D || D.mode !== 'online') return;
     if ((Number(msg.r) || 0) !== D.round.n) return;
+    if (!D.round.foeDoneAt && !D.round.waiting) D.round.foeDoneAt = performance.now();
+    if (D.session.role === 'guest') return;
     D.round.foeDone = true;
     D.round.foeShot = !!msg.shot;
     tryAdvance();
@@ -1074,6 +1135,39 @@ function drawHearts(ctx, x, y, size, hp) {
 }
 
 // The opponent's plane, its hearts and name, and every missile.
+// THE SHIELD around the other plane: a blue pixel bubble (blinking in its
+// last second), with its seconds left. Its own pilot does not see it.
+function drawFoeShield(ctx, p, size, leftMs, now) {
+  if (leftMs < 1000 && Math.floor(now / 110) % 2 === 0) return;
+  const r = size * 0.74, px = Math.max(3, Math.round(size * 0.075));
+  const pulse = 0.5 + 0.5 * Math.sin(now / 160);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = 0.26 + 0.1 * pulse;
+  ctx.fillStyle = '#4fc8ff';
+  ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+  // The rim: a ring of square pixels (16-bit look), dark edge then bright.
+  ctx.globalAlpha = 1;
+  const n = Math.max(28, Math.round(r * 2 * Math.PI / px));
+  for (const [k, col, w] of [[1, '#0b2a4a', px + 2], [0, null, px]]) {
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 + now / 1400;
+      ctx.fillStyle = col || (i % 5 === 0 ? '#ffffff' : '#8ae6ff');
+      ctx.fillRect(Math.round(p.x + Math.cos(a) * r - w / 2), Math.round(p.y + Math.sin(a) * r - w / 2), w, w);
+    }
+    void k;
+  }
+  // Its seconds left, under the bubble.
+  const label = `${fr() ? 'BOUCLIER' : 'SHIELD'} ${Math.ceil(leftMs / 1000)}`;
+  ctx.textAlign = 'center';
+  ctx.font = `${env.mobile() ? 8 : 10}px 'Press Start 2P', monospace`;
+  ctx.lineWidth = 3; ctx.strokeStyle = '#0b2a4a';
+  ctx.strokeText(label, p.x, p.y + r + px + 12);
+  ctx.fillStyle = '#8ae6ff';
+  ctx.fillText(label, p.x, p.y + r + px + 12);
+  ctx.restore();
+}
+
 export function drawDuel(ctx, now) {
   if (!D || !env) return;
   const size = env.planeSize();
@@ -1087,6 +1181,7 @@ export function drawDuel(ctx, now) {
     const stale = D.mode === 'online' && (f.left || now - f.lastSeen > 3000);
     const blink = now < f.hitUntil && Math.floor(now / 100) % 2 === 0;
     env.drawPlane(ctx, f.aircraft, p.x, p.y, size, stale ? 0.3 : blink ? 0.35 : 1, f.h, f.turnRate);
+    if (shielded('foe', now)) drawFoeShield(ctx, p, size, D.shield.foe - now, now);
     const hy = p.y - size * 0.62;
     drawHearts(ctx, p.x, hy, size, f.hp);
     ctx.save();
@@ -1140,7 +1235,7 @@ export function drawDuel(ctx, now) {
 export function duelFoeMarker() {
   if (!D || !D.foe.seen || D.foe.left || (D.over && D.foe.hp <= 0)) return null;
   const p = env.screenOf(D.foe.x, D.foe.y);
-  return { x: p.x, y: p.y, aircraft: D.foe.aircraft, h: D.foe.h };
+  return { x: p.x, y: p.y, aircraft: D.foe.aircraft, h: D.foe.h, shield: shielded('foe') };
 }
 
 // Tests (headless probes): a short summary of the duel.
@@ -1152,7 +1247,7 @@ export function duelDebug() {
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
     h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
-    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length,
+    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),
   };

@@ -68,7 +68,7 @@ import {
 } from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import {
-  DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelPlayerFire,
+  DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelWrongAnswer, duelPlayerFire,
   updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
   DUEL_ALLIES, duelCallAlly, duelAllyState, duelRounds,
 } from '../game/duel.js';
@@ -2042,7 +2042,20 @@ function drawFreeArrows(now) {
   }
   // DUEL: the other plane, never lost.
   const foe = _duel ? duelFoeMarker() : null;
-  if (foe) mark({ x: foe.x, y: foe.y }, MARK.foe, (c, x, y, s) => drawAircraftCrisp(c, foe.aircraft, x, y, s * 1.15, 0, 1, foe.h || 0));
+  if (foe) mark({ x: foe.x, y: foe.y }, MARK.foe, (c, x, y, s) => {
+    drawAircraftCrisp(c, foe.aircraft, x, y, s * 1.15, 0, 1, foe.h || 0);
+    // Behind its shield (game/duel.js): a blue pixel ring on the marker too.
+    if (foe.shield) {
+      const px = Math.max(2, Math.round(s * 0.08)), r = s * 0.62;
+      c.save();
+      c.fillStyle = '#7fe0ff';
+      for (let i = 0; i < 16; i++) {
+        const a = i / 16 * Math.PI * 2;
+        c.fillRect(Math.round(x + Math.cos(a) * r - px / 2), Math.round(y + Math.sin(a) * r - px / 2), px, px);
+      }
+      c.restore();
+    }
+  });
   // DUEL: the nearest box and the nearest crate of the red circle.
   if (_duel) {
     for (const kind of ['box', 'crate']) {
@@ -8525,10 +8538,10 @@ function loseLife({ resumeDelayMs = 900, fromEnemyHit = false } = {}) {
   // A wrong answer is charged once CONTINUE is pressed: the equation is over,
   // so a shield paused by it counts again.
   if (!fromEnemyHit) syncAbilityPause(false);
-  // DUEL: a wrong answer (or no answer) costs no heart, it only fires no
-  // missile; only the other plane's missiles take hearts (game/duel.js).
+  // DUEL: a wrong answer (or no answer) costs a heart and fires no missile
+  // (game/duel.js); the other plane's missiles take hearts there too.
   if (_duel) {
-    if (!fromEnemyHit) { duelQuestionDone(); resumeAfterDuelCorrection(); }
+    if (!fromEnemyHit) { duelWrongAnswer(); duelQuestionDone(); resumeAfterDuelCorrection(); }
     return;
   }
   if (_guidedRun) {
