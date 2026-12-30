@@ -13,7 +13,7 @@ import {
   resetFuel, fuelOn, fuelShare, fuelEmpty, burnFuel, hitFuel, refuelTo, drainForTest, leakForTest,
   enemyDestroyed, updateAndDrawCans, fuelLeaking, repairLeak, setFuelShare, fuelCans, drawCanIcon,
 } from '../game/fuel.js';
-import { RESPAWN_FUEL } from '../data/fuel.js';
+import { RESPAWN_FUEL, CAN_REFILL } from '../data/fuel.js';
 import { setFuelGauge, fuelPickupFx, resetFuelGauge } from './fuel-gauge.js';
 import {
   resetTanker, rollTanker, callTankerNow, tankerPhase, tankerOnScreen, tankerWaitLeft, updateTanker,
@@ -68,7 +68,7 @@ import {
 } from '../game/free-flight.js';
 import { AIRCRAFT } from '../data/aircraft.js';
 import {
-  DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelWrongAnswer, duelPlayerFire,
+  DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelWrongAnswer, duelPlayerFire, duelBarrels,
   updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
   DUEL_ALLIES, duelCallAlly, duelAllyState, duelRounds,
 } from '../game/duel.js';
@@ -2058,15 +2058,16 @@ function drawFreeArrows(now) {
   });
   // DUEL: the nearest box and the nearest crate of the red circle.
   if (_duel) {
-    for (const kind of ['box', 'crate']) {
+    for (const kind of ['box', 'crate', 'barrel']) {
       let best = null, bestD = Infinity;
-      for (const l of duelLoot()) {
-        if (l.kind !== kind) continue;
+      for (const l of kind === 'barrel' ? duelBarrels() : duelLoot()) {
+        if (kind !== 'barrel' && l.kind !== kind) continue;
         const q = freeScreenOf(l.x, l.y), d = Math.hypot(q.x - p.x, q.y - p.y);
         if (d < bestD) { bestD = d; best = { q, t: l.t }; }
       }
       if (!best) continue;
       if (kind === 'box') mark(best.q, MARK.box, (c, x, y, s) => drawMysteryItem(c, 'box', best.t / 5, x, y, s));
+      else if (kind === 'barrel') mark(best.q, MARK.can, (c, x, y, s) => drawCanIcon(c, x, y, s, now));
       else mark(best.q, MARK.crate, (c, x, y, s) => drawDuelCrate(c, x, y, best.t, s * 1.1));
     }
   }
@@ -5605,7 +5606,11 @@ function duelEnv() {
     drawBox: (c, x, y, t) => drawMysteryItem(c, 'box', t / 5, x, y, mysteryBoxSize()),
     drawCrate: (c, x, y, t) => drawDuelCrate(c, x, y, t, getPlayerSize()),
     onHit: hp => duelOnHit(hp),
-    foeHit: () => trackMission('duel_hits', 1),
+    foeHit: () => { trackMission('duel_hits', 1); onPilotHit(); },   // the shot meter and its coins
+    refuel: p => duelRefuel(p),
+    barrelBoom: p => duelBarrelBoom(p),
+    nudge: (dx, dy) => duelNudge(dx, dy),
+    drawCan: (c, x, y, t) => drawCanIcon(c, x, y, mysteryBoxSize(), performance.now() + t * 16),
     notice: text => showTutorialNotice(text, true, 2600),
     finish: result => duelFinish(result),
     drawMissiles: (c, list, enemy) => drawMissiles(c, list, enemy),
@@ -5823,6 +5828,9 @@ function duelRoundOver(r) {
 // The next round: full hearts, the plane back at its start place.
 function duelRoundStart(r) {
   G.lives = DUEL.lives;
+  _fuelCrash = null;
+  setFuelShare(1);   // a full tank each round
+  setFuelGauge(fuelShare());
   updateLivesHUD();
   _playerDestroyed = false;
   _invincible = 60;
@@ -5844,6 +5852,31 @@ function duelResetSpot(spot) {
   shiftClouds(sx, sy, canvas.width, canvas.height);
   setFreeHeading(spot.h);
   _mapCoins = [];
+}
+
+// DUEL, a fuel barrel flown into: like a fuel can of the levels.
+function duelRefuel(p) {
+  setFuelShare(fuelShare() + CAN_REFILL);
+  repairLeak();
+  setFuelGauge(fuelShare());
+  SFX.fuelPickup();
+  const r = canvas.getBoundingClientRect();
+  fuelPickupFx(r.left + p.x * r.width / canvas.width, r.top + p.y * r.height / canvas.height);
+}
+// DUEL, a fuel barrel hit by a missile: the JexonGo explosion, big, with fire.
+function duelBarrelBoom(p) {
+  spawnMissileExplosion(G.particles, p.x, p.y, 'default', 34);
+  spawnExplosion(G.particles, p.x, p.y, '#ff9a3c', 22);
+  spawnExplosion(G.particles, p.x, p.y, '#ffe14d', 12);
+  SFX.explode?.();
+  shakeFrames = Math.max(shakeFrames, 14);
+}
+// DUEL, pushed by a blast: our plane moves on the map (the camera follows it).
+function duelNudge(dx, dy) {
+  const ps = getPlayerSize();
+  _freeCam = { x: _freeCam.x + dx, y: _freeCam.y + dy };
+  shiftBackground(-dx * ps * FREE_MAP_PARALLAX, -dy * ps * FREE_MAP_PARALLAX);
+  shiftClouds(-dx * ps, -dy * ps, canvas.width, canvas.height);
 }
 
 function showDuelBanner(won, { word: w = '', sub: sb = '', ms = DUEL_END_MS + 200 } = {}) {
@@ -8045,7 +8078,7 @@ function handleAnswer(choice, btn) {
     updateStreakHUD();
     comboAfterMistake({ seconds: answerSeconds(), questionXp: calcSpeedXP(G.timeLeft, _timerTotal) });
     // Wrong answer breaks the SR-71 run — reset all cube progress
-    revealCorrectAnswer(choice);
+    if (!_duel) revealCorrectAnswer(choice);   // DUEL: no correction sheet
     if (!G.practiceMode && !_endless && !_duel && G.currentLevel <= 30) {
       G.sr71WrongAnswers = (G.sr71WrongAnswers || 0) + 1;
       G.sr71CleanLevels  = [];
@@ -8074,8 +8107,27 @@ function handleAnswer(choice, btn) {
   }
 
   if (!correct) {
-    waitForCorrectionContinue(() => loseLife(), sid);
+    if (_duel) duelWrongNoCorrection(sid);
+    else waitForCorrectionContinue(() => loseLife(), sid);
   }
+}
+
+// DUEL (the user's choice): no correction sheet and no CONTINUE. The wrong
+// answer shows red a moment, the question goes away and a heart is lost; the
+// next question comes with the duel's round (game/duel.js).
+function duelWrongNoCorrection(sid) {
+  stopShootingWindow();
+  setTimeout(() => {
+    if (_sessionId !== sid || !_duel) return;
+    const qbox = document.getElementById('question-box');
+    if (qbox && G.answerLocked) {
+      qbox.classList.add('fading', 'shooting-hidden');
+      setTimeout(() => {
+        if (_sessionId === sid && G.answerLocked && qbox.classList.contains('shooting-hidden')) qbox.style.visibility = 'hidden';
+      }, 620);
+    }
+    loseLife();
+  }, 550);
 }
 
 function listCountingSteps(start, count, direction = 1) {
@@ -8414,6 +8466,7 @@ function handleTimeout() {
   });
   document.querySelector('#answer-buttons .typed-display')?.classList.add('wrong');
   const sid = _sessionId;
+  if (_duel) { duelWrongNoCorrection(sid); return; }
   revealCorrectAnswer(null);
   waitForCorrectionContinue(() => loseLife(), sid);
 }
@@ -8719,7 +8772,7 @@ function finishLevel(won) {
   // DUEL: the coins picked up are kept (won or lost), + the winner's bonus;
   // no EXP, no level progress. main.js shows the result in the DUEL lobby.
   if (_duel && G.duelResult) {
-    const coins = Math.max(0, G.airdropSessionCoins || 0) + (G.duelResult.bonusCoins || 0);
+    const coins = Math.max(0, G.airdropSessionCoins || 0) + shotCoinsResult().total + (G.duelResult.bonusCoins || 0);
     G.duelResult.coins = coins;
     G.coins = clampCoins((G.coins || 0) + coins);
     save('coins', G.coins);
@@ -8812,7 +8865,7 @@ function finishLevel(won) {
 function updateGameCurrencyHUD() {
   // Coins picked up + the shot coins steps already landed in the counter,
   // counting up live.
-  setHudCoins((G.airdropSessionCoins || 0) + (comboOn() ? _shotCoinsShown + nukeRewardTotal().coins : 0));
+  setHudCoins((G.airdropSessionCoins || 0) + (shotCoinsOn() ? _shotCoinsShown : 0) + (comboOn() ? nukeRewardTotal().coins : 0));
   // EXP of the game so far, counting up live (answers + combo + pick-ups,
   // with the per-game caps); practice only shows what was picked up.
   setHudXp(comboOn() ? gameXpBreakdown().total + nukeRewardTotal().xp : (G.airdropSessionXP || 0));
@@ -8848,7 +8901,7 @@ function practiceFullFuel() {
   return G.practiceFullFuel;
 }
 function fuelModeOn() {
-  if (_duel) return false;   // DUEL: no fuel, no tanker
+  if (_duel) return true;    // DUEL: fuel and barrels, no tanker (a plane's base tank)
   if (_guidedRun) return _guidedReal;
   return (!G.practiceMode || !practiceFullFuel()) && !G.mistakesReview && !isTutorialActive();
 }
@@ -8990,7 +9043,8 @@ function startFuelCrash() {
     _fuelCrash = null;
     refuelTo(RESPAWN_FUEL);
     setFuelGauge(fuelShare());
-    loseLife({ resumeDelayMs: MISSILE_HIT_RECOVERY_MS, fromEnemyHit: true });
+    if (_duel) duelWrongAnswer();   // DUEL: an empty tank costs a heart (game/duel.js)
+    else loseLife({ resumeDelayMs: MISSILE_HIT_RECOVERY_MS, fromEnemyHit: true });
   }, FUEL_CRASH_MS);
 }
 
@@ -9551,8 +9605,10 @@ function drawFuelCrash(now) {
 // when its "+5" lands there.
 let _shotCoinsShown = 0;
 
+// DUEL: the shot meter too (a hit on the other plane fills a pip).
+const shotCoinsOn = () => comboOn() || _duel;
 function updateShotMeter(hit = false) {
-  setShotMeter(comboOn() ? shotProgress() : null, { hit });
+  setShotMeter(shotCoinsOn() ? shotProgress() : null, { hit });
 }
 
 // The player's own shot hit an enemy plane: one more pip in the meter; at
@@ -9985,17 +10041,17 @@ export function initGame(levelNum, onComplete) {
   // beginner run; much gentler for the youngest players.
   _fuelCrash = null;
   _fuelTipsShown = false;
-  const fuelUp = planeUpgrades(G.activeAircraft);
+  const fuelUp = _duel ? {} : planeUpgrades(G.activeAircraft);   // DUEL: base stats
   resetFuel(G.activeAircraft, {
     on: fuelModeOn(), gentle: gentleFx(),
     canChance: FUEL_CAN_CHANCE_MULT[fuelUp.fuelCan] || 1,   // hangar PLUS DE BIDONS
     tankMult: TANK_SIZE_MULT[fuelUp.tankBig] || 1,          // RÉSERVOIR AGRANDI
-    leakChance: LEAK_CHANCE[fuelUp.tankStrong] ?? 0.25,     // RÉSERVOIR RENFORCÉ
+    leakChance: _duel ? 0 : LEAK_CHANCE[fuelUp.tankStrong] ?? 0.25,     // RÉSERVOIR RENFORCÉ
   });
   // Tanker (game/tanker.js): 35 % of the normal levels, never on a boss
   // level; in online co-op only the host rolls it (the guest follows).
   resetTankerState();
-  if (fuelOn() && !levelCfg?.isBossLevel && !tankerIsGuest()) rollTanker();
+  if (fuelOn() && !levelCfg?.isBossLevel && !_duel && !tankerIsGuest()) rollTanker();
   resetFuelGauge();
   setFuelGauge(fuelOn() ? fuelShare() : null);
   resetNukeReward({ keep: !!snap });   // nuke rewards (systems/nuke-reward.js)

@@ -109,6 +109,8 @@ function showRules() {
     `Vole dans les <b>boîtes mystère</b> et les <b>caisses</b> : bouclier, leurres, brouillage, cœur, bulle, pièces.`,
     `Les <b>boutons à droite</b> appellent tes alliés : C-17 (${a.c17.uses} fois, des caisses), ESCORTE (${a.escort.uses} fois, 2 F-15 et 4 missiles), AN-225 (${a.an225.uses} fois, des bombes). Ils se rechargent à chaque round.`,
     `Une bombe tombe dans un <b>cercle rouge</b> au sol : sors du cercle avant qu'elle explose !`,
+    `Ton <b>essence</b> baisse quand tu voles. Vole dans les <b>bidons</b> pour faire le plein. Réservoir vide : <b>1 cœur</b> de moins.`,
+    `Un missile qui touche un <b>bidon</b> le fait <b>exploser</b> : 1 cœur de moins tout près, et l'explosion repousse les avions autour.`,
     `Dans un duel, tous les avions ont <b>la même force</b>.`,
     `Le gagnant reçoit <b>${DUEL.winBonusCoins} pièces</b>. Gagner contre un vrai joueur compte au podium DUEL.`,
   ] : [
@@ -123,6 +125,8 @@ function showRules() {
     `Fly into the <b>mystery boxes</b> and the <b>crates</b>: shield, flares, jamming, heart, bubble, coins.`,
     `The <b>buttons on the right</b> call your allies: C-17 (${a.c17.uses} times, crates), ESCORT (${a.escort.uses} times, 2 F-15s and 4 missiles), AN-225 (${a.an225.uses} time, bombs). They reload every round.`,
     `A bomb falls in a <b>red circle</b> on the ground: get out of the circle before it explodes!`,
+    `Your <b>fuel</b> goes down while you fly. Fly into the <b>fuel cans</b> to fill up. Empty tank: <b>1 heart</b> less.`,
+    `A missile that hits a <b>fuel can</b> makes it <b>explode</b>: 1 heart less right next to it, and the blast pushes the planes around it away.`,
     `In a duel, every plane has <b>the same strength</b>.`,
     `The winner gets <b>${DUEL.winBonusCoins} coins</b>. Beating a real player counts on the DUEL podium.`,
   ];

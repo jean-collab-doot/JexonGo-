@@ -60,6 +60,15 @@ export const DUEL = {
   // gives nothing), then shieldAfterMs more once you have answered in time.
   shieldMaxMs: 5000,
   shieldAfterMs: 3000,
+  // FUEL BARRELS (the fuel cans of the levels) in the red circle: fly into
+  // one to fill the tank; a missile (or a bomb) that touches one blows it
+  // up: a heart lost close to it, and a push further away.
+  barrels: 4,             // at the same time
+  barrelRespawnMs: 6000,  // a new one this long after one is gone
+  barrelHit: 0.5,         // plane sizes: a missile this close blows it up
+  barrelHeartR: 1.6,      // plane sizes: a heart lost this close to the blast
+  barrelPushR: 3.4,       // plane sizes: pushed away this close
+  barrelPush: 7,          // plane sizes per second, right at the barrel
 };
 
 // Mystery box items in a duel (game/mystery.js rollItem): only these.
@@ -199,11 +208,16 @@ export function startDuel(session, e) {
     flights: [],                   // allies in the air: { kind, side: 'me' | 'foe', ... }
     bombs: [], blasts: [],         // the An-225's bombs and their blasts
     shield: { me: 0, foe: 0 },     // THE SHIELD: up to this time (performance.now)
+    barrels: [], barrelDue: [],    // fuel barrels { id, x, y, t } and the ones to come back
+    barrelSeq: 0, barrelGone: new Set(), barrelSeen: new Set(), barrelEv: [],
+    push: { vx: 0, vy: 0 },        // a barrel's blast pushes our plane
     held: { mine: false, bot: false },   // FEU! missiles waiting for a shield to end
   };
   // The circle starts full of boxes and crates (not on the two planes).
   for (let i = 0; i < DUEL.boxes; i++) spawnLoot('box', [mySpot, foeSpot]);
   for (let i = 0; i < DUEL.crates; i++) spawnLoot('crate', [mySpot, foeSpot]);
+  D.foe.push = { vx: 0, vy: 0 };
+  if (barrelOwner()) for (let i = 0; i < DUEL.barrels; i++) spawnBarrel([mySpot, foeSpot]);
   if (D.mode === 'online') ensureHandlers();
 }
 
@@ -254,7 +268,7 @@ function botAnswers() {
   if (!r.botCorrect) foeLosesHeart(now);   // a wrong answer costs it a heart too
 }
 
-// game.js: a wrong answer (or no answer, after CONTINUE): one heart less.
+// game.js: a wrong answer (or no answer), or an empty tank: one heart less.
 export function duelWrongAnswer() {
   if (!D || D.over || D.set.pause) return;
   D.hp = Math.max(0, D.hp - 1);
@@ -462,6 +476,7 @@ export function updateDuel(dt, realMs = 16.7) {
   // Out of the arena: the plane turns back in (game.js steers it).
   D.outside = Math.hypot(me.x, me.y) > DUEL.arenaRadius;
   updateLoot(dt, me, now, playing);
+  updateBarrels(dt, now, me, playing);
   if (playing) D.clock += realMs;
   updateAllies(dt, realMs, now, playing, meBusy, foeBusy);
 
@@ -533,6 +548,9 @@ function startSet() {
   for (let i = 0; i < DUEL.crates; i++) spawnLoot('crate', [mySpot, { x: -mySpot.x, y: mySpot.y }]);
   D.ally = { me: allySlots(), foe: allySlots() };
   D.clock = 0;
+  D.barrels = []; D.barrelDue = []; D.barrelEv = [];
+  D.push = { vx: 0, vy: 0 }; f.push = { vx: 0, vy: 0 };
+  if (barrelOwner()) for (let i = 0; i < DUEL.barrels; i++) spawnBarrel([mySpot, { x: -mySpot.x, y: mySpot.y }]);
   env.roundStart?.({ n: st.n, me: st.me, foe: st.foe });
   // The questions again: the bot game and the host start them, the guest
   // follows the host's duel_round (tryAdvance).
@@ -597,7 +615,114 @@ export function drawDuelLoot(ctx) {
       ctx.restore();
     } else env.drawCrate?.(ctx, p.x, p.y, l.t);
   }
+  drawBarrels(ctx);
   drawBombZones(ctx);
+}
+
+// ── FUEL BARRELS ────────────────────────────────────────────────────────────
+// The same barrels in both games: the bot game or the host places them (and
+// sends where they are with its state); a barrel taken or blown up in one
+// game goes in the other one too (events in the state, "be"). Each game
+// decides what the blast does to its own plane (and to the bot).
+const barrelOwner = () => !!D && (D.mode === 'bot' || D.session.role !== 'guest');
+function spawnBarrel(away = []) {
+  const spots = away.map(p => ({ x: p.x, y: p.y, r: 2.4 }));
+  if (env) { const me = env.me(); spots.push({ x: me.x, y: me.y, r: 2.4 }); }
+  if (D.foe) spots.push({ x: D.foe.x, y: D.foe.y, r: 2.4 });
+  for (const l of [...D.loot, ...D.barrels]) spots.push({ x: l.x, y: l.y, r: 1.6 });
+  const p = freeLootSpot(spots);
+  if (!p) return;
+  D.barrels.push({ id: D.set.n * 1000 + (++D.barrelSeq), x: p.x, y: p.y, t: Math.random() * 100 });
+}
+function barrelGone(b, kind, local) {
+  const i = D.barrels.indexOf(b);
+  if (i >= 0) D.barrels.splice(i, 1);
+  D.barrelGone.add(b.id);
+  D.barrelSeen.add(b.id);
+  if (local && D.mode === 'online') { D.barrelEv.push({ id: b.id, e: kind, at: performance.now() }); sendState(true); }
+  if (barrelOwner()) D.barrelDue.push(performance.now() + DUEL.barrelRespawnMs);
+}
+// Our plane flew into it: fuel.
+function takeBarrel(b) {
+  barrelGone(b, 't', true);
+  env.refuel?.(env.screenOf(b.x, b.y));
+}
+// A missile or a bomb touched it: BOOM. A heart lost close to it (not behind
+// a shield), and every plane near it is pushed away.
+function boomBarrel(b, local, now = performance.now()) {
+  barrelGone(b, 'b', local);
+  const p = env.screenOf(b.x, b.y);
+  env.barrelBoom?.(p);
+  D.blasts.push({ x: b.x, y: b.y, t: 0, gl: {}, r: DUEL.barrelPushR });
+  if (D.over || D.set.pause) return;
+  const blastOn = (plane, push) => {
+    const d = dist(plane, b);
+    if (d >= DUEL.barrelPushR) return Infinity;
+    const k = DUEL.barrelPush * (1 - d / DUEL.barrelPushR);
+    const ax = d > 0.01 ? (plane.x - b.x) / d : Math.sin(Math.random() * 6.3), ay = d > 0.01 ? (plane.y - b.y) / d : Math.cos(Math.random() * 6.3);
+    push.vx += ax * k; push.vy += ay * k;
+    return d;
+  };
+  const me = env.me();
+  if (blastOn(me, D.push) < DUEL.barrelHeartR && env.playing() && !shielded('me', now)) hurtMe(now, `x${b.id}`);
+  if (D.bot && D.foe.hp > 0 && blastOn(D.foe, D.foe.push) < DUEL.barrelHeartR && !shielded('foe', now)) hurtFoe(now);
+}
+function updateBarrels(dt, now, me, playing) {
+  for (const b of D.barrels) b.t += dt * 60;
+  if (playing && !D.over) {
+    // Picked up: flown into.
+    for (const b of [...D.barrels]) if (Math.hypot(b.x - me.x, b.y - me.y) <= DUEL.pickupReach) { takeBarrel(b); break; }
+    // A missile (anyone's) touching a barrel: both blow up.
+    for (const b of [...D.barrels]) {
+      for (const list of [D.mine, D.theirs]) {
+        const i = list.findIndex(m => m.age > 150 && dist(m, b) < DUEL.barrelHit);
+        if (i < 0) continue;
+        list.splice(i, 1);
+        boomBarrel(b, true, now);
+        break;
+      }
+    }
+  }
+  if (barrelOwner() && !D.set.pause) {
+    D.barrelDue = D.barrelDue.filter(at => { if (now < at) return true; if (D.barrels.length < DUEL.barrels) spawnBarrel(); return false; });
+  }
+  D.barrelEv = D.barrelEv.filter(e => now - e.at < 1600);
+  // The blast's push: it slows down quickly.
+  const slow = Math.exp(-4 * dt);
+  for (const [push, move] of [[D.push, (x, y) => env.nudge?.(x, y)], [D.foe.push, (x, y) => { D.foe.x += x; D.foe.y += y; }]]) {
+    if (!push || Math.abs(push.vx) + Math.abs(push.vy) < 0.02) continue;
+    if (push === D.foe.push && !D.bot) { push.vx = push.vy = 0; continue; }
+    move(push.vx * dt, push.vy * dt);
+    push.vx *= slow; push.vy *= slow;
+  }
+}
+// The other game's barrels (in its state): events first, then (from the
+// host) where they are.
+function barrelMessage(msg) {
+  if (Array.isArray(msg.be)) {
+    for (const ev of msg.be.slice(0, 12)) {
+      const id = Number(ev?.[0]);
+      if (!Number.isFinite(id) || D.barrelSeen.has(id)) continue;
+      const b = D.barrels.find(x => x.id === id);
+      if (!b) { if (barrelOwner()) continue; D.barrelSeen.add(id); D.barrelGone.add(id); continue; }
+      if (ev[1] === 'b') boomBarrel(b, false); else barrelGone(b, 't', false);
+    }
+  }
+  if (!barrelOwner() && Array.isArray(msg.bl)) {
+    const old = new Map(D.barrels.map(b => [b.id, b]));
+    D.barrels = msg.bl.slice(0, 8).map(a => ({ id: Number(a?.[0]), x: Number(a?.[1]), y: Number(a?.[2]) }))
+      .filter(b => [b.id, b.x, b.y].every(Number.isFinite) && !D.barrelGone.has(b.id))
+      .map(b => ({ ...b, t: old.get(b.id)?.t ?? Math.random() * 100 }));
+  }
+}
+// Where the barrels are (game.js: a marker on the screen edge).
+export function duelBarrels() { return D ? D.barrels : []; }
+function drawBarrels(ctx) {
+  for (const b of D.barrels) {
+    const p = env.screenOf(b.x, b.y);
+    if (p.x < -80 || p.y < -80 || p.x > env.width() + 80 || p.y > env.height() + 80) continue;
+    env.drawCan?.(ctx, p.x, p.y, b.t);
+  }
 }
 
 // ── ALLIES ──────────────────────────────────────────────────────────────────
@@ -814,6 +939,7 @@ function updateBombs(realMs, now, meBusy, foeBusy) {
     D.bombs.splice(i, 1);
     D.blasts.push({ x: b.x, y: b.y, t: 0, gl: {} });
     env.boom(env.screenOf(b.x, b.y), true);
+    for (const k of [...D.barrels]) if (dist(k, b) < ALLY.bombRadius) boomBarrel(k, true, now);
     if (D.over || !counts(b.side)) continue;
     const target = targetOf(b.side);
     if (!target || dist(b, target) > ALLY.bombRadius) continue;
@@ -892,7 +1018,7 @@ function drawAllies(ctx, now) {
   }
   const gentle = gentleFx();
   for (const k of D.blasts) {
-    const p = env.screenOf(k.x, k.y), r = ALLY.bombRadius * ps, q = Math.min(1, k.t / 750);
+    const p = env.screenOf(k.x, k.y), r = (k.r || ALLY.bombRadius) * ps * (k.r ? 0.6 : 1), q = Math.min(1, k.t / 750);
     if (gentle) { drawGlitterBurst(ctx, p.x, p.y, r * 2, q, k.gl); continue; }
     ctx.save();
     ctx.fillStyle = `rgba(255,200,60,${(1 - q) * 0.5})`;
@@ -986,7 +1112,9 @@ function sendState(force = false) {
   D.nextSend = now + DUEL.sendMs;
   const me = env.me();
   wsSend({ type: 'duel_state', x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +env.heading().toFixed(3),
-    tn: +(env.turn?.() || 0).toFixed(2), sh: Math.max(0, Math.round(D.shield.me - now)), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
+    tn: +(env.turn?.() || 0).toFixed(2), sh: Math.max(0, Math.round(D.shield.me - now)),
+    be: D.barrelEv.map(e => [e.id, e.e]),
+    ...(barrelOwner() ? { bl: D.barrels.map(b => [b.id, +b.x.toFixed(2), +b.y.toFixed(2)]) } : {}), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
 }
 
 // Its plane follows the place it sends, predicted between two messages.
@@ -1020,6 +1148,7 @@ function ensureHandlers() {
     // Its hearts: only those of the round being played (not an old message).
     const sameSet = (Number(msg.s) || 1) === D.set.n && !D.set.pause;
     if (sameSet && Number.isFinite(msg.hp)) f.hp = Math.max(0, Math.min(DUEL.lives, msg.hp | 0));
+    if (sameSet) barrelMessage(msg);
     // Its shield (its game decides it): seen on its plane here.
     if (sameSet && Number.isFinite(msg.sh)) D.shield.foe = now + Math.max(0, Math.min(DUEL.shieldMaxMs + DUEL.shieldAfterMs, msg.sh));
     f.q = !!msg.q;
@@ -1238,6 +1367,15 @@ export function duelFoeMarker() {
   return { x: p.x, y: p.y, aircraft: D.foe.aircraft, h: D.foe.h, shield: shielded('foe') };
 }
 
+// Tests (headless probes): a barrel between the two planes (k: share of the
+// way from our plane), to see a missile blow it up.
+export function duelBarrelForTest(k = 0.5) {
+  if (!D || !env) return false;
+  const me = env.me();
+  D.barrels.push({ id: D.set.n * 1000 + (++D.barrelSeq), x: me.x + (D.foe.x - me.x) * k, y: me.y + (D.foe.y - me.y) * k, t: 0 });
+  return true;
+}
+
 // Tests (headless probes): a short summary of the duel.
 export function duelDebug() {
   if (!D) return null;
@@ -1247,7 +1385,7 @@ export function duelDebug() {
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
     h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
-    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
+    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, barrels: D.barrels.length, barrelIds: D.barrels.map(b => b.id).sort().join(','), push: [+D.push.vx.toFixed(2), +D.push.vy.toFixed(2)], shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),
   };
