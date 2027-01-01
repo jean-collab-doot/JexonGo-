@@ -111,6 +111,7 @@ function showRules() {
     `Une bombe tombe dans un <b>cercle rouge</b> au sol : sors du cercle avant qu'elle explose !`,
     `Ton <b>essence</b> baisse quand tu voles. Vole dans les <b>bidons</b> pour faire le plein. Réservoir vide : <b>1 cœur</b> de moins.`,
     `Un missile qui touche un <b>bidon</b> le fait <b>exploser</b> : 1 cœur de moins tout près, et l'explosion repousse les avions autour.`,
+    `Un round dure trop longtemps ? Après <b>${Math.round(DUEL.shrinkAfterMs / 1000)} secondes</b>, le <b>cercle rouge rétrécit</b> : les avions sont plus proches et les missiles plus dangereux.`,
     `Dans un duel, tous les avions ont <b>la même force</b>.`,
     `Le gagnant reçoit <b>${DUEL.winBonusCoins} pièces</b>. Gagner contre un vrai joueur compte au podium DUEL.`,
   ] : [
@@ -127,6 +128,7 @@ function showRules() {
     `A bomb falls in a <b>red circle</b> on the ground: get out of the circle before it explodes!`,
     `Your <b>fuel</b> goes down while you fly. Fly into the <b>fuel cans</b> to fill up. Empty tank: <b>1 heart</b> less.`,
     `A missile that hits a <b>fuel can</b> makes it <b>explode</b>: 1 heart less right next to it, and the blast pushes the planes around it away.`,
+    `A round takes too long? After <b>${Math.round(DUEL.shrinkAfterMs / 1000)} seconds</b>, the <b>red circle shrinks</b>: the planes are closer and the missiles more dangerous.`,
     `In a duel, every plane has <b>the same strength</b>.`,
     `The winner gets <b>${DUEL.winBonusCoins} coins</b>. Beating a real player counts on the DUEL podium.`,
   ];

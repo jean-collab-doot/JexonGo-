@@ -67,6 +67,15 @@ export const DUEL = {
   barrelRespawnMs: 6000,  // a new one this long after one is gone
   barrelHit: 0.5,         // plane sizes: a missile this close blows it up
   barrelHeartR: 1.6,      // plane sizes: a heart lost this close to the blast
+  // THE SHRINKING CIRCLE: a round that lasts too long gets harder. After
+  // shrinkAfterMs of play, the red circle gets smaller over shrinkMs, down to
+  // shrinkMinRadius: the planes are closer, missiles come faster, and they
+  // home a little better (missileTurnMax). Every round starts full again.
+  shrinkAfterMs: 60000,   // 1 minute of play in the round
+  shrinkMs: 60000,        // then 1 minute to get small
+  shrinkMinRadius: 4.5,   // plane sizes (it starts at arenaRadius)
+  shrinkWarnMs: 5000,     // the warning comes this long before
+  missileTurnMax: 1.35,   // rad per second once the circle is small (still under a plane's 1.9)
   barrelPushR: 3.4,       // plane sizes: pushed away this close
   barrelPush: 7,          // plane sizes per second, right at the barrel
 };
@@ -121,10 +130,20 @@ const ALLY = {
 };
 const allySlots = () => Object.fromEntries(DUEL_ALLIES.map(a => [a.id, { left: a.uses, readyAt: a.firstMs }]));
 
+// How small the circle got: 0 = full, 1 = as small as it gets.
+function shrinkK() {
+  if (!D) return 0;
+  return Math.max(0, Math.min(1, (D.zone - DUEL.shrinkAfterMs) / DUEL.shrinkMs));
+}
+// The red circle's radius now (plane sizes).
+export function duelArenaRadius() {
+  return DUEL.arenaRadius - (DUEL.arenaRadius - DUEL.shrinkMinRadius) * shrinkK();
+}
+
 // A random place inside the red circle (coins, mystery boxes).
 export function duelArenaSpot() {
   const a = Math.random() * Math.PI * 2;
-  const r = DUEL.arenaRadius * 0.8 * Math.sqrt(Math.random());
+  const r = duelArenaRadius() * 0.8 * Math.sqrt(Math.random());
   return { x: Math.sin(a) * r, y: -Math.cos(a) * r };
 }
 // A free place for a new box or crate: not on a plane, not on another one.
@@ -213,6 +232,7 @@ export function startDuel(session, e) {
     lootDue: [],                   // { kind, at }: comes back later
     set: { n: 1, me: 0, foe: 0, ended: false, pause: false },   // the round (best of 3) and the score
     clock: 0,                      // ms of duel played (the allies' reloads)
+    zone: 0,                       // ms of this round played (THE SHRINKING CIRCLE)
     ally: { me: allySlots(), foe: allySlots() },
     flights: [],                   // allies in the air: { kind, side: 'me' | 'foe', ... }
     bombs: [], blasts: [],         // the An-225's bombs and their blasts
@@ -418,7 +438,7 @@ function flyMissile(m, target, dt, realMs, homing = true) {
       m.lost = true;
       m.age = Math.max(m.age, DUEL.missileLifeMs - 700);
     } else {
-      const maxT = DUEL.missileTurn * dt;
+      const maxT = (DUEL.missileTurn + (DUEL.missileTurnMax - DUEL.missileTurn) * shrinkK()) * dt;
       m.h += Math.max(-maxT, Math.min(maxT, off));
     }
   }
@@ -484,10 +504,18 @@ export function updateDuel(dt, realMs = 16.7) {
   }
 
   // Out of the arena: the plane turns back in (game.js steers it).
-  D.outside = Math.hypot(me.x, me.y) > DUEL.arenaRadius;
+  D.outside = Math.hypot(me.x, me.y) > duelArenaRadius();
+  // THE SHRINKING CIRCLE pushes the boxes, crates and fuel cans in with it.
+  if (shrinkK() > 0) {
+    const edge = duelArenaRadius() * 0.9;
+    for (const o of [...D.loot, ...D.barrels]) {
+      const d = Math.hypot(o.x, o.y);
+      if (d > edge) { o.x *= edge / d; o.y *= edge / d; }
+    }
+  }
   updateLoot(dt, me, now, playing);
   updateBarrels(dt, now, me, playing);
-  if (playing) D.clock += realMs;
+  if (playing) { D.clock += realMs; D.zone += realMs; }
   updateAllies(dt, realMs, now, playing, meBusy, foeBusy);
 
   if (D.mode === 'online' && now >= D.nextSend) sendState();
@@ -557,7 +585,7 @@ function startSet() {
   for (let i = 0; i < DUEL.boxes; i++) spawnLoot('box', [mySpot, { x: -mySpot.x, y: mySpot.y }]);
   for (let i = 0; i < DUEL.crates; i++) spawnLoot('crate', [mySpot, { x: -mySpot.x, y: mySpot.y }]);
   D.ally = { me: allySlots(), foe: allySlots() };
-  D.clock = 0;
+  D.clock = 0; D.zone = 0;
   D.barrels = []; D.barrelDue = []; D.barrelEv = [];
   D.push = { vx: 0, vy: 0 }; f.push = { vx: 0, vy: 0 };
   if (barrelOwner()) for (let i = 0; i < DUEL.barrels; i++) spawnBarrel([mySpot, { x: -mySpot.x, y: mySpot.y }]);
@@ -920,7 +948,7 @@ function c17DropFrame(f) {
   return { open: k, run: 10 + k, jump: 20 + k, close: 30 + k }[f.dp] ?? 9;
 }
 function updateC17(f, target, dt, realMs, age) {
-  const R = DUEL.arenaRadius;
+  const R = duelArenaRadius();
   // Inside the circle: over the other plane; near the edge: back to the middle.
   const inside = Math.hypot(f.x, f.y) < R * 0.72;
   const aim = !inside ? { x: 0, y: 0 } : target || { x: 0, y: 0 };
@@ -972,7 +1000,7 @@ function releaseSoldiers(f, n) {
 }
 let _gunSoundAt = 0;
 function updateSoldiers(dt, realMs, now, playing, meBusy, foeBusy) {
-  const R = DUEL.arenaRadius * 0.95;
+  const R = duelArenaRadius() * 0.95;
   for (let i = D.soldiers.length - 1; i >= 0; i--) {
     const s = D.soldiers[i];
     if (!s) break;   // the round ended meanwhile (the lists were emptied)
@@ -1226,7 +1254,7 @@ function updateBot(dt, me, now) {
       // A missile of the player in the air that it has not seen: it keeps its
       // nose on the player (and flies into it).
       const unseen = D.mine.some(m => !m.lost);
-      if (Math.hypot(b.x, b.y) > DUEL.arenaRadius - 1.8) want = headingTo(b, { x: 0, y: 0 });
+      if (Math.hypot(b.x, b.y) > duelArenaRadius() - 1.8) want = headingTo(b, { x: 0, y: 0 });
       else if (unseen) want = toMe + Math.sin(now / 700 + b.wobbleSeed) * s.wobble * 0.5;
       else if (d < 4) want = toMe + Math.PI * 0.75 * b.circle;     // too close: away
       else if (d > 8) want = toMe + Math.sin(now / 900 + b.wobbleSeed) * s.wobble;   // too far: closer
@@ -1254,7 +1282,7 @@ function sendState(force = false) {
   wsSend({ type: 'duel_state', x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +env.heading().toFixed(3),
     tn: +(env.turn?.() || 0).toFixed(2), sh: Math.max(0, Math.round(D.shield.me - now)),
     be: D.barrelEv.map(e => [e.id, e.e]),
-    ...(barrelOwner() ? { bl: D.barrels.map(b => [b.id, +b.x.toFixed(2), +b.y.toFixed(2)]) } : {}), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
+    ...(barrelOwner() ? { bl: D.barrels.map(b => [b.id, +b.x.toFixed(2), +b.y.toFixed(2)]) } : {}), zc: Math.round(D.zone), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
 }
 
 // Its plane follows the place it sends, predicted between two messages.
@@ -1289,6 +1317,8 @@ function ensureHandlers() {
     const sameSet = (Number(msg.s) || 1) === D.set.n && !D.set.pause;
     if (sameSet && Number.isFinite(msg.hp)) f.hp = Math.max(0, Math.min(DUEL.lives, msg.hp | 0));
     if (sameSet) barrelMessage(msg);
+    // THE SHRINKING CIRCLE: the guest follows the host's round clock (same circle).
+    if (sameSet && D.session.role === 'guest' && Number.isFinite(msg.zc) && Math.abs(msg.zc - D.zone) > 400) D.zone = Math.max(0, msg.zc);
     // Its shield (its game decides it): seen on its plane here.
     if (sameSet && Number.isFinite(msg.sh)) D.shield.foe = now + Math.max(0, Math.min(DUEL.shieldMaxMs + DUEL.shieldAfterMs, msg.sh));
     f.q = !!msg.q;
@@ -1369,9 +1399,18 @@ function finish(won, { forfeit = false } = {}) {
 // The red dotted circle, under the planes.
 export function drawDuelArena(ctx, now) {
   if (!D || !env) return;
-  const c = env.screenOf(0, 0), r = DUEL.arenaRadius * env.planeSize();
+  const c = env.screenOf(0, 0), r = duelArenaRadius() * env.planeSize();
   const lw = Math.max(3, env.planeSize() * 0.07);
   ctx.save();
+  // THE SHRINKING CIRCLE: where it is going (thin white dots) while it shrinks.
+  const k = shrinkK(), warn = D.zone > DUEL.shrinkAfterMs - DUEL.shrinkWarnMs;
+  if (warn && k < 1) {
+    ctx.setLineDash([lw * 1.5, lw * 2.5]);
+    ctx.lineWidth = Math.max(2, lw * 0.6);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath(); ctx.arc(c.x, c.y, DUEL.shrinkMinRadius * env.planeSize(), 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.lineWidth = lw * 2.2;
   ctx.strokeStyle = 'rgba(80,0,0,0.35)';
   ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.stroke();
@@ -1493,6 +1532,15 @@ export function drawDuel(ctx, now) {
     ctx.fillStyle = Math.floor(now / 400) % 2 ? '#ffe14d' : '#ffffff';
     ctx.fillText(fr() ? `${f.name} RÉPOND…` : `${f.name} IS ANSWERING…`, W / 2, y0 + size * 0.9);
   }
+  // THE SHRINKING CIRCLE: the warning, then 3 s of "it shrinks".
+  const zw = D.zone - (DUEL.shrinkAfterMs - DUEL.shrinkWarnMs);
+  if (!D.over && !D.set.pause && !D.outside && zw > 0 && zw < DUEL.shrinkWarnMs + 3000) {
+    const soon = zw < DUEL.shrinkWarnMs;
+    ctx.fillStyle = Math.floor(now / 300) % 2 ? '#ff2a2a' : '#ffffff';
+    ctx.fillText(soon
+      ? (fr() ? `LE CERCLE RÉTRÉCIT DANS ${Math.ceil((DUEL.shrinkWarnMs - zw) / 1000)}` : `THE CIRCLE SHRINKS IN ${Math.ceil((DUEL.shrinkWarnMs - zw) / 1000)}`)
+      : (fr() ? 'LE CERCLE RÉTRÉCIT !' : 'THE CIRCLE IS SHRINKING!'), W / 2, env.height() * 0.42);
+  }
   if (D.outside && !D.over) {
     ctx.fillStyle = Math.floor(now / 250) % 2 ? '#ff2a2a' : '#ffe14d';
     ctx.fillText(fr() ? 'RETOURNE DANS L’ARÈNE !' : 'BACK INTO THE ARENA!', W / 2, env.height() * 0.42);
@@ -1524,7 +1572,7 @@ export function duelDebug() {
     hp: D.hp, foeHp: D.foe.hp, round: D.round.n, myDone: D.round.myDone, foeDone: D.round.foeDone,
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
-    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
+    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), zone: Math.round(D.zone), radius: +duelArenaRadius().toFixed(2), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
     flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, soldiers: D.soldiers.length, bullets: D.bullets.length, barrels: D.barrels.length, barrelIds: D.barrels.map(b => b.id).sort().join(','), push: [+D.push.vx.toFixed(2), +D.push.vy.toFixed(2)], shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),
