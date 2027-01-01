@@ -78,8 +78,10 @@ export const DUEL_ITEMS = ['shield', 'flares', 'jam', 'life'];
 // Each pilot can call allies a few times per duel. The rarer and stronger the
 // ally, the fewer calls (uses) and the longer its reload (reloadMs). firstMs:
 // it is ready this long after the start of the duel.
-//  · C-17 (common): flies over your plane and drops 3 airdrop crates just
-//    ahead of it (heart, protection bubble or coins).
+//  · C-17 (common): flies to the other plane, stays in the red circle and
+//    drops 3 to 12 paratroopers (3 per jump), then leaves the circle. The
+//    paratroopers come down slowly and fire machine-gun bullets at the other
+//    plane (dodged by flying on: they go where the plane was).
 //  · ESCORTE (rare): 2 F-15 fly to the other plane and fire 2 missiles each
 //    (dodged like every missile: a hard turn).
 //  · AN-225 (legendary): flies over the other plane and drops 3 big bombs
@@ -93,8 +95,15 @@ export const DUEL_ALLIES = [
 ];
 const ALLY_BY_ID = Object.fromEntries(DUEL_ALLIES.map(a => [a.id, a]));
 const ALLY = {
-  c17Speed: 4.4,          // plane sizes per second (a plane flies 2.2)
-  c17Crates: 3,
+  c17Speed: 3.6,          // plane sizes per second (a plane flies 2.2)
+  c17DropSpeed: 2.6,      // slower while it drops its soldiers
+  soldiers: [3, 12],      // paratroopers per C-17 (3 per jump)
+  soldierLifeMs: 13000,   // then it has landed (gone)
+  soldierBursts: 3,       // machine-gun bursts per soldier
+  soldierRange: 7,        // it fires at a plane this close (plane sizes)
+  bulletSpeed: 5.5,       // plane sizes per second, straight
+  bulletLifeMs: 1700,
+  bulletHit: 0.38,
   escortSpeed: 3.4,
   escortTurn: 2.4,        // rad per second
   escortFire: [1.8, 8],   // the F-15 fire from this far (plane sizes)
@@ -207,6 +216,7 @@ export function startDuel(session, e) {
     ally: { me: allySlots(), foe: allySlots() },
     flights: [],                   // allies in the air: { kind, side: 'me' | 'foe', ... }
     bombs: [], blasts: [],         // the An-225's bombs and their blasts
+    soldiers: [], bullets: [],     // the C-17's paratroopers and their bullets
     shield: { me: 0, foe: 0 },     // THE SHIELD: up to this time (performance.now)
     barrels: [], barrelDue: [],    // fuel barrels { id, x, y, t } and the ones to come back
     barrelSeq: 0, barrelGone: new Set(), barrelSeen: new Set(), barrelEv: [],
@@ -523,7 +533,7 @@ function endSet(iWon) {
   if (st.me >= DUEL.roundsToWin || st.foe >= DUEL.roundsToWin) { finish(st.me > st.foe); return; }
   // The break: no question, no missile, no attack.
   st.pause = true;
-  D.mine = []; D.theirs = []; D.bombs = []; D.flights = [];
+  D.mine = []; D.theirs = []; D.bombs = []; D.flights = []; D.soldiers = []; D.bullets = [];
   D.round = { ...D.round, myDone: true, foeDone: true, myShot: false, foeShot: false, waiting: true };
   env.roundOver?.({ won: iWon, n: st.n, me: st.me, foe: st.foe, foeName: D.foe.name });
   const sid = D.sid;
@@ -753,8 +763,9 @@ function useAlly(slots, id) {
 export function duelCallAlly(id) {
   if (!D || D.over || D.set.pause || !env?.playing() || !allyReady(D.ally.me, id) || !useAlly(D.ally.me, id)) return false;
   const me = env.me(), h = env.heading();
-  spawnFlight(id, 'me', { x: me.x, y: me.y, h });
-  if (D.mode === 'online') wsSend({ type: 'duel_ally', s: D.set.n, kind: id, x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +h.toFixed(3) });
+  const n = soldierCount();
+  spawnFlight(id, 'me', { x: me.x, y: me.y, h }, n);
+  if (D.mode === 'online') wsSend({ type: 'duel_ally', s: D.set.n, kind: id, x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +h.toFixed(3), n });
   env.allyCalled?.(id, true);
   return true;
 }
@@ -771,14 +782,17 @@ export function duelAllyState() {
   });
 }
 
-function spawnFlight(kind, side, from) {
+const soldierCount = () => ALLY.soldiers[0] + Math.floor(Math.random() * (ALLY.soldiers[1] - ALLY.soldiers[0] + 1));
+function spawnFlight(kind, side, from, n = soldierCount()) {
   const now = performance.now();
   const target = targetOf(side);
   if (kind === 'c17') {
-    // From behind the caller, catching up with it (it flies twice as fast).
-    const h = from.h + (Math.random() - 0.5) * 0.6;
+    // From behind the caller, toward the other plane; n soldiers on board
+    // (the same number in both games: it comes with the call).
+    const h = target ? headingTo(from, target) : from.h;
     const back = dirOf(h);
-    D.flights.push({ kind, side, x: from.x - back.x * 7, y: from.y - back.y * 7, h, t: 0, phase: 'in', born: now });
+    const left = Math.max(ALLY.soldiers[0], Math.min(ALLY.soldiers[1], n | 0));
+    D.flights.push({ kind, side, x: from.x - back.x * 4, y: from.y - back.y * 4, h, t: 0, phase: 'in', born: now, left });
   } else if (kind === 'escort') {
     // Two F-15 just behind the caller, one on each side.
     const d = dirOf(from.h), sx = -d.y, sy = d.x;
@@ -811,6 +825,7 @@ function rollAlly(f, dt, realMs) {
 // Its picture in the sheet: 0-9 bank left, 10-19 bank right, 20-29 level
 // flight (C-17: 28-29, the engines' loop).
 function allyFrame(f) {
+  if (f.kind === 'c17' && f.phase === 'drop') return c17DropFrame(f);
   const b = Math.min(9, Math.round(Math.abs(f.bank || 0) * 6));
   if (b > 0) return (f.bank > 0 ? 0 : 10) + b;
   const k = Math.floor((f.burn || 0) / 117);
@@ -824,9 +839,9 @@ function fly(f, speed, dt) {
 }
 
 function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
-  // The bot calls its own allies now and then (not the C-17: it takes no crates).
+  // The bot calls its own allies now and then.
   if (D.bot && playing && !D.over && !D.set.pause) {
-    for (const id of ['escort', 'an225']) {
+    for (const id of ['c17', 'escort', 'an225']) {
       if (!allyReady(D.ally.foe, id) || D.flights.some(f => f.side === 'foe' && f.kind === id)) continue;
       if (Math.random() < ALLY.botChance * (0.6 + 0.8 * D.bot.dodge) * dt && useAlly(D.ally.foe, id)) {
         spawnFlight(id, 'foe', { x: D.foe.x, y: D.foe.y, h: D.foe.h });
@@ -852,15 +867,7 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
       continue;
     }
     if (f.kind === 'c17') {
-      // It flies to the caller's plane and drops the crates just ahead of it.
-      turnToward(f, headingTo(f, caller), 1.4, dt);
-      fly(f, ALLY.c17Speed, dt);
-      rollAlly(f, dt, realMs);
-      if (dist(f, caller) < 1.1 || age > 9000) {
-        if (f.side === 'me' && !D.over) dropCrates(caller, env.heading());
-        env.allyDrop?.(f.kind, env.screenOf(f.x, f.y));
-        f.phase = 'leave';
-      }
+      updateC17(f, target, dt, realMs, age);
       continue;
     }
     if (f.kind === 'escort') {
@@ -897,18 +904,149 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
     }
   }
   updateBombs(realMs, now, meBusy, foeBusy);
+  updateSoldiers(dt, realMs, now, playing, meBusy, foeBusy);
 }
 
-// The C-17's crates: just ahead of the caller's plane, so it flies into them.
-function dropCrates(me, h) {
-  const d = dirOf(h), sx = -d.y, sy = d.x;
-  const spots = [[2.3, 0], [3.4, -1.1], [3.4, 1.1]].slice(0, ALLY.c17Crates);
-  for (const [a, b] of spots) {
-    let x = me.x + d.x * a + sx * b, y = me.y + d.y * a + sy * b;
-    const r = Math.hypot(x, y), max = DUEL.arenaRadius * 0.9;
-    if (r > max) { x *= max / r; y *= max / r; }   // never out of the red circle
-    D.loot.push({ kind: 'crate', x, y, t: Math.random() * 100, fall: CRATE_FALL_MS, extra: true });
+// ── THE C-17 AND ITS PARATROOPERS ──────────────────────────────────────────
+// It flies to the other plane, then circles over it inside the red circle:
+// door open (c17-drop 0-9), soldiers run (10-19), jump (20-29): three
+// paratroopers leave, again until all are out; door closes (30-39), and it
+// flies out of the circle. One picture every C17_FRAME_MS.
+const C17_FRAME_MS = 100;
+const C17_BETWEEN_MS = 1500, C17_STAY_MS = 700;
+const CHUTES = [{ x: 165, y: 222 }, { x: 128, y: 238 }, { x: 91, y: 216 }];   // game/c17.js
+function c17DropFrame(f) {
+  const k = Math.min(9, Math.floor(f.dpT / C17_FRAME_MS));
+  return { open: k, run: 10 + k, jump: 20 + k, close: 30 + k }[f.dp] ?? 9;
+}
+function updateC17(f, target, dt, realMs, age) {
+  const R = DUEL.arenaRadius;
+  // Inside the circle: over the other plane; near the edge: back to the middle.
+  const inside = Math.hypot(f.x, f.y) < R * 0.72;
+  const aim = !inside ? { x: 0, y: 0 } : target || { x: 0, y: 0 };
+  if (f.phase === 'in') {
+    turnToward(f, headingTo(f, aim), 1.3, dt);
+    fly(f, ALLY.c17Speed, dt);
+    rollAlly(f, dt, realMs);
+    if ((target && dist(f, target) < 3 && Math.hypot(f.x, f.y) < R * 0.9) || age > 9000) { f.phase = 'drop'; f.dp = 'open'; f.dpT = 0; }
+    return;
   }
+  // Dropping: slower, circling over the other plane.
+  turnToward(f, headingTo(f, aim), 0.9, dt);
+  fly(f, ALLY.c17DropSpeed, dt);
+  rollAlly(f, dt, realMs);
+  const paused = D.set.pause || D.over;
+  f.dpT += realMs;
+  const over = f.dpT >= C17_FRAME_MS * 10;
+  const next = dp => { f.dp = dp; f.dpT = 0; };
+  if (f.dp === 'open') { if (over && !paused) next('run'); }
+  else if (f.dp === 'run') { if (over) next('jump'); }
+  else if (f.dp === 'jump') {
+    if (over) {
+      releaseSoldiers(f, Math.min(3, f.left));
+      f.left -= 3;
+      next(f.left > 0 ? 'between' : 'stay');
+    }
+  } else if (f.dp === 'between') { if (f.dpT >= C17_BETWEEN_MS && !paused) next('run'); }
+  else if (f.dp === 'stay') { if (f.dpT >= C17_STAY_MS) next('close'); }
+  else if (f.dp === 'close' && over) {
+    // Done: it flies out of the circle (away from the middle).
+    f.phase = 'leave';
+    f.leaveH = headingTo({ x: 0, y: 0 }, f);
+  }
+  if (paused && f.dp !== 'close' && f.dp !== 'stay') { f.left = 0; next('close'); }
+}
+function releaseSoldiers(f, n) {
+  const k = 2.3 / 256, cs = Math.cos(f.h), sn = Math.sin(f.h);
+  const d = dirOf(f.h);
+  for (let i = 0; i < n; i++) {
+    const lx = (CHUTES[i].x - 128) * k, ly = (CHUTES[i].y - 128) * k;
+    D.soldiers.push({
+      side: f.side, x: f.x + lx * cs - ly * sn, y: f.y + lx * sn + ly * cs,
+      vx: d.x * 0.9 + (Math.random() - 0.5) * 0.5, vy: d.y * 0.9 + (Math.random() - 0.5) * 0.5,
+      t: 0, sw: Math.random() * 6.3, bursts: ALLY.soldierBursts, burst: 0,
+      nextAt: 1100 + i * 450 + Math.random() * 600, muzzle: 0,
+    });
+  }
+  env.allyDrop?.('c17', env.screenOf(f.x, f.y));
+}
+let _gunSoundAt = 0;
+function updateSoldiers(dt, realMs, now, playing, meBusy, foeBusy) {
+  const R = DUEL.arenaRadius * 0.95;
+  for (let i = D.soldiers.length - 1; i >= 0; i--) {
+    const s = D.soldiers[i];
+    if (!s) break;   // the round ended meanwhile (the lists were emptied)
+    s.t += realMs;
+    if (s.t > ALLY.soldierLifeMs) { D.soldiers.splice(i, 1); continue; }   // landed
+    // It glides away from the ramp, then hangs under its canopy, swaying.
+    const slow = Math.exp(-1.6 * dt);
+    s.vx *= slow; s.vy *= slow;
+    s.x += (s.vx + Math.cos(s.sw + s.t / 900) * 0.12) * dt;
+    s.y += s.vy * dt;
+    const r = Math.hypot(s.x, s.y);
+    if (r > R) { s.x *= R / r; s.y *= R / r; }
+    s.muzzle = Math.max(0, s.muzzle - realMs);
+    // Fire: short bursts at the other plane, where it will be (roughly).
+    const target = targetOf(s.side);
+    const shielded = s.side === 'me' ? foeBusy : meBusy;
+    if (!target || !playing || D.over || shielded || s.t < s.nextAt || s.bursts <= 0) continue;
+    const d = dist(s, target);
+    if (d > ALLY.soldierRange || d < 0.7) { s.nextAt = s.t + 300; continue; }
+    if (s.burst <= 0) { s.burst = gentleFx() ? 1 : 2; s.lead = Math.random() * 0.7; }
+    const th = s.side === 'me' ? D.foe.h : env.heading();
+    const tv = dirOf(th), travel = d / ALLY.bulletSpeed;
+    const ax = target.x + tv.x * PLANE_SPEED * travel * s.lead, ay = target.y + tv.y * PLANE_SPEED * travel * s.lead;
+    const h = headingTo(s, { x: ax, y: ay }) + (Math.random() - 0.5) * 0.12;
+    const v = dirOf(h);
+    D.bullets.push({ side: s.side, x: s.x, y: s.y, vx: v.x * ALLY.bulletSpeed, vy: v.y * ALLY.bulletSpeed, age: 0 });
+    s.muzzle = 90;
+    if (now - _gunSoundAt > 90) { _gunSoundAt = now; env.gun?.(); }
+    s.burst--;
+    if (s.burst <= 0) { s.bursts--; s.nextAt = s.t + 2600 + Math.random() * 1600; } else s.nextAt = s.t + 150;
+  }
+  for (let i = D.bullets.length - 1; i >= 0; i--) {
+    const b = D.bullets[i];
+    if (!b) break;   // the round ended meanwhile
+    b.age += realMs;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.age > ALLY.bulletLifeMs) { D.bullets.splice(i, 1); continue; }
+    if (D.over || !counts(b.side)) continue;
+    const target = targetOf(b.side);
+    if (!target || dist(b, target) > ALLY.bulletHit) continue;
+    D.bullets.splice(i, 1);
+    if (b.side === 'foe') {
+      if (meBusy || !playing) env.spark(env.screenOf(b.x, b.y));
+      else if (!hurtMe(now, `g${i}`)) env.spark(env.screenOf(b.x, b.y));
+    } else if (foeBusy || !hurtFoe(now)) env.spark(env.screenOf(b.x, b.y));
+  }
+}
+function drawSoldiers(ctx) {
+  const ps = env.planeSize();
+  const W = env.width(), H = env.height();
+  for (const s of D.soldiers) {
+    const p = env.screenOf(s.x, s.y);
+    if (p.x < -60 || p.y < -60 || p.x > W + 60 || p.y > H + 60) continue;
+    // It grows from the small canopy seen behind the C-17 (like the levels),
+    // and fades as it lands.
+    const k = 0.45 + 0.55 * Math.min(1, s.t / 830);
+    const size = ps * 0.62 * k;
+    const swing = Math.sin(s.sw + s.t / 470);
+    const frame = s.muzzle > 0 ? 4 + Math.floor(s.muzzle / 50) % 2 : Math.floor(s.t / 233) % 4;
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = Math.min(1, (ALLY.soldierLifeMs - s.t) / 700);
+    drawFrame(ctx, 'enemy-soldier', frame, p.x, p.y, size * 40 / 48, size, { rotate: swing * 0.09 });
+    // Whose side: a small green (ours) or red (theirs) pixel diamond above.
+    const px = Math.max(2, Math.round(ps * 0.04));
+    ctx.fillStyle = s.side === 'me' ? '#5ee87a' : '#ff5a5a';
+    const y = Math.round(p.y - size * 0.62);
+    ctx.fillRect(Math.round(p.x - px / 2), y - px, px, px);
+    ctx.fillRect(Math.round(p.x - px * 1.5), y, px * 3, px);
+    ctx.fillRect(Math.round(p.x - px / 2), y + px, px, px);
+    ctx.restore();
+  }
+  const list = D.bullets.map(b => { const q = env.screenOf(b.x, b.y); return { x: q.x, y: q.y, vx: b.vx, vy: b.vy, type: 'enemy-machine-gun' }; });
+  if (list.length) env.drawMissiles(ctx, list, true);
 }
 
 // An F-15's missile: like a pilot's (it follows, a hard turn dodges it).
@@ -934,6 +1072,7 @@ function dropBombs(f, spot, th) {
 function updateBombs(realMs, now, meBusy, foeBusy) {
   for (let i = D.bombs.length - 1; i >= 0; i--) {
     const b = D.bombs[i];
+    if (!b) break;   // the round ended meanwhile (the lists were emptied)
     b.t += realMs;
     if (b.t < b.T) continue;
     D.bombs.splice(i, 1);
@@ -974,6 +1113,7 @@ function drawBombZones(ctx) {
 
 // The allies in the air, the falling bombs and their blasts.
 function drawAllies(ctx, now) {
+  drawSoldiers(ctx);
   const ps = env.planeSize();
   const W = env.width(), H = env.height();
   const off = (p, m) => p.x < -m || p.y < -m || p.x > W + m || p.y > H + m;
@@ -988,7 +1128,7 @@ function drawAllies(ctx, now) {
     ctx.imageSmoothingEnabled = false;
     // The sheets are drawn nose up: turned by its heading, the nose points
     // where it flies (0 = up), rolling in its turns.
-    const key = f.kind === 'c17' ? 'c17-fly' : f.kind === 'an225' ? 'enemy-an225' : 'enemy-f15-v1';
+    const key = f.kind === 'c17' ? (f.phase === 'drop' ? 'c17-drop' : 'c17-fly') : f.kind === 'an225' ? 'enemy-an225' : 'enemy-f15-v1';
     drawFrame(ctx, key, allyFrame(f), p.x, p.y, size, size, { rotate: f.h });
     // Whose side it is on: a small green (ours) or red (theirs) tag.
     ctx.globalAlpha = a * 0.95;
@@ -1037,7 +1177,7 @@ function foeAllyMessage(msg) {
   if (!ALLY_BY_ID[id] || !useAlly(D.ally.foe, id)) return;   // never more than its uses
   const x = Number(msg.x), y = Number(msg.y), h = Number(msg.h);
   const from = [x, y, h].every(Number.isFinite) ? { x, y, h } : { x: D.foe.x, y: D.foe.y, h: D.foe.h };
-  spawnFlight(id, 'foe', from);
+  spawnFlight(id, 'foe', from, Number(msg.n) || undefined);
   env.allyCalled?.(id, false);
 }
 
@@ -1385,7 +1525,7 @@ export function duelDebug() {
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
     h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
-    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, barrels: D.barrels.length, barrelIds: D.barrels.map(b => b.id).sort().join(','), push: [+D.push.vx.toFixed(2), +D.push.vy.toFixed(2)], shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
+    flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, soldiers: D.soldiers.length, bullets: D.bullets.length, barrels: D.barrels.length, barrelIds: D.barrels.map(b => b.id).sort().join(','), push: [+D.push.vx.toFixed(2), +D.push.vy.toFixed(2)], shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),
   };

@@ -5555,7 +5555,7 @@ function startDuelGame() {
   const ps = getPlayerSize();
   _freeCam = { x: spot.x - G.player.x / ps, y: spot.y - G.player.y / ps };
   preloadCoopSprites(session.foeAircraft || 't6');
-  for (const key of ['c17-fly', 'enemy-f15-v1', 'enemy-an225', 'nuke-pivot']) preloadSprite(key).catch(() => {});
+  for (const key of ['c17-fly', 'c17-drop', 'enemy-soldier', 'enemy-f15-v1', 'enemy-an225', 'nuke-pivot']) preloadSprite(key).catch(() => {});
   startDuel(session, duelEnv());
   showDuelAllies(true);
   if (session.mode === 'online') G.coopLinkOpen = true;   // main.js leaveCoopLink closes the room
@@ -5592,6 +5592,7 @@ function duelEnv() {
     mobile: () => isTouchMobile(),
     nextQuestion: () => nextQuestion(),
     sound: () => SFX.missile('missile'),
+    gun: () => SFX.missile('gun'),
     spark: p => spawnHitSpark(G.particles, p.x, p.y),
     boom: (p, big) => {
       spawnMissileExplosion(G.particles, p.x, p.y, 'default', big ? 30 : 16);
@@ -5705,10 +5706,11 @@ function duelAllyCallout(id, mine) {
   const ui = ALLY_UI[id];
   if (!ui) return;
   if (mine) {
-    const what = { c17: fr ? 'CAISSES EN APPROCHE' : 'CRATES INBOUND', escort: fr ? 'EN ROUTE' : 'INBOUND', an225: fr ? 'EN ROUTE' : 'INBOUND' }[id];
+    const what = { c17: fr ? 'PARACHUTISTES EN ROUTE' : 'PARATROOPERS INBOUND', escort: fr ? 'EN ROUTE' : 'INBOUND', an225: fr ? 'EN ROUTE' : 'INBOUND' }[id];
     callout({ title: `${fr ? ui.fr : ui.en} : ${what}`, priority: 3, now: true });
   } else {
     const warn = id === 'an225' ? (fr ? 'AN-225 ENNEMI ! SORS DES CERCLES ROUGES' : 'ENEMY AN-225! LEAVE THE RED CIRCLES')
+      : id === 'c17' ? (fr ? 'PARACHUTISTES ENNEMIS ! BOUGE' : 'ENEMY PARATROOPERS! KEEP MOVING')
       : (fr ? 'ESCORTE ENNEMIE ! ESQUIVE' : 'ENEMY ESCORT! DODGE');
     callout({ title: warn, priority: 3, now: true });
   }
