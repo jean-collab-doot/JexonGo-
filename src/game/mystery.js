@@ -36,6 +36,13 @@ export const ITEMS = {
   bomb:      { fr: 'BOMBE NUCLÉAIRE', en: 'NUKE', w: 5, kidFr: 'MÉGA-BOMBE', kidEn: 'MEGA BOMB', dFr: 'Tout explose !', dEn: 'Everything blows up!' },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
+// DUEL (game/duel.js DUEL_ITEMS): what the attack items do to the other pilot.
+const DUEL_TEXT = {
+  jam:       { fr: "L'avion de ton adversaire tourne sur lui-même", en: "Your opponent's plane spins out of control" },
+  torch:     { fr: "Vise l'adversaire : il perd des cœurs", en: 'Aim at your opponent: it loses hearts' },
+  laser:     { fr: "Vise l'adversaire : il perd des cœurs", en: 'Aim at your opponent: it loses hearts' },
+  lightning: { fr: "La foudre frappe ton adversaire", en: 'Lightning strikes your opponent' },
+};
 // Names the test URL accepts (?boite=1&item=eclair).
 const TEST_NAMES = { bouclier: 'shield', shield: 'shield', vie: 'life', life: 'life', laser: 'laser', bombe: 'bomb', bomb: 'bomb', eclair: 'lightning', 'éclair': 'lightning',
   lightning: 'lightning', brouillage: 'jam', jam: 'jam', chalumeau: 'torch', torch: 'torch', leurres: 'flares', flares: 'flares', seconde: 'second', second: 'second', xp2: 'xp2', xp: 'xp2' };
@@ -74,15 +81,16 @@ function fresh() {
     beams: [], bolts: [], flares: [], pops: [], sparks: [],
     lightningQueue: [], lightningGap: 0, noSpawn: 0,
     torchT: 0, jetT: 0,
-    gentle: false, lang: 'fr', forceItem: null, forceEvery: false,
+    gentle: false, lang: 'fr', duel: false, forceItem: null, forceEvery: false,
     hud: null, hudT: 0,
   };
 }
-export function resetMystery({ gentle = false, lang = 'fr' } = {}) {
+export function resetMystery({ gentle = false, lang = 'fr', duel = false } = {}) {
   endJam();
   if (typeof document !== 'undefined') hideBanner();
   S = fresh();
   S.gentle = gentle;
+  S.duel = duel;
   S.lang = lang;
   // Test version only: ?boite=1 (a box at every question), &item=eclair.
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
@@ -204,6 +212,8 @@ function activate(key, env) {
   const it = ITEMS[key];
   if (key === 'life') { env.addLife(); burst(env.player.x, env.player.y, '#ff4d6d'); return; }
   if (key === 'bomb') { env.nuke(); return; }
+  // DUEL: BROUILLAGE and ÉCLAIR act at once on the other pilot (game/duel.js).
+  if (env.duelItem?.(key)) return;
   if (key === 'lightning') {
     S.lightningQueue = G.enemies.filter(e => e.active && !e.turncoat).sort((a, b) => a.x - b.x);
     // a bolt also strikes the crate and a mystery box on screen
@@ -216,7 +226,10 @@ function activate(key, env) {
   }
   const cur = S.active[key] || {};
   if (it.count) S.active[key] = { count: (cur.count || 0) + it.count };
-  else S.active[key] = { left: Math.max(cur.left || 0, 0) + it.frames, total: it.frames };
+  else {
+    const frames = env.itemFrames?.(key) || it.frames;   // DUEL: shorter aimed items
+    S.active[key] = { left: Math.max(cur.left || 0, 0) + frames, total: frames };
+  }
   if (key === 'shield') S.active.shield.hits = 1;
   if (key === 'jam') G.enemyMissiles.forEach(m => fizzle(m));
 }
@@ -350,6 +363,12 @@ function torchStep(step, env) {
     if (inJet) e.mysBurn = e.type === 'boss' ? -1 : 36;
     if (e.mysBurn === -1) { env.kill(e, 1, 'fire'); e.mysBurn = 0; }
   }
+  // DUEL: the other pilot's plane in the flames loses a heart (game/duel.js).
+  const f = env.foeTarget?.();
+  if (f && rayDist(r, f) < env.playerSize * 0.25 + f.r) {
+    if (Math.random() < 0.6 * step) S.sparks.push({ x: f.x + (Math.random() - 0.5) * f.r * 2, y: f.y + (Math.random() - 0.5) * f.r, vx: (Math.random() - 0.5) * 0.6, vy: -1 - Math.random(), t: 0, life: 24, c: flameColor() });
+    env.hitFoe?.('torch');
+  }
 }
 // Laser: a beam where the player aims, all the time while it lasts; an
 // enemy in the beam is destroyed after a short moment (a boss loses one
@@ -367,6 +386,13 @@ function laserStep(step, env) {
       else if (e.mysLaser >= 8) env.kill(e, 99, 'ray');
     } else if (e.mysLaser) e.mysLaser = Math.max(0, e.mysLaser - step);
   }
+  // DUEL: the other pilot's plane held in the beam a moment loses a heart.
+  const f = env.foeTarget?.();
+  if (f && rayDist(r, f) < env.playerSize * 0.18 + f.r) {
+    S.foeLaser = (S.foeLaser || 0) + step;
+    if (Math.random() < 0.5 * step) S.sparks.push({ x: f.x + (Math.random() - 0.5) * f.r * 2, y: f.y + (Math.random() - 0.5) * f.r * 2, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, t: 0, life: 16, c: S.gentle ? RAINBOW[Math.floor(Math.random() * 6)] : '#bff3ff' });
+    if (S.foeLaser >= 12) { S.foeLaser = 0; env.hitFoe?.('laser'); }
+  } else if (S.foeLaser) S.foeLaser = Math.max(0, S.foeLaser - step);
   S.laserHum = (S.laserHum || 0) - step;
   if (S.laserHum <= 0) { S.laserHum = 20; SFX.missile?.('laser'); }
 }
@@ -652,7 +678,8 @@ function showBanner(key, ally) {
   el.innerHTML = `<span class="mystery-banner-icon" style="background-image:url('/assets/mystery/${key}.png')"></span>`
     + `<span class="mystery-banner-text"><b></b><small></small></span>`;
   el.querySelector('b').textContent = name;
-  el.querySelector('small').textContent = fr ? it.dFr : it.dEn;
+  const dt = S.duel && DUEL_TEXT[key];
+  el.querySelector('small').textContent = dt ? (fr ? dt.fr : dt.en) : (fr ? it.dFr : it.dEn);
   host.appendChild(el);
 }
 function leaveBanner() { document.getElementById('mystery-banner')?.classList.add('is-leaving'); }

@@ -69,7 +69,7 @@ import {
 import { AIRCRAFT } from '../data/aircraft.js';
 import {
   DUEL, DUEL_ITEMS, startDuel, stopDuel, duelStartSpot, duelQuestionShown, duelQuestionDone, duelWrongAnswer, duelPlayerFire, duelBarrels,
-  updateDuel, duelSteer, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
+  updateDuel, duelSteer, duelSpin, duelUseItem, duelItemFrames, duelFoeTarget, duelItemHit, drawDuelArena, drawDuel, duelFoeMarker, duelArenaSpot, duelHeal, duelLoot, drawDuelLoot,
   DUEL_ALLIES, duelCallAlly, duelAllyState, duelRounds,
 } from '../game/duel.js';
 import { loadMap25d } from '../game/map25d.js';
@@ -1909,7 +1909,10 @@ function freeSteer(input) {
 // One frame of free flight: steer, move the camera, move the world.
 function freeFlightStep() {
   const busy = _cutsceneActive || _playerDestroyed || _fuelCrash || _correctionWaiting;
-  freeSteer(_spectating && _coop?.seen && !_cutsceneActive ? steerToward(_coop.x, _coop.y) : busy ? 0
+  // DUEL, BROUILLAGE from the other pilot: the plane spins on itself, no steering.
+  const spin = _duel && !busy ? duelSpin() : 0;
+  if (spin) setFreeHeading(freeHeading() + spin * _frameStep / 60);
+  freeSteer(spin ? 0 : _spectating && _coop?.seen && !_cutsceneActive ? steerToward(_coop.x, _coop.y) : busy ? 0
     : _duel ? duelSteer(freeInput()) : freeInput());   // DUEL: back into the red circle
   if (_cutsceneActive) flyOnlyFree(_frameStep);
   else {
@@ -5621,6 +5624,8 @@ function duelEnv() {
     roundStart: r => duelRoundStart(r),
     resetSpot: spot => duelResetSpot(spot),
     allyDrop: () => SFX.airdropRelease?.(),
+    thunder: () => SFX.thunder?.(),
+    jammedMe: () => { SFX.missile?.('laser'); shakeFrames = Math.max(shakeFrames, 8); },
   };
 }
 
@@ -6567,7 +6572,7 @@ function mysteryPlanFor(block) {
 }
 function setupMystery() {
   setMysteryTestAllowed(FULL_UNLOCK);
-  resetMystery({ gentle: gentleFx(), lang: getLang() });
+  resetMystery({ gentle: gentleFx(), lang: getLang(), duel: _duel });
   // also in the new players' first practice game (user's choice), once its
   // flying and aiming lessons are over (maybeSpawnMystery)
   _mysteryOn = !isTutorialActive();
@@ -6587,23 +6592,29 @@ function mysteryEnv() {
     aimAngle: _free ? freeHeading() : _aimAngle,
     // free flight: the box and its item come toward the player
     free: _free, move: (o, step) => freeLoot(o, step, o.size || 32), shiftList: list => shiftAll(list),
-    paused: answeringQuestion() || _correctionWaiting,
+    // DUEL: the fight goes on during the questions, so the items do too
+    paused: _duel ? false : answeringQuestion() || _correctionWaiting,
     hudX: 34 * k, hudY: 150 * k,
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
     enemySize: getEnemyDrawSize,
     roll: mysteryRoll, crateTarget: airdropTarget, openCrate: openAirdrop,
     addLife: () => { G.lives = _duel ? duelHeal() : Math.min(_maxLives, (G.lives || 0) + 1); updateLivesHUD(); SFX.bonusHeart?.(); },
     nuke: () => launchNuke(),
+    // DUEL: the attack items work on the other pilot (game/duel.js)
+    duelItem: key => _duel && duelUseItem(key),
+    itemFrames: key => (_duel ? duelItemFrames(key) : 0),
+    foeTarget: () => (_duel ? duelFoeTarget() : null),
+    hitFoe: kind => _duel && duelItemHit(kind),
     onActivate: (key, ally) => {
       // online co-op: an item of the whole screen reaches the teammate too
       if (!ally && TEAM_ITEMS.includes(key) && _coop?.mode === 'online' && !_coop.left) wsSend({ type: 'coop_item', item: key });
     },
   };
 }
-const mysteryFlaresActive = () => _mysteryOn && mysteryItemActive('flares') && !answeringQuestion() && !_correctionWaiting;
+const mysteryFlaresActive = () => _mysteryOn && mysteryItemActive('flares') && (_duel || (!answeringQuestion() && !_correctionWaiting));
 function mysteryRoll() {
   return rollItem({
-    only: _duel ? DUEL_ITEMS : null,   // DUEL: shield, flares, jamming, heart
+    only: _duel ? DUEL_ITEMS : null,   // DUEL: shield, flares, heart + jamming, blowtorch, laser, lightning on the other pilot
     livesFull: (G.lives || 0) >= _maxLives || _godMode || (G.practiceMode && !G.practiceHearts),
     nukeBusy: _nukeMissileAnim > 0 || _nukeAnim > 0,
   });

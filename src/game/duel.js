@@ -75,13 +75,24 @@ export const DUEL = {
   shrinkMs: 60000,        // then 1 minute to get small
   shrinkMinRadius: 4.5,   // plane sizes (it starts at arenaRadius)
   shrinkWarnMs: 5000,     // the warning comes this long before
-  missileTurnMax: 1.35,   // rad per second once the circle is small (still under a plane's 1.9)
+  missileTurnMax: 1.35,
+  // MYSTERY ITEMS against the other pilot (DUEL_ITEMS):
+  jamSpinMs: 3500,        // BROUILLAGE: its plane spins this long...
+  jamSpinRate: 5,         // ...this fast (rad per second: almost a turn a second), no steering
+  itemHitGapMs: 2000,     // CHALUMEAU / LASER: at most one heart lost every 2 s from the same item
+  torchMs: 8000,          // how long the CHALUMEAU lasts in a duel (its time stops during questions)
+  laserMs: 8000,          // how long the LASER lasts in a duel   // rad per second once the circle is small (still under a plane's 1.9)
   barrelPushR: 3.4,       // plane sizes: pushed away this close
   barrelPush: 7,          // plane sizes per second, right at the barrel
 };
 
 // Mystery box items in a duel (game/mystery.js rollItem): only these.
-export const DUEL_ITEMS = ['shield', 'flares', 'jam', 'life'];
+// The mystery boxes' items in the duel. The user's rule: an item that
+// attacks works on the other pilot. BROUILLAGE: its plane spins on itself
+// and cannot be steered; CHALUMEAU and LASER (aimed with the nose): a heart
+// lost when they touch it; ÉCLAIR: a bolt strikes it (a heart lost).
+// BOUCLIER, LEURRES and VIE stay for yourself.
+export const DUEL_ITEMS = ['shield', 'flares', 'jam', 'life', 'torch', 'laser', 'lightning'];
 
 // ── ALLIES: the square buttons on the side of the screen ────────────────────
 // Each pilot can call allies a few times per duel. The rarer and stronger the
@@ -242,11 +253,15 @@ export function startDuel(session, e) {
     barrelSeq: 0, barrelGone: new Set(), barrelSeen: new Set(), barrelEv: [],
     push: { vx: 0, vy: 0 },        // a barrel's blast pushes our plane
     held: { mine: false, bot: false },   // FEU! missiles waiting for a shield to end
+    spinUntil: 0, spinDir: 1,      // BROUILLAGE on our plane: it spins until then
+    itemEv: [], itemSeq: 0, itemSeen: new Set(), itemGap: {},   // items that hit the other pilot (online)
+    bolts: [],                     // ÉCLAIR: { x, y, t } strikes to draw
   };
   // The circle starts full of boxes and crates (not on the two planes).
   for (let i = 0; i < DUEL.boxes; i++) spawnLoot('box', [mySpot, foeSpot]);
   for (let i = 0; i < DUEL.crates; i++) spawnLoot('crate', [mySpot, foeSpot]);
   D.foe.push = { vx: 0, vy: 0 };
+  D.foe.spinUntil = 0;
   if (barrelOwner()) for (let i = 0; i < DUEL.barrels; i++) spawnBarrel([mySpot, foeSpot]);
   if (D.mode === 'online') ensureHandlers();
 }
@@ -516,6 +531,8 @@ export function updateDuel(dt, realMs = 16.7) {
   updateLoot(dt, me, now, playing);
   updateBarrels(dt, now, me, playing);
   if (playing) { D.clock += realMs; D.zone += realMs; }
+  D.itemEv = D.itemEv.filter(e => now - e.at < 1600);
+  D.bolts = D.bolts.filter(b => now - b.t < 450);
   updateAllies(dt, realMs, now, playing, meBusy, foeBusy);
 
   if (D.mode === 'online' && now >= D.nextSend) sendState();
@@ -588,6 +605,7 @@ function startSet() {
   D.clock = 0; D.zone = 0;
   D.barrels = []; D.barrelDue = []; D.barrelEv = [];
   D.push = { vx: 0, vy: 0 }; f.push = { vx: 0, vy: 0 };
+  D.spinUntil = 0; f.spinUntil = 0; D.bolts = []; D.itemEv = []; D.itemGap = {};
   if (barrelOwner()) for (let i = 0; i < DUEL.barrels; i++) spawnBarrel([mySpot, { x: -mySpot.x, y: mySpot.y }]);
   env.roundStart?.({ n: st.n, me: st.me, foe: st.foe });
   // The questions again: the bot game and the host start them, the guest
@@ -1263,13 +1281,129 @@ function updateBot(dt, me, now) {
   }
   const maxT = PLANE_TURN * s.turn * dt;
   const turn = Math.max(-maxT, Math.min(maxT, angDiff(want, b.h)));
-  b.h = angDiff(b.h + turn, 0);
-  b.turnRate = maxT > 0 ? turn / maxT : 0;
+  if (now < (b.spinUntil || 0)) {   // BROUILLAGE: it spins, no steering
+    b.h = angDiff(b.h + (b.spinDir || 1) * DUEL.jamSpinRate * dt, 0);
+    b.turnRate = b.spinDir || 1;
+  } else {
+    b.h = angDiff(b.h + turn, 0);
+    b.turnRate = maxT > 0 ? turn / maxT : 0;
+  }
   const d = dirOf(b.h);
   b.x += d.x * PLANE_SPEED * dt;
   b.y += d.y * PLANE_SPEED * dt;
   // now and then it circles the other way
   if (now > (b.nextFlip || 0)) { b.nextFlip = now + 6000 + Math.random() * 6000; if (b.nextFlip && Math.random() < 0.5) b.circle = -b.circle; }
+}
+
+// ── MYSTERY ITEMS AGAINST THE OTHER PILOT ───────────────────────────────────
+// game/mystery.js calls these through game.js (DUEL_ITEMS). Our game sees
+// the hit on the other plane; the bot's hearts are counted here, a real
+// player's game gets the hit in duel_state "ie" and counts its own hearts.
+const itemLive = () => !!D && !D.over && !D.set.pause && D.foe.seen && !D.foe.left && D.foe.hp > 0;
+// BROUILLAGE on our plane: the turn it makes (rad per second), or 0.
+export function duelSpin() {
+  if (!D || D.over || D.set.pause || performance.now() >= D.spinUntil) return 0;
+  return D.spinDir * DUEL.jamSpinRate;
+}
+export const duelSpinning = () => duelSpin() !== 0;
+// How long the aimed items last in a duel (frames at 60 a second), or 0.
+export function duelItemFrames(key) {
+  if (key === 'torch') return Math.round(DUEL.torchMs * 0.06);
+  if (key === 'laser') return Math.round(DUEL.laserMs * 0.06);
+  return 0;
+}
+// The other plane on the screen, for the aimed items (null: nothing to hit).
+export function duelFoeTarget() {
+  if (!itemLive()) return null;
+  const p = env.screenOf(D.foe.x, D.foe.y);
+  return { x: p.x, y: p.y, r: env.planeSize() * 0.32 };
+}
+// The other pilot gets an item's hit: the bot here, a real player by message.
+function sendItem(k) {
+  if (D.mode !== 'online') return;
+  D.itemEv.push({ id: ++D.itemSeq, k, at: performance.now() });
+  sendState(true);
+}
+function itemDamage(kind, now) {
+  const f = D.foe, p = env.screenOf(f.x, f.y);
+  if (shielded('foe', now)) { env.spark(p); return false; }   // THE SHIELD stops it
+  if (D.bot) return hurtFoe(now);
+  if (now < f.hitUntil) return false;
+  f.hitUntil = now + DUEL.hitImmuneMs;   // it blinks here (its own game counts the heart)
+  env.boom(p, false);
+  env.foeHit();
+  sendItem(kind);
+  return true;
+}
+// CHALUMEAU / LASER touching the other plane (at most a heart every 2 s).
+export function duelItemHit(kind) {
+  if (!itemLive()) return false;
+  const now = performance.now();
+  if (now < (D.itemGap[kind] || 0)) return false;
+  D.itemGap[kind] = now + DUEL.itemHitGapMs;
+  return itemDamage(kind, now);
+}
+// An item that acts at once: BROUILLAGE and ÉCLAIR. true = the duel used it
+// (game/mystery.js does nothing more with it).
+export function duelUseItem(key) {
+  if (!D) return false;
+  if (key !== 'jam' && key !== 'lightning') return false;
+  if (!itemLive()) return true;   // nobody to hit: used for nothing
+  const now = performance.now(), f = D.foe;
+  if (key === 'jam') {
+    f.spinUntil = now + DUEL.jamSpinMs;
+    f.spinDir = Math.random() < 0.5 ? -1 : 1;
+    env.spark(env.screenOf(f.x, f.y));
+    sendItem('jam');
+  } else {
+    D.bolts.push({ x: f.x, y: f.y, t: now, seed: Math.random() * 1000 });
+    env.thunder?.();
+    itemDamage('bolt', now);
+  }
+  return true;
+}
+// A real player's items on our plane (duel_state "ie").
+function itemMessage(msg, now) {
+  if (!Array.isArray(msg.ie)) return;
+  for (const ev of msg.ie.slice(0, 12)) {
+    const id = Number(ev?.[0]), k = String(ev?.[1] || '');
+    if (!Number.isFinite(id) || D.itemSeen.has(id)) continue;
+    D.itemSeen.add(id);
+    const me = env.me();
+    if (k === 'jam') {
+      D.spinUntil = now + DUEL.jamSpinMs;
+      D.spinDir = Math.random() < 0.5 ? -1 : 1;
+      env.spark(env.screenOf(me.x, me.y));
+      env.jammedMe?.();
+      continue;
+    }
+    if (k === 'bolt') { D.bolts.push({ x: me.x, y: me.y, t: now, seed: Math.random() * 1000 }); env.thunder?.(); }
+    if (k !== 'bolt' && k !== 'torch' && k !== 'laser') continue;
+    if (shielded('me', now)) { env.spark(env.screenOf(me.x, me.y)); continue; }
+    hurtMe(now, 'i' + id);
+  }
+}
+// ÉCLAIR: a pixel lightning bolt from the top of the screen down to the plane.
+function drawBolts(ctx, now) {
+  for (const b of D.bolts) {
+    const p = env.screenOf(b.x, b.y), k = (now - b.t) / 450;
+    const px = Math.max(3, Math.round(env.planeSize() * 0.06));
+    const pts = [];
+    let x = p.x + Math.sin(b.seed) * px * 6;
+    for (let y = -20, i = 0; y < p.y; y += px * 5, i++) {
+      pts.push([x, y]);
+      x += (Math.sin(b.seed + i * 2.7) * 2.2) * px;
+    }
+    pts.push([p.x, p.y]);
+    ctx.save();
+    ctx.globalAlpha = k < 0.15 ? 1 : Math.max(0, 1 - (k - 0.15) / 0.85);
+    ctx.lineJoin = 'miter';
+    for (const [w, c] of [[px * 3, '#3a1d00'], [px * 1.8, '#ffe14d'], [px * 0.7, '#ffffff']]) {
+      ctx.strokeStyle = c; ctx.lineWidth = w;
+      ctx.beginPath(); pts.forEach(([a, y], i) => (i ? ctx.lineTo(a, y) : ctx.moveTo(a, y))); ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 // ── ONLINE ──────────────────────────────────────────────────────────────────
@@ -1281,7 +1415,7 @@ function sendState(force = false) {
   const me = env.me();
   wsSend({ type: 'duel_state', x: +me.x.toFixed(3), y: +me.y.toFixed(3), h: +env.heading().toFixed(3),
     tn: +(env.turn?.() || 0).toFixed(2), sh: Math.max(0, Math.round(D.shield.me - now)),
-    be: D.barrelEv.map(e => [e.id, e.e]),
+    be: D.barrelEv.map(e => [e.id, e.e]), ie: D.itemEv.map(e => [e.id, e.k]),
     ...(barrelOwner() ? { bl: D.barrels.map(b => [b.id, +b.x.toFixed(2), +b.y.toFixed(2)]) } : {}), zc: Math.round(D.zone), hp: D.hp, s: D.set.n, r: D.round.n, done: D.round.myDone, shot: !!D.round.myShot, q: !!env.answering(), aircraft: G.activeAircraft });
 }
 
@@ -1317,6 +1451,7 @@ function ensureHandlers() {
     const sameSet = (Number(msg.s) || 1) === D.set.n && !D.set.pause;
     if (sameSet && Number.isFinite(msg.hp)) f.hp = Math.max(0, Math.min(DUEL.lives, msg.hp | 0));
     if (sameSet) barrelMessage(msg);
+    if (sameSet) itemMessage(msg, now);
     // THE SHRINKING CIRCLE: the guest follows the host's round clock (same circle).
     if (sameSet && D.session.role === 'guest' && Number.isFinite(msg.zc) && Math.abs(msg.zc - D.zone) > 400) D.zone = Math.max(0, msg.zc);
     // Its shield (its game decides it): seen on its plane here.
@@ -1476,8 +1611,29 @@ function drawFoeShield(ctx, p, size, leftMs, now) {
   ctx.restore();
 }
 
+// BROUILLÉ: a blinking tag and radar static around a jammed plane.
+function drawJamTag(ctx, p, size, now, label = true) {
+  const px = Math.max(2, Math.round(size * 0.04));
+  ctx.save();
+  ctx.fillStyle = Math.floor(now / 120) % 2 ? '#9fd8ff' : '#ffffff';
+  for (let i = 0; i < 8; i++) {
+    const a = now / 180 + i * 0.785, r = size * (0.42 + 0.08 * Math.sin(now / 90 + i));
+    ctx.fillRect(Math.round(p.x + Math.sin(a) * r), Math.round(p.y - Math.cos(a) * r), px * 2, px);
+  }
+  if (label) {
+    ctx.textAlign = 'center';
+    ctx.font = `${env.mobile() ? 7 : 9}px 'Press Start 2P', monospace`;
+    ctx.fillStyle = '#9fd8ff';
+    ctx.shadowColor = '#000'; ctx.shadowBlur = 4;
+    ctx.fillText(fr() ? 'BROUILLÉ' : 'JAMMED', p.x, p.y + size * 0.62);
+  }
+  ctx.restore();
+}
+
 export function drawDuel(ctx, now) {
   if (!D || !env) return;
+  drawBolts(ctx, now);
+  if (duelSpinning()) { const me = env.me(); drawJamTag(ctx, env.screenOf(me.x, me.y), env.planeSize(), now, false); }
   const size = env.planeSize();
   const f = D.foe;
   const mk = (m, enemy) => { const p = env.screenOf(m.x, m.y), d = dirOf(m.h); return { x: p.x, y: p.y, vx: d.x, vy: d.y, type: enemy ? 'enemy-homing' : 'duel', enemyStyle: !enemy, boltFrame: 0 }; };
@@ -1490,6 +1646,7 @@ export function drawDuel(ctx, now) {
     const blink = now < f.hitUntil && Math.floor(now / 100) % 2 === 0;
     env.drawPlane(ctx, f.aircraft, p.x, p.y, size, stale ? 0.3 : blink ? 0.35 : 1, f.h, f.turnRate);
     if (shielded('foe', now)) drawFoeShield(ctx, p, size, D.shield.foe - now, now);
+    if (now < (f.spinUntil || 0)) drawJamTag(ctx, p, size, now);
     const hy = p.y - size * 0.62;
     drawHearts(ctx, p.x, hy, size, f.hp);
     ctx.save();
@@ -1541,6 +1698,12 @@ export function drawDuel(ctx, now) {
       ? (fr() ? `LE CERCLE RÉTRÉCIT DANS ${Math.ceil((DUEL.shrinkWarnMs - zw) / 1000)}` : `THE CIRCLE SHRINKS IN ${Math.ceil((DUEL.shrinkWarnMs - zw) / 1000)}`)
       : (fr() ? 'LE CERCLE RÉTRÉCIT !' : 'THE CIRCLE IS SHRINKING!'), W / 2, env.height() * 0.42);
   }
+  if (duelSpinning()) {
+    ctx.fillStyle = Math.floor(now / 200) % 2 ? '#9fd8ff' : '#ffffff';
+    const gap = env.mobile() ? 14 : 18;
+    ctx.fillText(fr() ? 'BROUILLÉ !' : 'JAMMED!', W / 2, env.height() * 0.34);
+    ctx.fillText(fr() ? 'TON AVION TOURNE' : 'YOUR PLANE SPINS', W / 2, env.height() * 0.34 + gap);
+  }
   if (D.outside && !D.over) {
     ctx.fillStyle = Math.floor(now / 250) % 2 ? '#ff2a2a' : '#ffe14d';
     ctx.fillText(fr() ? 'RETOURNE DANS L’ARÈNE !' : 'BACK INTO THE ARENA!', W / 2, env.height() * 0.42);
@@ -1572,7 +1735,7 @@ export function duelDebug() {
     hp: D.hp, foeHp: D.foe.hp, round: D.round.n, myDone: D.round.myDone, foeDone: D.round.foeDone,
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
-    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), zone: Math.round(D.zone), radius: +duelArenaRadius().toFixed(2), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
+    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), zone: Math.round(D.zone), spin: Math.max(0, Math.round(D.spinUntil - performance.now())), foeSpin: Math.max(0, Math.round((D.foe.spinUntil || 0) - performance.now())), itemIds: [...D.itemSeen], radius: +duelArenaRadius().toFixed(2), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
     flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, soldiers: D.soldiers.length, bullets: D.bullets.length, barrels: D.barrels.length, barrelIds: D.barrels.map(b => b.id).sort().join(','), push: [+D.push.vx.toFixed(2), +D.push.vy.toFixed(2)], shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),

@@ -44,6 +44,8 @@ html body #btn-lobby-endless { top: 72px; right: 12px; transform-origin: 100% 0;
   html body #btn-lobby-endless  { top: 70px; }
 }
 #s-menu.is-multi .jx-endless-btn { display: none; }
+/* DUEL: always free flight, so no LIBRE / DROIT choice in its lobby. */
+html body #s-menu.is-multi #btn-lobby-flight { display: none !important; }
 
 /* PILOTAGE (settings.js): LIBRE / DROIT, one tap switches. On the right,
    under ∞ INFINI, level with TOP 20 (same spacing as the left column). */
