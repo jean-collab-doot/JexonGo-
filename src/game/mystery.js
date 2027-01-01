@@ -125,9 +125,19 @@ export function rollItem({ livesFull = false, nukeBusy = false, only = null } = 
     for (const k of keys) { if (r < ITEMS[k].w) { key = k; break; } r -= ITEMS[k].w; }
     if (key === 'life' && livesFull) continue;
     if (key === 'bomb' && nukeBusy) continue;
+    // Never the blowtorch and the laser at the same time (the user's rule).
+    if (key === 'torch' && itemOwned('laser')) continue;
+    if (key === 'laser' && itemOwned('torch')) continue;
     return key;
   }
   return 'shield';
+}
+
+// The player has this item now, or gets it soon (its card, the queue, the
+// item lying out of its box).
+function itemOwned(key) {
+  if (!S) return false;
+  return itemActive(key) || S.reveal?.key === key || S.item?.key === key || S.queue.includes(key);
 }
 
 // ── The box ────────────────────────────────────────────────────────────────

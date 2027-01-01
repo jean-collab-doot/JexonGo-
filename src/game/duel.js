@@ -470,6 +470,10 @@ export function updateDuel(dt, realMs = 16.7) {
   const me = env.me();
   const playing = !D.over && !D.set.pause && env.playing();
   updateShields(now);
+  // The user's rule: a pilot's gadgets (allies, their bombs, missiles,
+  // paratroopers and bullets) stop while that pilot answers a question,
+  // and go on once it has answered.
+  D.frozen = { me: sideAnswering('me'), foe: sideAnswering('foe') };
   const meBusy = shielded('me', now);    // behind THE SHIELD: cannot be hit
   const foeBusy = shielded('foe', now);
   // FEU! missiles that waited for a shield: they leave now.
@@ -495,6 +499,7 @@ export function updateDuel(dt, realMs = 16.7) {
   const foe = D.foe;
   for (let i = D.mine.length - 1; i >= 0; i--) {
     const m = D.mine[i];
+    if (m.ally && D.frozen.me) continue;   // our F-15's missile waits while we answer
     if (!flyMissile(m, foe.left ? null : foe, dt, realMs)) { env.spark(env.screenOf(m.x, m.y)); D.mine.splice(i, 1); continue; }
     if (D.over || dist(m, foe) > DUEL.hitRadius) continue;
     // Its shield stops the missile (a real player's game says itself when hit).
@@ -507,6 +512,7 @@ export function updateDuel(dt, realMs = 16.7) {
   const jammed = env.jammed();
   for (let i = D.theirs.length - 1; i >= 0; i--) {
     const m = D.theirs[i];
+    if (m.ally && D.frozen.foe) continue;   // its F-15's missile waits while it answers
     if (!flyMissile(m, me, dt, realMs, !jammed)) { env.spark(env.screenOf(m.x, m.y)); D.theirs.splice(i, 1); continue; }
     if (D.over) continue;
     const d = dist(m, me);
@@ -886,7 +892,7 @@ function fly(f, speed, dt) {
 
 function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
   // The bot calls its own allies now and then.
-  if (D.bot && playing && !D.over && !D.set.pause) {
+  if (D.bot && playing && !D.over && !D.set.pause && !D.frozen.foe) {
     for (const id of ['c17', 'escort', 'an225']) {
       if (!allyReady(D.ally.foe, id) || D.flights.some(f => f.side === 'foe' && f.kind === id)) continue;
       if (Math.random() < ALLY.botChance * (0.6 + 0.8 * D.bot.dodge) * dt && useAlly(D.ally.foe, id)) {
@@ -897,6 +903,8 @@ function updateAllies(dt, realMs, now, playing, meBusy, foeBusy) {
   }
   for (let i = D.flights.length - 1; i >= 0; i--) {
     const f = D.flights[i];
+    f.frozen = !!D.frozen?.[f.side];
+    if (f.frozen) continue;   // its pilot is answering: it waits where it is
     f.t += realMs;
     if (f.t < 0) continue;   // the second F-15 comes a little later
     const target = targetOf(f.side);
@@ -1022,6 +1030,7 @@ function updateSoldiers(dt, realMs, now, playing, meBusy, foeBusy) {
   for (let i = D.soldiers.length - 1; i >= 0; i--) {
     const s = D.soldiers[i];
     if (!s) break;   // the round ended meanwhile (the lists were emptied)
+    if (D.frozen?.[s.side]) continue;   // its pilot is answering: it waits
     s.t += realMs;
     if (s.t > ALLY.soldierLifeMs) { D.soldiers.splice(i, 1); continue; }   // landed
     // It glides away from the ramp, then hangs under its canopy, swaying.
@@ -1053,6 +1062,7 @@ function updateSoldiers(dt, realMs, now, playing, meBusy, foeBusy) {
   for (let i = D.bullets.length - 1; i >= 0; i--) {
     const b = D.bullets[i];
     if (!b) break;   // the round ended meanwhile
+    if (D.frozen?.[b.side]) continue;   // its pilot is answering: it waits
     b.age += realMs;
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (b.age > ALLY.bulletLifeMs) { D.bullets.splice(i, 1); continue; }
@@ -1098,7 +1108,7 @@ function drawSoldiers(ctx) {
 // An F-15's missile: like a pilot's (it follows, a hard turn dodges it).
 function allyMissile(f, target) {
   const h = headingTo(f, target), nose = dirOf(h);
-  const m = { id: `a${_nextId++}`, x: f.x + nose.x * 0.5, y: f.y + nose.y * 0.5, h, age: 0 };
+  const m = { id: `a${_nextId++}`, x: f.x + nose.x * 0.5, y: f.y + nose.y * 0.5, h, age: 0, ally: true };
   // Our F-15 against a real player: only a picture (its game fires its own).
   if (f.side === 'me') D.mine.push(m); else D.theirs.push(m);
   env.sound('shot');
@@ -1119,6 +1129,7 @@ function updateBombs(realMs, now, meBusy, foeBusy) {
   for (let i = D.bombs.length - 1; i >= 0; i--) {
     const b = D.bombs[i];
     if (!b) break;   // the round ended meanwhile (the lists were emptied)
+    if (D.frozen?.[b.side]) continue;   // its pilot is answering: it waits in the air
     b.t += realMs;
     if (b.t < b.T) continue;
     D.bombs.splice(i, 1);
@@ -1170,7 +1181,7 @@ function drawAllies(ctx, now) {
     if (off(p, size)) continue;
     const a = f.phase === 'leave' ? Math.max(0, 1 - (f.out || 0) / 4500) : Math.min(1, f.t / 400);
     ctx.save();
-    ctx.globalAlpha = a;
+    ctx.globalAlpha = a * (f.frozen ? 0.55 : 1);   // waiting for its pilot's answer
     ctx.imageSmoothingEnabled = false;
     // The sheets are drawn nose up: turned by its heading, the nose points
     // where it flies (0 = up), rolling in its turns.
@@ -1299,6 +1310,15 @@ function updateBot(dt, me, now) {
 // game/mystery.js calls these through game.js (DUEL_ITEMS). Our game sees
 // the hit on the other plane; the bot's hearts are counted here, a real
 // player's game gets the hit in duel_state "ie" and counts its own hearts.
+// Is this pilot answering a question now? (Its gadgets wait meanwhile.)
+// Ours: our game knows; the bot: its answer has not come yet; a real
+// player: its game says it in duel_state ("q").
+function sideAnswering(side) {
+  if (!D || D.over || D.set.pause) return false;
+  if (side === 'me') return !!env.answering?.();
+  if (D.bot) { const r = D.round; return !!r.shownAt && !r.waiting && !r.foeDone; }
+  return !!D.foe.q;
+}
 const itemLive = () => !!D && !D.over && !D.set.pause && D.foe.seen && !D.foe.left && D.foe.hp > 0;
 // BROUILLAGE on our plane: the turn it makes (rad per second), or 0.
 export function duelSpin() {
@@ -1735,7 +1755,7 @@ export function duelDebug() {
     hp: D.hp, foeHp: D.foe.hp, round: D.round.n, myDone: D.round.myDone, foeDone: D.round.foeDone,
     mine: D.mine.length, theirs: D.theirs.length, over: D.over, outside: D.outside,
     me: me && [+me.x.toFixed(2), +me.y.toFixed(2)], foe: [+D.foe.x.toFixed(2), +D.foe.y.toFixed(2)],
-    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), zone: Math.round(D.zone), spin: Math.max(0, Math.round(D.spinUntil - performance.now())), foeSpin: Math.max(0, Math.round((D.foe.spinUntil || 0) - performance.now())), itemIds: [...D.itemSeen], radius: +duelArenaRadius().toFixed(2), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
+    h: env?.heading?.(), loot: D.loot.length, clock: Math.round(D.clock), zone: Math.round(D.zone), frozen: D.frozen, bombT: D.bombs.map(b => Math.round(b.t)), flightT: D.flights.map(f => Math.round(f.t)), spin: Math.max(0, Math.round(D.spinUntil - performance.now())), foeSpin: Math.max(0, Math.round((D.foe.spinUntil || 0) - performance.now())), itemIds: [...D.itemSeen], radius: +duelArenaRadius().toFixed(2), set: [D.set.n, D.set.me, D.set.foe, D.set.pause],
     flights: D.flights.map(f => `${f.side}:${f.kind}:${f.phase}:f${allyFrame(f)}${f.ammo != null ? `:a${f.ammo}` : ''}`), bombs: D.bombs.length, soldiers: D.soldiers.length, bullets: D.bullets.length, barrels: D.barrels.length, barrelIds: D.barrels.map(b => b.id).sort().join(','), push: [+D.push.vx.toFixed(2), +D.push.vy.toFixed(2)], shield: [Math.max(0, Math.round(D.shield.me - performance.now())), Math.max(0, Math.round(D.shield.foe - performance.now()))], held: [D.held.mine, D.held.bot],
     ally: Object.fromEntries(Object.entries(D.ally.me).map(([k, v]) => [k, v.left])),
     foeAlly: Object.fromEntries(Object.entries(D.ally.foe).map(([k, v]) => [k, v.left])),

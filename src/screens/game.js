@@ -6592,8 +6592,9 @@ function mysteryEnv() {
     aimAngle: _free ? freeHeading() : _aimAngle,
     // free flight: the box and its item come toward the player
     free: _free, move: (o, step) => freeLoot(o, step, o.size || 32), shiftList: list => shiftAll(list),
-    // DUEL: the fight goes on during the questions, so the items do too
-    paused: _duel ? false : answeringQuestion() || _correctionWaiting,
+    // DUEL too (the user's rule): the weapon items stop while the pilot
+    // answers a question, and go on once it has answered
+    paused: answeringQuestion() || _correctionWaiting,
     hudX: 34 * k, hudY: 150 * k,
     kill: (e, damage, type) => { if (e.active) onMissileHit(e, { damage, type }); },
     enemySize: getEnemyDrawSize,

@@ -9213,7 +9213,9 @@ body { position: fixed; inset: 0; overflow: hidden; }
    Like the lobby's square buttons. Rarity: green common, blue rare, gold
    legendary. Reloading: a dark cover going down with the seconds. */
 .duel-allies {
-  position: absolute; z-index: 24; right: 8px; top: 17%;
+  /* a little away from the screen's edge (and the phone's rounded corner /
+     notch: safe-area), never toward the middle */
+  position: absolute; z-index: 24; right: max(14px, calc(env(safe-area-inset-right) + 10px)); top: 17%;
   display: flex; flex-direction: column; gap: 9px;
   pointer-events: none;
 }
@@ -9242,8 +9244,8 @@ body { position: fixed; inset: 0; overflow: hidden; }
   filter: drop-shadow(1px 2px 0 rgba(0,0,0,.45));
 }
 .duel-ally-ico.ico-c17 { width: 38.2px; height: 44.0px; top: 4.0px; background: url('/assets/enemies/planes/c17-fly-v1.png') -155.4px -251.3px / 249.2px 299.0px no-repeat; }
-.duel-ally-ico.ico-escort { width: 30.2px; height: 44.0px; top: 4.0px; background: url('/assets/enemies/planes/enemy-f15-v1.png') -11.7px -219.4px / 268.2px 321.8px no-repeat; rotate: 180deg; }
-.duel-ally-ico.ico-an225 { width: 44.4px; height: 44.0px; top: 4.0px; background: url('/assets/enemies/planes/an225.webp') -2.7px -199.1px / 248.1px 297.7px no-repeat; rotate: 180deg; }
+.duel-ally-ico.ico-escort { width: 30.2px; height: 44.0px; top: 4.0px; background: url('/assets/enemies/planes/enemy-f15-v1.png') -11.7px -219.4px / 268.2px 321.8px no-repeat; }
+.duel-ally-ico.ico-an225 { width: 44.4px; height: 44.0px; top: 4.0px; background: url('/assets/enemies/planes/an225.webp') -2.7px -199.1px / 248.1px 297.7px no-repeat; }
 .duel-ally-name { position: relative; z-index: 2; white-space: nowrap; letter-spacing: -.5px; }
 .duel-ally-left {
   position: absolute; z-index: 3; right: -5px; top: -5px; min-width: 17px; height: 17px; padding: 0 3px;
@@ -9270,7 +9272,7 @@ body { position: fixed; inset: 0; overflow: hidden; }
 .duel-ally.is-ready { box-shadow: 0 4px 0 var(--edge), 0 0 16px var(--c1), inset 0 3px 0 rgba(255,255,255,.45); }
 .duel-ally.is-empty .duel-ally-left { background: #6b1d1d; }
 @media (max-width: 600px) {
-  .duel-allies { right: 5px; top: 15%; gap: 8px; }
+  .duel-allies { right: max(13px, calc(env(safe-area-inset-right) + 9px)); top: 15%; gap: 8px; }
   .duel-ally { width: 54px; height: 52px; font-size: 6px; }
   .duel-ally-ico { scale: .74; top: -1px !important; }
 }
