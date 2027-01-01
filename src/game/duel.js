@@ -1391,7 +1391,7 @@ function finish(won, { forfeit = false } = {}) {
   D.bombs = D.bombs.filter(b => b.side === 'me');
   const real = D.mode === 'online';
   if (won && real) addDuelWin();
-  env.finish({ won, real, forfeit, foeName: D.foe.name, wins: duelWins(), bonusCoins: won ? DUEL.winBonusCoins : 0,
+  env.finish({ won, real, forfeit, foeName: D.foe.name, foeAircraft: D.foe.aircraft, wins: duelWins(), bonusCoins: won ? DUEL.winBonusCoins : 0,
     rounds: [D.set.me, D.set.foe] });
 }
 

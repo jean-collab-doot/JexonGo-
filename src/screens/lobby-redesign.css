@@ -2385,3 +2385,143 @@ html body #connect-prompt .cp-pending b { color: #e06a00; }
 .mp-rules-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #9cc3ff; }
 .mp-score { text-align: center; font-size: 9px; color: #7a3d00; }
 .mp-score b { font-weight: normal; font-size: 14px; color: #ff8a00; }
+
+/* ============================ DUEL RESULT ================================== */
+/* The JexonGo look of the level win screen: yellow card, thick orange frame,
+   orange title band, pixel trophy, the two planes face to face, reward tiles
+   and the big REJOUER button. */
+.mp-card.dr-card {
+  position: relative; overflow: hidden;
+  width: min(100%, 440px); max-height: calc(100dvh - 24px); overflow-y: auto;
+  gap: 0; padding: 0;
+  background: var(--jx-yellow);
+  border: 9px solid var(--jx-orange); border-radius: 28px;
+  box-shadow: 0 6px 0 var(--jx-orange-dk), 0 14px 30px rgba(0,0,0,.4);
+  color: var(--jx-ink);
+}
+.dr-head {
+  position: relative; padding: 14px 16px 12px; text-align: center;
+  background: linear-gradient(180deg, #ffab3d, var(--jx-orange) 55%, var(--jx-orange-deep));
+  box-shadow: 0 4px 0 var(--jx-orange-dk), inset 0 2px 0 rgba(255,255,255,.35);
+}
+.dr-title {
+  font-size: clamp(22px, 6.4vw, 34px); letter-spacing: 2px; line-height: 1.1;
+  color: #fff; text-shadow: 3px 3px 0 var(--jx-ink);
+  animation: drTitle .6s cubic-bezier(.2,1.6,.4,1) both .1s;
+}
+.dr-card.is-loss .dr-head { background: linear-gradient(180deg, #8fa3c4, #5d7399 55%, #465b80); box-shadow: 0 4px 0 #2f3f5e, inset 0 2px 0 rgba(255,255,255,.3); }
+.dr-card.is-loss .dr-title { text-shadow: 3px 3px 0 #1d2a44; }
+/* Pixel sparkles around the title (win only). */
+.dr-spark { position: absolute; width: 4px; height: 4px; background: #fff; opacity: 0;
+  box-shadow: 4px 0 #fff, -4px 0 #fff, 0 4px #fff, 0 -4px #fff; }
+.dr-card.is-win .dr-spark { animation: drSpark 1.6s steps(4) infinite; }
+.dr-spark-1 { left: 12%; top: 30%; animation-delay: .2s !important; }
+.dr-spark-2 { right: 12%; top: 24%; animation-delay: .8s !important; }
+.dr-spark-3 { right: 24%; bottom: 14%; animation-delay: 1.3s !important; }
+
+.dr-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 16px 18px; }
+.dr-trophy { display: grid; place-items: center; margin-top: 2px; }
+.dr-trophy-img {
+  width: clamp(64px, 17vw, 88px); height: auto;
+  filter: drop-shadow(0 4px 0 var(--jx-orange-dk)) drop-shadow(0 0 16px rgba(255,255,255,.75));
+  animation: drTrophy .7s cubic-bezier(.2,1.6,.4,1) both .25s, drFloat 2.4s ease-in-out infinite 1s;
+}
+.dr-card.is-loss .dr-trophy-img { filter: grayscale(1) brightness(.85) drop-shadow(0 4px 0 rgba(0,0,0,.25)); opacity: .7; animation: drTrophy .5s ease-out both .2s; }
+.dr-sub { text-align: center; font-size: clamp(11px, 3.2vw, 14px); line-height: 1.4; color: var(--jx-ink); }
+
+/* The two planes face to face, the score in the middle. */
+.dr-vs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; }
+.dr-pilot {
+  position: relative; display: grid; justify-items: center; gap: 2px;
+  padding: 8px 6px 8px; border-radius: 18px; min-width: 0;
+  background: var(--jx-slot);
+  box-shadow: inset 0 0 0 3px rgba(0,0,0,.08), 0 4px 0 rgba(0,0,0,.18);
+}
+.dr-pilot img { width: 118%; max-width: 150px; margin: -10px -9% -8px; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated;
+  filter: drop-shadow(2px 4px 0 rgba(0,0,0,.3)); }
+.dr-pilot.is-foe img { transform: scaleX(-1); }
+.dr-pilot b { font-size: clamp(11px, 3vw, 13px); font-weight: normal; color: #fff; text-shadow: 2px 2px 0 var(--jx-ink); }
+.dr-pilot small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: clamp(8px, 2.3vw, 10px); color: #fff3dc; text-shadow: 1px 1px 0 var(--jx-ink); }
+.dr-pilot.is-winner {
+  background: linear-gradient(180deg, var(--jx-yellow-hi), #ffb700);
+  box-shadow: inset 0 0 0 3px #fff, 0 4px 0 #A56A00, 0 0 18px rgba(255,255,255,.7);
+}
+.dr-pilot:not(.is-winner) img { filter: grayscale(.6) brightness(.85) drop-shadow(2px 4px 0 rgba(0,0,0,.3)); }
+.dr-crown { position: absolute; top: -14px; left: 50%; width: 30px; height: auto; transform: translateX(-50%);
+  filter: drop-shadow(0 2px 0 var(--jx-ink)); animation: drFloat 1.8s ease-in-out infinite; }
+.dr-score { display: grid; justify-items: center; gap: 4px; padding-bottom: 18px; }
+.dr-score small { font-size: 9px; letter-spacing: 1px; color: var(--jx-ink); }
+.dr-score b { display: flex; align-items: center; gap: 4px; font-weight: normal;
+  font-size: clamp(28px, 8vw, 40px); color: #fff; text-shadow: 3px 3px 0 var(--jx-ink); }
+.dr-score b i { font-style: normal; font-size: .6em; color: var(--jx-ink); text-shadow: none; }
+.dr-score b span.is-up { color: #fff; }
+.dr-score b span:not(.is-up) { color: #ffe1ad; }
+.dr-score .dr-vs-word { font-size: clamp(18px, 5vw, 24px); }
+
+/* Rewards: orange tiles like the level win screen. */
+.dr-rewards { display: flex; gap: 10px; justify-content: center; }
+.dr-reward {
+  flex: 1 1 0; max-width: 180px; display: grid; justify-items: center; gap: 3px;
+  padding: 10px 8px; border-radius: 20px;
+  background: var(--jx-slot);
+  box-shadow: inset 0 0 0 3px rgba(0,0,0,.08), 0 4px 0 rgba(0,0,0,.18);
+  animation: drPop .45s cubic-bezier(.2,1.5,.4,1) both .45s;
+}
+.dr-reward-wins { animation-delay: .6s; }
+.dr-reward .dr-reward-ico { width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; }
+.dr-reward b { font-size: clamp(18px, 5vw, 24px); font-weight: normal; color: #fff; text-shadow: 2px 2px 0 var(--jx-ink); }
+.dr-reward small { font-size: clamp(8px, 2.3vw, 10px); color: #fff3dc; text-shadow: 1px 1px 0 var(--jx-ink); }
+.dr-note { text-align: center; font-size: clamp(8px, 2.3vw, 10px); line-height: 1.5; color: rgba(122,58,0,.75); }
+
+/* REJOUER = the JOUER button, OK = the orange button. */
+.dr-actions { display: flex; gap: 10px; margin-top: 2px; }
+.dr-btn, .dr-btn.mp-cancel {
+  flex: 1 1 0; min-height: 54px; border: 0; text-decoration: none; border-radius: 20px; cursor: pointer;
+  font-family: var(--jx-font); font-size: clamp(15px, 4vw, 20px); letter-spacing: 2px;
+  color: #fff; text-shadow: 2px 2px 0 var(--jx-ink);
+}
+.dr-btn-go { flex-grow: 2;
+  background: linear-gradient(180deg, var(--jx-yellow-hi), var(--jx-yellow) 45%, #F0A500);
+  box-shadow: 0 6px 0 #A56A00, 0 0 24px rgba(255,255,255,.55), inset 0 3px 0 rgba(255,255,255,.5);
+  animation: drGlow 1.6s ease-in-out infinite; }
+.dr-btn-alt {
+  background: linear-gradient(180deg, #ffab3d, var(--jx-orange) 55%, var(--jx-orange-deep));
+  box-shadow: 0 6px 0 var(--jx-orange-dk), inset 0 2px 0 rgba(255,255,255,.35);
+}
+.dr-btn-go:active { transform: translateY(3px); box-shadow: 0 3px 0 #A56A00; }
+.dr-btn-alt:active { transform: translateY(3px); box-shadow: 0 3px 0 var(--jx-orange-dk); }
+
+/* Pixel confetti falling behind everything (win only). */
+.dr-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.dr-card > :not(.dr-confetti) { position: relative; z-index: 1; }
+.dr-confetti i { position: absolute; top: -10px; left: var(--x); width: 6px; height: 6px; background: var(--c);
+  box-shadow: 1px 1px 0 rgba(0,0,0,.25); animation: drFall var(--t) linear infinite var(--d); }
+.dr-confetti i:nth-child(3n) { width: 4px; height: 8px; }
+
+@keyframes drTitle { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes drTrophy { from { transform: translateY(-24px) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes drFloat { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
+@keyframes drPop { from { transform: scale(.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes drSpark { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.4); } }
+@keyframes drGlow { 0%, 100% { box-shadow: 0 6px 0 #A56A00, 0 0 14px rgba(255,255,255,.35), inset 0 3px 0 rgba(255,255,255,.5); }
+  50% { box-shadow: 0 6px 0 #A56A00, 0 0 28px rgba(255,255,255,.8), inset 0 3px 0 rgba(255,255,255,.5); } }
+@keyframes drFall { 0% { transform: translateY(0) rotate(0); opacity: 0; } 10% { opacity: 1; }
+  100% { transform: translateY(560px) rotate(360deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .dr-card *, .dr-card *::before { animation: none !important; }
+  .dr-confetti { display: none; }
+}
+/* Short screens (phones in landscape): no trophy, smaller blocks. */
+@media (max-height: 520px) {
+  .mp-card.dr-card { border-width: 6px; width: min(100%, 520px); }
+  .dr-head { padding: 8px 12px 7px; }
+  .dr-title { font-size: 22px; }
+  .dr-trophy { display: none; }
+  .dr-body { gap: 8px; padding: 10px 14px 12px; }
+  .dr-pilot img { width: 100%; max-width: 70px; margin: -8px 0 -6px; }
+  .dr-reward { padding: 6px 8px; grid-template-columns: auto auto; column-gap: 8px; align-items: center; }
+  .dr-reward small { grid-column: 1 / -1; }
+  .dr-reward .dr-reward-ico { width: 26px; height: 26px; }
+  .dr-btn { min-height: 44px; font-size: 15px; }
+}

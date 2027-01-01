@@ -16,7 +16,7 @@ import { highestUnlockedLevel } from '../systems/progression.js';
 import { TOTAL_LEVELS } from '../data/levels.js';
 import { publicPilotName } from '../utils/pilot-name.js';
 import { AIRCRAFT } from '../data/aircraft.js';
-import { coinPrice } from '../utils/icons.js';
+import { coinIcon } from '../utils/icons.js';
 import { DUEL, DUEL_ALLIES, duelWins } from '../game/duel.js';
 import { load, save } from '../utils/storage.js';
 
@@ -397,31 +397,98 @@ function cancelWaiting() {
 }
 
 // After a duel (main.js toDuel): VICTOIRE / DÉFAITE, the coins, the wins
-// (real players only), REJOUER against the same bot, OK.
+// (real players only), REJOUER against the same bot, OK. The JexonGo look of
+// the level win screen: yellow card, orange title band, pixel trophy, the two
+// planes face to face with the round score, reward tiles, big buttons.
+const PIXEL_COLORS = { k: '#7a3a00', y: '#FFC21A', h: '#FFF1A8', o: '#E67612', w: '#ffffff' };
+const TROPHY = [
+  '..kkkkkkkkkkkk..',
+  'kkkhhyyyyyyyokkk',
+  'k..khwyyyyyok..k',
+  'k..khyyyyyyok..k',
+  '.k.khyyyyyyok.k.',
+  '..kkhyyyyyyokk..',
+  '...khyyyyyyok...',
+  '....khyyyyok....',
+  '.....kkyykk.....',
+  '......kyyk......',
+  '......kyok......',
+  '.....kkyokk.....',
+  '....kyyyyyok....',
+  '...kkkkkkkkkk...',
+  '...kooooooook...',
+  '...kkkkkkkkkk...',
+];
+const CROWN = [
+  'k...k...k',
+  'yk.kyk.ky',
+  'yykyyykyy',
+  'yyyyhyyyy',
+  'ooooooooo',
+];
+// A pixel drawing (one letter = one pixel) as a crisp SVG.
+function pixelSvg(rows, cls) {
+  let rects = '';
+  rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (PIXEL_COLORS[c]) rects += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${PIXEL_COLORS[c]}"/>`;
+  }));
+  return `<svg class="${cls}" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+}
+
 export function showDuelResult(result) {
   if (!result) return;
   const f = fr();
   const won = !!result.won;
   const last = G.lastDuelSession;
   const coins = Math.max(0, result.coins || 0);
-  const title = won ? (f ? 'VICTOIRE!' : 'VICTORY!') : (f ? 'DÉFAITE' : 'DEFEAT');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const title = won ? (f ? 'VICTOIRE !' : 'VICTORY!') : (f ? 'DÉFAITE' : 'DEFEAT');
   const line = result.forfeit
-    ? (f ? `${result.foeName} a quitté le duel.` : `${result.foeName} left the duel.`)
-    : won ? (f ? `Tu as battu ${result.foeName}!` : `You beat ${result.foeName}!`)
-      : (f ? `${result.foeName} a gagné cette fois. Réessaie!` : `${result.foeName} won this time. Try again!`);
-  const winsLine = result.real
-    ? (f ? `Duels gagnés : ${(result.wins || 0).toLocaleString(numLocale())}` : `Duels won: ${(result.wins || 0).toLocaleString(numLocale())}`)
-    : (f ? 'Contre un bot : la victoire ne compte pas au podium.' : 'Against a bot: the win does not count on the podium.');
+    ? (f ? `${esc(result.foeName)} a quitté le duel.` : `${esc(result.foeName)} left the duel.`)
+    : won ? (f ? `Tu as battu ${esc(result.foeName)} !` : `You beat ${esc(result.foeName)}!`)
+      : (f ? `${esc(result.foeName)} a gagné cette fois. Réessaie !` : `${esc(result.foeName)} won this time. Try again!`);
+  const bot = last?.mode === 'bot';
+  const rounds = Array.isArray(result.rounds) && !result.forfeit ? result.rounds : null;
+  const myPlane = G.activeAircraft || 't6';
+  const foePlane = result.foeAircraft || last?.foeAircraft || 'f18';
+  const pilot = (who, name, plane, winner) => `
+    <div class="dr-pilot ${who} ${winner ? 'is-winner' : ''}">
+      ${winner ? pixelSvg(CROWN, 'dr-crown') : ''}
+      <img src="/assets/hangar/${esc(plane)}.webp" alt="" onerror="this.onerror=null;this.src='/assets/hangar/f18.webp'">
+      <b>${who === 'is-me' ? (f ? 'TOI' : 'YOU') : bot ? 'BOT' : (f ? 'ADVERSAIRE' : 'OPPONENT')}</b>
+      <small>${esc(name)}</small>
+    </div>`;
+  const confetti = won ? `<div class="dr-confetti" aria-hidden="true">${Array.from({ length: 16 }, (_, i) =>
+    `<i style="--x:${(i * 6.3 + 2) % 100}%;--d:${(i * 0.37) % 2.4}s;--t:${2.4 + (i % 5) * 0.35}s;--c:${['#FFC21A', '#F5931E', '#37C6E8', '#34c35f', '#ffffff', '#ff5a5a'][i % 6]}"></i>`).join('')}</div>` : '';
   const sheet = openSheet(`
-    <div class="mp-title">${title}</div>
-    <div class="mp-sub">${line}</div>
-    ${Array.isArray(result.rounds) && !result.forfeit ? `<div class="mp-score">ROUNDS <b>${result.rounds[0]} - ${result.rounds[1]}</b></div>` : ''}
-    ${coins ? `<div class="mp-wait">+ ${coinPrice(coins.toLocaleString(numLocale()))}</div>` : ''}
-    <div class="mp-build">${winsLine}</div>
-    ${last?.mode === 'bot' ? `<button class="mp-choice mp-choice-small" type="button" data-mp="again">${f ? 'REJOUER' : 'PLAY AGAIN'}</button>` : ''}
-    <button class="mp-cancel" type="button">OK</button>`);
+    ${confetti}
+    <div class="dr-head">
+      <i class="dr-spark dr-spark-1"></i><i class="dr-spark dr-spark-2"></i><i class="dr-spark dr-spark-3"></i>
+      <div class="dr-title">${title}</div>
+    </div>
+    <div class="dr-body">
+      <div class="dr-trophy">${pixelSvg(TROPHY, 'dr-trophy-img')}</div>
+      <div class="dr-sub">${line}</div>
+      <div class="dr-vs">
+        ${pilot('is-me', publicPilotName(G.playerName, 14) || (f ? 'Pilote' : 'Pilot'), myPlane, won)}
+        <div class="dr-score">
+          ${rounds ? `<small>ROUNDS</small><b><span class="${won ? 'is-up' : ''}">${rounds[0]}</span><i>-</i><span class="${won ? '' : 'is-up'}">${rounds[1]}</span></b>` : '<b class="dr-vs-word">VS</b>'}
+        </div>
+        ${pilot('is-foe', bot ? (AIRCRAFT[foePlane]?.name || 'BOT') : (result.foeName || foeTag()), foePlane, !won)}
+      </div>
+      <div class="dr-rewards">
+        <div class="dr-reward">${coinIcon('dr-reward-ico')}<b>+${coins.toLocaleString(numLocale())}</b><small>${f ? 'PIÈCES' : 'COINS'}</small></div>
+        ${result.real ? `<div class="dr-reward dr-reward-wins">${pixelSvg(TROPHY, 'dr-reward-ico')}<b>${(result.wins || 0).toLocaleString(numLocale())}</b><small>${f ? 'DUELS GAGNÉS' : 'DUELS WON'}</small></div>` : ''}
+      </div>
+      ${result.real ? '' : `<div class="dr-note">${f ? 'Contre un bot : la victoire ne compte pas au podium.' : 'Against a bot: the win does not count on the podium.'}</div>`}
+      <div class="dr-actions">
+        ${bot ? `<button class="dr-btn dr-btn-go" type="button" data-mp="again">${f ? 'REJOUER' : 'PLAY AGAIN'}</button>` : ''}
+        <button class="mp-cancel dr-btn dr-btn-alt" type="button">OK</button>
+      </div>
+    </div>`);
+  sheet?.querySelector('.mp-card')?.classList.add('dr-card', won ? 'is-win' : 'is-loss');
   if (won) SFX.buy?.();
-  setPartner(result.foeName || foeTag(), last?.foeAircraft || 'f18');
+  setPartner(result.foeName || foeTag(), foePlane);
   sheet.querySelector('[data-mp="again"]')?.addEventListener('click', () => {
     hideSheet();
     G.duelSession = { ...last, foeAircraft: randomBotPlane() };
